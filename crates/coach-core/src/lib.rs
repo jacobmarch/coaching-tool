@@ -14,6 +14,7 @@ mod match_storage;
 pub use agent_import::{ImportReport, LineProblem, parse_lines};
 pub use match_storage::SessionRow;
 pub mod matches;
+pub mod notes;
 pub mod roster;
 mod roster_storage;
 pub mod round_detail;

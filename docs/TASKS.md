@@ -70,3 +70,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Unverified: the new round panel is checked by tests only, not in the native window. Custom mistake tags and the economy-by-team on the opening duel are not built.
 - Commands: `cargo test -p coach-core --test round_detail`; `npx vitest run`.
 - Next: T08 notes.
+
+## Handoff: T08 notes (commit after dc686e5)
+
+- Integrated: notes and ideas with title, plain-text body (not rendered as HTML, so no Markdown sanitizing is needed yet), tags (lowercased, sorted), revision-checked edits, search over title and body (case-insensitive, wildcards literal), tag filter, cross-links to a strategy, player or match map (target must exist), and promotion of an idea to a strategy that keeps the note as its source (once). Migration 18. Notes tab in the header.
+- Unverified: notes screen is checked by types and build only, not yet in the native window. Markdown rendering is not built. Links are typed by record id, with no picker.
+- Commands: `cargo test -p coach-core --test notes`; `npx vitest run`.
+- Next: keyboard-first grid entry for scoreboards (item 3).

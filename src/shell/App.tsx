@@ -10,6 +10,7 @@ import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
 import { QuickEntry } from "../features/matches/QuickEntry";
+import { NotesScreen } from "../features/notes/NotesScreen";
 import { BackupPanel } from "../features/backup/BackupPanel";
 import { RecoveryScreen } from "../features/backup/RecoveryScreen";
 import { startupApi, type StartupFailure } from "../services/startupApi";
@@ -21,6 +22,7 @@ const FILM_ROOM_TAB = "film_room";
 const ROSTER_TAB = "roster";
 const COMPS_TAB = "compositions";
 const MATCHES_TAB = "matches";
+const NOTES_TAB = "notes";
 const BACKUP_TAB = "backup";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
@@ -136,7 +138,7 @@ function Workspace() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -220,6 +222,7 @@ function Workspace() {
           <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
           <Button onClick={() => dispatch({ type: "open", id: COMPS_TAB })}>Compositions</Button>
           <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Matches</Button>
+          <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
           <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
@@ -252,6 +255,8 @@ function Workspace() {
             <CompositionsScreen />
           ) : tabs.activeId === MATCHES_TAB ? (
             <QuickEntry />
+          ) : tabs.activeId === NOTES_TAB ? (
+            <NotesScreen />
           ) : tabs.activeId === BACKUP_TAB ? (
             <BackupPanel />
           ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (

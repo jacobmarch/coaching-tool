@@ -7,6 +7,7 @@ mod commands_backup;
 mod commands_board;
 mod commands_comp;
 mod commands_match;
+mod commands_notes;
 mod commands_roster;
 mod commands_scoreboard;
 mod commands_startup;
@@ -114,6 +115,11 @@ pub fn run() {
             commands_scoreboard::scoreboard_totals_check,
             commands_scoreboard::scoreboard_map_result,
             commands_scoreboard::scoreboard_save_manual,
+            commands_notes::notes_list,
+            commands_notes::notes_create,
+            commands_notes::notes_update,
+            commands_notes::notes_link,
+            commands_notes::notes_promote,
             commands_match::match_undo,
             commands_backup::backup_create,
             commands_backup::backup_list,

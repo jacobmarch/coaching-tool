@@ -377,6 +377,35 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE match_round ADD COLUMN note TEXT;
         "#,
     },
+    Migration {
+        version: 18,
+        sql: r#"
+        -- Notes and ideas. A note keeps its Markdown as plain text; it is shown as text, never as HTML.
+        -- Promoting an idea creates a strategy and keeps this note as its source.
+        CREATE TABLE note (
+            id TEXT PRIMARY KEY NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('note', 'idea')),
+            title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            body TEXT NOT NULL DEFAULT '' CHECK (length(body) <= 20000),
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            promoted_strategy_id TEXT REFERENCES strategy(id),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        );
+        CREATE TABLE note_tag (
+            note_id TEXT NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL CHECK (length(tag) BETWEEN 1 AND 32),
+            PRIMARY KEY (note_id, tag)
+        );
+        CREATE INDEX note_tag_tag_idx ON note_tag(tag);
+        CREATE TABLE note_link (
+            note_id TEXT NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+            target_kind TEXT NOT NULL CHECK (target_kind IN ('strategy', 'player', 'match_map')),
+            target_id TEXT NOT NULL,
+            PRIMARY KEY (note_id, target_kind, target_id)
+        );
+        "#,
+    },
 ];
 
 impl Store {
