@@ -20,6 +20,26 @@ vi.mock("../../services/matchApi", async (importOriginal) => {
   };
 });
 
+vi.mock("../../services/scoreboardApi", () => ({
+  scoreboardApi: {
+    stats: vi.fn(async () => []),
+    batches: vi.fn(async () => []),
+    preview: vi.fn(),
+    match: vi.fn(),
+    template: vi.fn(async () => ""),
+    aliasAdd: vi.fn(),
+    commit: vi.fn(),
+    undo: vi.fn(),
+    totalsCheck: vi.fn(async () => null),
+    setCompleted: vi.fn(),
+    saveManual: vi.fn(),
+  },
+}));
+
+vi.mock("../../services/rosterApi", () => ({
+  rosterApi: { listPlayers: vi.fn(async () => []) },
+}));
+
 import { matchApi } from "../../services/matchApi";
 import { QuickEntry, RECORD_GUARD_MS } from "./QuickEntry";
 
