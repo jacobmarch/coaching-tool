@@ -2,6 +2,7 @@
 //! registers the narrow command set. Domain logic lives in the `coach-core` crate.
 
 mod commands;
+mod commands_roster;
 mod worker;
 
 use std::path::PathBuf;
@@ -39,6 +40,17 @@ pub fn run() {
             commands::strategy_get,
             commands::strategy_create,
             commands::strategy_save_draft,
+            commands_roster::roster_list_teams,
+            commands_roster::roster_create_team,
+            commands_roster::roster_list_seasons,
+            commands_roster::roster_create_season,
+            commands_roster::roster_list_players,
+            commands_roster::roster_create_player,
+            commands_roster::roster_rename_player,
+            commands_roster::roster_add_membership,
+            commands_roster::roster_end_membership,
+            commands_roster::roster_season_roster,
+            commands_roster::roster_player_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");

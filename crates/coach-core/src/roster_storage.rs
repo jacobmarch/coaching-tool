@@ -155,6 +155,30 @@ impl Store {
         Ok(())
     }
 
+    pub fn list_teams(&self) -> CoreResult<Vec<(String, String)>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id, name FROM team ORDER BY name COLLATE NOCASE, id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn list_seasons(&self, team_id: &str) -> CoreResult<Vec<Season>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id, team_id, name, starts_on, ends_on FROM season WHERE team_id = ?1 ORDER BY starts_on DESC, id",
+        )?;
+        let rows = stmt.query_map(params![team_id], |r| {
+            Ok(Season {
+                id: r.get(0)?,
+                team_id: r.get(1)?,
+                name: r.get(2)?,
+                starts_on: r.get(3)?,
+                ends_on: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Current roster for a season: memberships that have no end date.
     pub fn season_roster(&self, season_id: &str) -> CoreResult<Vec<RosterEntry>> {
         self.roster_query(

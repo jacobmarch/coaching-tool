@@ -9,9 +9,9 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T02 | review | Data / storage | `Store`, migration 1, revisions, stale-write rejection, failed-migration rollback, restart on disk. 15 Rust tests in `crates/coach-core`. Draft recovery after an interrupted session is **not yet built**. |
 | T03 | review (palette and tabs added) | Design / ui and shell | Document tabs with close and neighbour selection, sidebar toggle (Ctrl+B), Ctrl+W, persisted session (open tabs, active tab, sidebar). Inactive documents unmount and flush pending edits. Tab reducer tested (5 tests). Not yet built: inspector, Ctrl+K palette, Ctrl+P, shortcut reference, panel resizing, screenshots at 1920×1080 and 125/150% scaling. Evidence: `docs/evidence/tabs-two-open.png`. |
 | T04 | partial | Media / probes/youtube | URL parser and host allowlist (28 tests). Film Room iframe player and CSP `frame-src` added. Playback unverified: this container cannot reach youtube.com. Sample ID from Google's docs. See `docs/research/youtube-spike.md`. |
-| T05 | partial | Editor / tactical/geometry | `src/features/tactical/geometry.ts`: letterboxing, inverse transforms, zoom at cursor, calibrated distance, round-trip tests at three aspects and four zooms. No SVG board yet. |
+| T05 | partial | Editor / tactical/geometry | `src/features/tactical/geometry.ts`: letterboxing, inverse transforms, zoom at cursor, calibrated distance, round-trip tests at three aspects and four zooms. Board prototype uses it for placement. No zoom or pan in the UI yet. |
 | T06 | review | Playbook / strategies | Create, list, open, edit, autosave at 750 ms, Ctrl+S, save status, stale-write message. Quit-and-reopen journey run in the native window under Xvfb: title, notes and revision 3 survived a quit and relaunch. Evidence: `docs/evidence/quit-reopen-edited.png`, `quit-reopen-reopened.png`. Retry-after-failure path not driven. |
-| T07 | partial | Roster / teams | Core only: migration 2 (player, team, season, membership with one open place per player per season), rename keeps history by ID, roster and player history queries. 6 Rust tests. No roster UI yet; no substitution workflow UI. Historical lineup snapshots belong to T14. |
+| T07 | review | Roster / teams | Migration 2 (player, team, season, membership; one open place per player per season). Renames keep history by ID. Roster screen (tab "Roster"): create team and season, add players, end a place, player history. Checked in the native window: roster survived a restart. 6 Rust tests. Not yet: substitution workflow, bulk roster edits, rename test in the UI. Historical lineup snapshots belong to T14. |
 | T08 to T27 | queued | see brief section 8 | Not started. |
 
 ## Commands that were run
@@ -32,3 +32,8 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - YouTube playback in the packaged app (T04, T17). Blocked on an authorized embeddable sample.
 - Performance budgets and synthetic 5,000-strategy / 20,000-round datasets (section 9).
 - Keyboard and screenshot review at 1280×720, 1920×1080 and 125/150% scaling.
+
+## Tactical board prototype (T10, partial)
+- `src/features/tactical/board.ts`: versioned document (schema 1, refuses newer schemas as read-only), marker commands, bounded history (100 steps), one undo step per drag, cancelled drags leave no history, redo cleared on divergent edits. 12 tests.
+- `src/features/tactical/BoardView.tsx`: SVG board on a generic placeholder grid (no licensed map art). Click to place, drag to move, Delete, Ctrl+Z / Ctrl+Shift+Z, Escape cancels a drag. Verified in the native window (placement and drag).
+- Not built yet: persistence to SQLite, layers UI, areas, lines, arrows, the inspector, multi-select marquee, copy and paste, snapping, and the per-strategy link. Board state survives tab switches in memory only and is lost on restart.

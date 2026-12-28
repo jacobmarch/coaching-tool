@@ -6,11 +6,15 @@ import { Button } from "../ui/Button";
 import { initialTabs, reduceTabs } from "./tabs";
 import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
+import { RosterScreen } from "../features/roster/RosterScreen";
+import { BoardView } from "../features/tactical/BoardView";
 import styles from "./App.module.css";
 
 const SESSION_KEY = "coach.session.v1";
 /** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
 const FILM_ROOM_TAB = "film_room";
+const ROSTER_TAB = "roster";
+const BOARD_TAB = "board";
 
 interface SavedSession {
   openIds: string[];
@@ -123,7 +127,7 @@ export function App() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === BOARD_TAB ? "Board" : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -204,6 +208,8 @@ export function App() {
             {sidebarOpen ? "Hide" : "Show"} playbook (Ctrl+B)
           </Button>
           <Button onClick={() => dispatch({ type: "open", id: FILM_ROOM_TAB })}>Film Room</Button>
+          <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
+          <Button onClick={() => dispatch({ type: "open", id: BOARD_TAB })}>Board</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
@@ -229,6 +235,10 @@ export function App() {
         <main className={styles.main}>
           {tabs.activeId === FILM_ROOM_TAB ? (
             <FilmRoom />
+          ) : tabs.activeId === ROSTER_TAB ? (
+            <RosterScreen />
+          ) : tabs.activeId === BOARD_TAB ? (
+            <BoardView />
           ) : tabs.activeId ? (
             // Only the active document is mounted. Its editor flushes pending edits on unmount.
             <StrategyEditor key={tabs.activeId} id={tabs.activeId} />
