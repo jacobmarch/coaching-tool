@@ -128,6 +128,18 @@ impl Store {
         Ok(rows)
     }
 
+    /// Marks a map finished or unfinished. Equal scores only count as a draw on a finished map.
+    pub fn set_map_completed(&mut self, map_id: &str, completed: bool) -> CoreResult<()> {
+        let changed = self.conn().execute(
+            "UPDATE match_map SET completed = ?2 WHERE id = ?1",
+            params![map_id, i64::from(completed)],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound { entity: "map" });
+        }
+        Ok(())
+    }
+
     pub fn list_sessions(&self) -> CoreResult<Vec<SessionRow>> {
         let mut stmt = self.conn().prepare(
             "SELECT id, name, opponent, kind, played_on FROM match_session ORDER BY played_on DESC, id",
@@ -179,12 +191,12 @@ impl Store {
 
     /// Score and rounds for one map. Reading this is how a session resumes after a restart.
     pub fn map_state(&self, map_id: &str) -> CoreResult<MapState> {
-        let (map_no, map_name, overtime, overtime_revision): (i64, String, i64, i64) = self
+        let (map_no, map_name, overtime, overtime_revision, completed): (i64, String, i64, i64, i64) = self
             .conn()
             .query_row(
-                "SELECT map_no, map_name, overtime, overtime_revision FROM match_map WHERE id = ?1",
+                "SELECT map_no, map_name, overtime, overtime_revision, completed FROM match_map WHERE id = ?1",
                 params![map_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
             .ok_or(CoreError::NotFound { entity: "map" })?;
@@ -221,6 +233,7 @@ impl Store {
             map_name,
             overtime: overtime == 1,
             overtime_revision,
+            completed: completed == 1,
             wins,
             losses,
             next_round: next_unrecorded(&rounds),

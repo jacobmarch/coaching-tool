@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isWireError } from "../../services/strategyApi";
 import { matchApi, newOpId, type MapReply, type Outcome, type SessionKind, type SessionRow } from "../../services/matchApi";
 import { Button } from "../../ui/Button";
+import { ScoreboardPanel } from "./ScoreboardPanel";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -218,6 +219,7 @@ export function QuickEntry() {
             ))}
             {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
           </div>
+          <ScoreboardPanel mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
           {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
           <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
         </div>

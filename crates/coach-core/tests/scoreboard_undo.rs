@@ -143,3 +143,22 @@ fn the_template_has_the_recognized_headers_and_no_rows() {
         "every template column is one the import recognizes"
     );
 }
+
+#[test]
+fn a_tie_is_a_draw_only_on_a_finished_map() {
+    use coach_core::scoreboard::{MapResult, map_result, total_mismatch};
+    assert_eq!(map_result(7, 7, true), MapResult::Draw);
+    assert_eq!(map_result(7, 7, false), MapResult::Unfinished);
+    assert_eq!(map_result(13, 4, false), MapResult::Win);
+    assert_eq!(map_result(2, 13, true), MapResult::Loss);
+    assert!(total_mismatch(Some((13, 7)), Some((13, 7))).is_none());
+    assert!(
+        total_mismatch(Some((13, 7)), Some((12, 7)))
+            .unwrap()
+            .contains("12-7")
+    );
+    assert!(
+        total_mismatch(None, Some((12, 7))).is_none(),
+        "unknown recorded score is never compared"
+    );
+}

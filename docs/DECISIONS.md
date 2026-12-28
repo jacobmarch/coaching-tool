@@ -29,3 +29,15 @@ Coordinates stay normalized [0,1] with a top-left origin, x right and y down. Fa
 A null scale means the map is uncalibrated: the UI shows no world distances. Published versions copy the calibration at publish time. A version published before calibration existed shows it as not recorded, and is never filled from the current draft.
 
 Reason: the brief requires calibrated distances and a published map calibration, and the board is the document that carries spatial data. A separate table would need its own versioning and would drift from the board.
+
+## D007: A tie is a draw on a finished map
+
+Equal round scores on a map the coach has marked complete are a draw. A draw counts as neither a win nor a loss. Equal scores on an unfinished map mean the map is unfinished and count as neither.
+
+Reason: the coach picked this default so that a finished tie is not miscounted. It is easy to change in `map_result`. Whether a map is complete is stored per map and set by the coach.
+
+## D008: Mismatched totals warn and keep both numbers
+
+An imported map score is compared with the recorded round score only where both are known. A difference shows a warning with both numbers. It never blocks a commit and never changes recorded rounds.
+
+Reason: an import can be wrong, and a coach may have recorded the round correctly. Blocking would hide the import, and overwriting would destroy a correct record.

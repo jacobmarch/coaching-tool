@@ -96,6 +96,8 @@ pub struct MapState {
     pub overtime: bool,
     /// Revision the overtime flag is corrected against.
     pub overtime_revision: i64,
+    /// Whether the coach marked the map finished (a tie is a draw only then).
+    pub completed: bool,
     pub wins: i64,
     pub losses: i64,
     /// Lowest round number with no recorded outcome, counting from 1.

@@ -368,7 +368,11 @@ pub fn preview_with_mapping(
 
 /// Where one scoreboard name points on the roster.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum PlayerMatch {
     /// Exactly one roster player, by name or by a saved alias.
     Matched { player_id: String, via: String },
@@ -422,3 +426,41 @@ pub fn match_players(
 /// cell is unavailable, and a typed 0 is a known zero. Percentages need a % sign.
 pub const TEMPLATE_CSV: &str =
     "Player,Kills,Deaths,Assists,Rounds,Damage,ACS,KAST rounds,First kills,First deaths,KAST\n";
+
+/// Outcome of a map from the round scores. Decision D007: equal scores on a map marked complete
+/// are a draw, which counts as neither a win nor a loss. Equal scores on an unfinished map just
+/// mean it is unfinished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MapResult {
+    Win,
+    Loss,
+    Draw,
+    Unfinished,
+}
+
+pub fn map_result(ours: i64, theirs: i64, complete: bool) -> MapResult {
+    match ours.cmp(&theirs) {
+        std::cmp::Ordering::Greater => MapResult::Win,
+        std::cmp::Ordering::Less => MapResult::Loss,
+        std::cmp::Ordering::Equal if complete => MapResult::Draw,
+        std::cmp::Ordering::Equal => MapResult::Unfinished,
+    }
+}
+
+/// Decision D008: compare an imported map score with the recorded round score only where both are
+/// known. A difference is a warning with both numbers. It never blocks a commit or changes rounds.
+pub fn total_mismatch(
+    recorded: Option<(i64, i64)>,
+    imported: Option<(i64, i64)>,
+) -> Option<String> {
+    let (Some(r), Some(i)) = (recorded, imported) else {
+        return None;
+    };
+    (r != i).then(|| {
+        format!(
+            "Imported score {}-{} does not match the recorded {}-{}. Both are kept.",
+            i.0, i.1, r.0, r.1
+        )
+    })
+}

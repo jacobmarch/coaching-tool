@@ -157,6 +157,17 @@ pub async fn match_set_round_detail(
 }
 
 #[tauri::command]
+pub async fn match_set_completed(
+    db: State<'_, DbWorker>,
+    map_id: String,
+    completed: bool,
+) -> R<()> {
+    db.run(move |s| s.set_map_completed(&map_id, completed))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
 pub async fn match_undo(db: State<'_, DbWorker>, map_id: String, seq: i64) -> R<MapReply> {
     db.run(move |s| {
         s.undo_round(&map_id, seq)?;

@@ -358,6 +358,13 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     },
+    Migration {
+        version: 16,
+        sql: r#"
+        -- Whether the coach has marked the map finished. Equal scores only mean a draw when complete.
+        ALTER TABLE match_map ADD COLUMN completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1));
+        "#,
+    },
 ];
 
 impl Store {

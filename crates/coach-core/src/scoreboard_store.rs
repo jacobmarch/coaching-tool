@@ -568,3 +568,74 @@ struct ChangeRow {
     prior_manual: i64,
     prior_revision: i64,
 }
+
+/// One stored player line for a map, for display.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatView {
+    pub player_id: String,
+    pub player: String,
+    pub kills: Option<i64>,
+    pub deaths: Option<i64>,
+    pub assists: Option<i64>,
+    pub rounds_played: Option<i64>,
+    pub damage: Option<i64>,
+    pub combat_score: Option<i64>,
+    pub kast_fraction: Option<f64>,
+    pub source: String,
+    pub manual: bool,
+}
+
+/// A live (not undone) batch for a map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchRow {
+    pub id: String,
+    pub source: String,
+    pub imported_at_ms: i64,
+}
+
+impl Store {
+    pub fn map_stats(&self, map_id: &str) -> CoreResult<Vec<StatView>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT s.player_id, p.display_name, s.kills, s.deaths, s.assists, s.rounds_played, s.damage, s.combat_score,
+                s.kast_fraction, s.source, s.manual
+             FROM player_map_stat s JOIN player p ON p.id = s.player_id
+             WHERE s.map_id = ?1 ORDER BY p.display_name",
+        )?;
+        let rows = stmt
+            .query_map(params![map_id], |r| {
+                Ok(StatView {
+                    player_id: r.get(0)?,
+                    player: r.get(1)?,
+                    kills: r.get(2)?,
+                    deaths: r.get(3)?,
+                    assists: r.get(4)?,
+                    rounds_played: r.get(5)?,
+                    damage: r.get(6)?,
+                    combat_score: r.get(7)?,
+                    kast_fraction: r.get(8)?,
+                    source: r.get(9)?,
+                    manual: r.get::<_, i64>(10)? == 1,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn live_batches(&self, map_id: &str) -> CoreResult<Vec<BatchRow>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id, source, imported_at_ms FROM scoreboard_batch WHERE map_id = ?1 AND undone_at_ms IS NULL ORDER BY imported_at_ms DESC, id",
+        )?;
+        let rows = stmt
+            .query_map(params![map_id], |r| {
+                Ok(BatchRow {
+                    id: r.get(0)?,
+                    source: r.get(1)?,
+                    imported_at_ms: r.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+}

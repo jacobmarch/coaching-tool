@@ -9,6 +9,7 @@ export interface MapState {
   mapName: string;
   overtime: boolean;
   overtimeRevision: number;
+  completed: boolean;
   wins: number;
   losses: number;
   nextRound: number;

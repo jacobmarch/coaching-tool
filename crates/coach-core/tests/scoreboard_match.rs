@@ -82,3 +82,19 @@ fn an_alias_is_saved_once_and_cannot_be_moved_to_another_player() {
             .is_err()
     );
 }
+
+#[test]
+fn match_results_serialize_with_camel_case_fields_for_the_screen() {
+    let v = serde_json::to_value(PlayerMatch::Matched {
+        player_id: "ply_1".into(),
+        via: "name".into(),
+    })
+    .unwrap();
+    assert_eq!(v["playerId"], "ply_1");
+    assert_eq!(v["status"], "matched");
+    let a = serde_json::to_value(PlayerMatch::Ambiguous {
+        player_ids: vec!["a".into()],
+    })
+    .unwrap();
+    assert_eq!(a["playerIds"][0], "a");
+}
