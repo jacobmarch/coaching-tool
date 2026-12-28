@@ -14,7 +14,8 @@ const fromTri = (raw: string): boolean | null => (raw === "yes" ? true : raw ===
  * versions and is an explicit choice. An attempt without a version is kept as unassigned.
  */
 export function AttemptsPanel({ strategyId, versions }: { strategyId: string; versions: Version[] }) {
-  const [scope, setScope] = useState<Scope>("version");
+  // With no published version yet, start on unassigned so spontaneous plays can still be logged and seen.
+  const [scope, setScope] = useState<Scope>(versions.length === 0 ? "unassigned" : "version");
   const [versionId, setVersionId] = useState<string>(versions[0]?.id ?? "");
   const [rows, setRows] = useState<AttemptRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +26,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
   const [objective, setObjective] = useState("unknown");
   const [site, setSite] = useState("unknown");
   const [freeLabel, setFreeLabel] = useState("");
-  const [logAs, setLogAs] = useState<"version" | "free">("version");
+  const [logAs, setLogAs] = useState<"version" | "free" | "unassigned">(versions.length === 0 ? "free" : "version");
 
   useEffect(() => {
     if (!versionId && versions[0]) setVersionId(versions[0].id);
@@ -54,6 +55,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
       await attemptApi.add({
         strategyId,
         versionId: logAs === "version" && versionId ? versionId : null,
+        // A free label is optional; an attempt with neither is unassigned and can be linked later.
         freeLabel: logAs === "free" && freeLabel.trim() ? freeLabel.trim() : null,
         mapId: null,
         roundNo: null,
@@ -83,7 +85,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
             <option value="all">All versions (combined)</option>
           </select>
         </label>
-        {scope === "version" && versions.length === 0 && <span style={{ color: "#a0a7b4", fontSize: 12 }}>Publish a version to log attempts against it.</span>}
+        {versions.length === 0 && <span style={{ color: "#a0a7b4", fontSize: 12 }}>No version published yet. Log a free-label or unassigned attempt below.</span>}
         {scope === "version" && versions.length > 0 && (
           <select aria-label="Attempt version" value={versionId} onChange={(e) => setVersionId(e.target.value)}>
             {versions.map((v) => <option key={v.id} value={v.id}>v{v.versionNo}{v.label ? ` · ${v.label}` : ""}</option>)}
@@ -128,9 +130,10 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
             <option value="unknown">unknown</option><option value="yes">yes</option><option value="no">no</option>
           </select>
         </label>
-        <select aria-label="Logged against" value={logAs} onChange={(e) => setLogAs(e.target.value as "version" | "free")}>
-          <option value="version">Logged against the version</option>
+        <select aria-label="Logged against" value={logAs} onChange={(e) => setLogAs(e.target.value as "version" | "free" | "unassigned")}>
+          <option value="version" disabled={versions.length === 0}>Logged against the version</option>
           <option value="free">Free label (spontaneous play)</option>
+          <option value="unassigned">Unassigned (link to a version later)</option>
         </select>
         {logAs === "free" && <input aria-label="Free label" placeholder="What was run" value={freeLabel} onChange={(e) => setFreeLabel(e.target.value)} />}
         <Button variant="primary" onClick={() => void add()} disabled={logAs === "version" && !versionId}>Add attempt</Button>

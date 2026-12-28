@@ -16,6 +16,7 @@ pub use match_storage::SessionRow;
 pub mod matches;
 pub mod roster;
 mod roster_storage;
+pub mod round_detail;
 pub mod startup;
 pub mod storage;
 pub mod strategy;

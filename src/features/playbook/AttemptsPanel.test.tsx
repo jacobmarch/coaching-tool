@@ -63,10 +63,14 @@ describe("describeParts", () => {
 
 describe("AttemptsPanel without versions", () => {
   afterEach(() => cleanup());
-  it("does not ask for a version list when none is published yet", async () => {
+  it("still lets a spontaneous play be logged and listed with no version published", async () => {
     vi.clearAllMocks();
     render(<AttemptsPanel strategyId="str_x" versions={[]} />);
-    expect(await screen.findByText(/Publish a version to log attempts/)).toBeTruthy();
-    expect(api.list).not.toHaveBeenCalled();
+    expect(await screen.findByText(/No version published yet/)).toBeTruthy();
+    expect(api.list).toHaveBeenCalledWith("str_x", "unassigned", null);
+    fireEvent.change(screen.getByLabelText("Free label"), { target: { value: "spontaneous" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add attempt" }));
+    await waitFor(() => expect(api.add).toHaveBeenCalledTimes(1));
+    expect(api.add.mock.calls[0][0]).toMatchObject({ versionId: null, freeLabel: "spontaneous" });
   });
 });

@@ -265,6 +265,15 @@ pub const MIGRATIONS: &[Migration] = &[
         CREATE INDEX strategy_attempt_version_idx ON strategy_attempt (strategy_id, version_id);
         "#,
     },
+    Migration {
+        version: 11,
+        sql: r#"
+        -- Optional round detail. NULL means not recorded, never a guessed value.
+        ALTER TABLE match_round ADD COLUMN side TEXT CHECK (side IS NULL OR side IN ('attack', 'defense'));
+        ALTER TABLE match_round ADD COLUMN reason TEXT CHECK (
+            reason IS NULL OR reason IN ('elimination', 'spike_detonated', 'spike_defused', 'time', 'other', 'unknown'));
+        "#,
+    },
 ];
 
 impl Store {
