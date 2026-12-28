@@ -125,3 +125,32 @@ fn economy_plant_defuse_tags_and_note_store_sorted_and_optional() {
     );
     assert_eq!(store.round_details(&map).unwrap()[0].revision, 2);
 }
+
+#[test]
+fn opening_duel_execution_communication_and_heroes_are_per_team_and_optional() {
+    let mut store = Store::open_in_memory().unwrap();
+    let map = round_in_map(&mut store);
+    let detail = RoundDetailInput {
+        opening_duel: Some("ours".into()),
+        communication: Some("poor".into()),
+        execution: Some("mistake".into()),
+        hero_ours: Some("yes".into()),
+        hero_theirs: Some("unknown".into()),
+        ..Default::default()
+    };
+    let row = store.set_round_detail(&map, 1, 1, &detail, 1_200).unwrap();
+    assert_eq!(row.opening_duel.as_deref(), Some("ours"));
+    assert_eq!(row.execution.as_deref(), Some("mistake"));
+    assert_eq!(row.hero_ours.as_deref(), Some("yes"));
+    assert_eq!(row.hero_theirs.as_deref(), Some("unknown"));
+    let bad = RoundDetailInput {
+        execution: Some("sloppy".into()),
+        ..Default::default()
+    };
+    assert!(store.set_round_detail(&map, 1, 2, &bad, 1_300).is_err());
+    // A correction that leaves the new fields out clears them, which is the coach's choice to make.
+    let cleared = store
+        .set_round_detail(&map, 1, 2, &RoundDetailInput::default(), 1_400)
+        .unwrap();
+    assert_eq!(cleared.opening_duel, None);
+}

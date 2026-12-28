@@ -36,6 +36,10 @@ vi.mock("../../services/scoreboardApi", () => ({
   },
 }));
 
+vi.mock("../../services/notesApi", () => ({
+  notesApi: { backlinks: vi.fn(async () => []) },
+}));
+
 vi.mock("../../services/rosterApi", () => ({
   rosterApi: { listPlayers: vi.fn(async () => []) },
 }));
@@ -190,7 +194,7 @@ describe("QuickEntry", () => {
   });
 
   it("saves optional side and reason for a round with its revision, leaving quick entry as W or L", async () => {
-    api.mapState.mockResolvedValue(reply({ wins: 1, nextRound: 2, rounds: [[1, "win"]] }, { newestSeq: 7, revisions: [[1, 3]], details: [{ roundNo: 1, side: null, reason: null, economyOurs: null, economyTheirs: null, plant: null, defuse: null, mistakeTags: [], note: null, revision: 3 }] }));
+    api.mapState.mockResolvedValue(reply({ wins: 1, nextRound: 2, rounds: [[1, "win"]] }, { newestSeq: 7, revisions: [[1, 3]], details: [{ roundNo: 1, side: null, reason: null, economyOurs: null, economyTheirs: null, plant: null, defuse: null, mistakeTags: [], note: null, revision: 3, openingDuel: null, communication: null, execution: null, heroOurs: null, heroTheirs: null }] }));
     api.setRoundDetail.mockResolvedValue({ roundNo: 1, side: "attack", reason: "spike_defused", revision: 4 });
     await openMap();
     fireEvent.click(await screen.findByText(/Round detail \(optional\)/));
@@ -200,7 +204,7 @@ describe("QuickEntry", () => {
     await waitFor(() => expect(api.setRoundDetail).toHaveBeenCalledTimes(1));
     const [mapId, roundNo, rev, input] = api.setRoundDetail.mock.calls[0];
     expect([mapId, roundNo, rev]).toEqual(["map_1", 1, 3]);
-    expect(input).toMatchObject({ side: "attack", reason: "spike_defused", mistakeTags: [] });
+    expect(input).toMatchObject({ side: "attack", reason: "spike_defused", mistakeTags: [], openingDuel: null });
     expect(api.recordRound).not.toHaveBeenCalled();
   });
 });

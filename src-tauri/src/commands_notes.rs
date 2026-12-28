@@ -20,8 +20,43 @@ pub async fn notes_list(
     db: State<'_, DbWorker>,
     query: Option<String>,
     tag: Option<String>,
+    include_archived: Option<bool>,
 ) -> Result<Vec<NoteRow>, WireError> {
-    db.run(move |s| s.list_notes(query.as_deref(), tag.as_deref()))
+    db.run(move |s| {
+        s.list_notes_filtered(
+            query.as_deref(),
+            tag.as_deref(),
+            include_archived.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn notes_archive(db: State<'_, DbWorker>, id: String) -> Result<NoteRow, WireError> {
+    let now = now_ms();
+    db.run(move |s| s.archive_note(&id, now))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn notes_restore(db: State<'_, DbWorker>, id: String) -> Result<NoteRow, WireError> {
+    let now = now_ms();
+    db.run(move |s| s.restore_note(&id, now))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+/// Notes that link to a record, shown on that record.
+#[tauri::command]
+pub async fn notes_backlinks(
+    db: State<'_, DbWorker>,
+    target_kind: String,
+    target_id: String,
+) -> Result<Vec<coach_core::notes::Backlink>, WireError> {
+    db.run(move |s| s.backlinks(&target_kind, &target_id))
         .await
         .map_err(|e| e.to_wire())
 }

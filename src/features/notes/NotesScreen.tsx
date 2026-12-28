@@ -1,5 +1,44 @@
 import { useEffect, useState } from "react";
 import { notesApi, type NoteRow } from "../../services/notesApi";
+import { parseMarkdown, type Block, type Inline } from "./markdown";
+
+/** An opponent note with the sections the brief asks for. Plain text, filled in by the coach. */
+export const OPPONENT_TEMPLATE = `# Opponent
+
+Team alias:
+
+## Map tendencies
+
+## Compositions
+
+## Counterplay
+
+## Past meetings
+
+## Evidence
+`;
+
+function renderInline(i: Inline, key: number) {
+  if (i.kind === "bold") return <strong key={key}>{i.text}</strong>;
+  if (i.kind === "italic") return <em key={key}>{i.text}</em>;
+  if (i.kind === "code") return <code key={key}>{i.text}</code>;
+  return <span key={key}>{i.text}</span>;
+}
+
+function renderBlock(b: Block, key: number) {
+  if (b.kind === "heading") {
+    const Tag = b.level === 1 ? "h2" : b.level === 2 ? "h3" : "h4";
+    return <Tag key={key} style={{ margin: "8px 0 4px", fontSize: 15 }}>{b.inlines.map(renderInline)}</Tag>;
+  }
+  if (b.kind === "list") {
+    return (
+      <ul key={key} style={{ margin: "4px 0", paddingLeft: 20 }}>
+        {b.items.map((item, i) => <li key={i}>{item.map(renderInline)}</li>)}
+      </ul>
+    );
+  }
+  return <p key={key} style={{ margin: "4px 0" }}>{b.inlines.map(renderInline)}</p>;
+}
 
 const splitTags = (raw: string) => raw.split(",").map((t) => t.trim()).filter(Boolean);
 
@@ -25,10 +64,11 @@ export function NotesScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState({ title: "", body: "", tags: "" });
+  const [showArchived, setShowArchived] = useState(false);
 
   const load = async () => {
     try {
-      setNotes(await notesApi.list(query || null, tag || null));
+      setNotes(await notesApi.list(query || null, tag || null, showArchived));
     } catch (e: unknown) {
       setError(errText(e));
     }
@@ -38,7 +78,7 @@ export function NotesScreen() {
     void load();
     // Reload when the search or tag filter changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, tag]);
+  }, [query, tag, showArchived]);
 
   const selected = notes.find((n) => n.id === selectedId) ?? null;
 
@@ -76,6 +116,19 @@ export function NotesScreen() {
     }
   };
 
+  const archiveToggle = async () => {
+    if (!selected) return;
+    setError(null);
+    try {
+      const n = selected.archived ? await notesApi.restore(selected.id) : await notesApi.archive(selected.id);
+      setMessage(n.archived ? "Archived. Its links are kept and come back on restore." : "Restored with its links.");
+      await load();
+      choose(n);
+    } catch (e: unknown) {
+      setError(errText(e));
+    }
+  };
+
   const link = async () => {
     if (!selected || !linkId.trim()) return;
     setError(null);
@@ -94,7 +147,7 @@ export function NotesScreen() {
     setError(null);
     try {
       const s = await notesApi.promote(selected.id, promoteMap.trim(), promoteSide);
-      setMessage(`Promoted to strategy "${s.summary.name}". This note stays as its source.`);
+      setMessage(`Promoted to strategy "${s.name}". This note stays as its source.`);
       await load();
     } catch (e: unknown) {
       setError(errText(e));
@@ -107,12 +160,16 @@ export function NotesScreen() {
         <h1 style={{ fontSize: 18, margin: 0 }}>Notes and ideas</h1>
         <input aria-label="Search notes" placeholder="Search title or text" value={query} onChange={(e) => setQuery(e.target.value)} />
         <input aria-label="Filter by tag" placeholder="Tag" value={tag} onChange={(e) => setTag(e.target.value)} />
+        <label style={{ fontSize: 13 }}>
+          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
+        </label>
         <div aria-label="Note list" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {notes.length === 0 && <span style={{ color: "#a0a7b4" }}>No notes match.</span>}
           {notes.map((n) => (
             <button key={n.id} type="button" onClick={() => choose(n)} style={{ textAlign: "left" }}>
               {n.kind === "idea" ? "Idea: " : ""}{n.title}
               {n.promotedStrategyId ? " (promoted)" : ""}
+              {n.archived ? " (archived)" : ""}
             </button>
           ))}
         </div>
@@ -123,7 +180,8 @@ export function NotesScreen() {
             <option value="idea">Idea</option>
           </select>
           <input aria-label="New title" placeholder="Title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-          <textarea aria-label="New body" rows={3} placeholder="Text (kept as plain text)" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+          <textarea aria-label="New body" rows={3} placeholder="Markdown: # heading, **bold**, - list" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+          <button type="button" onClick={() => setDraft({ ...draft, kind: "note", title: draft.title || "Opponent", body: OPPONENT_TEMPLATE, tags: draft.tags ? `${draft.tags}, opponent` : "opponent" })}>Use opponent template</button>
           <input aria-label="New tags" placeholder="Tags, comma separated" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
           <button type="button" onClick={() => void create()} disabled={!draft.title.trim()}>Create</button>
         </fieldset>
@@ -138,9 +196,13 @@ export function NotesScreen() {
             </div>
             <input aria-label="Edit title" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
             <textarea aria-label="Edit body" rows={10} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+            <div aria-label="Rendered note" style={{ border: "1px solid #303641", borderRadius: 6, padding: 10, fontSize: 14 }}>
+              {parseMarkdown(edit.body).map(renderBlock)}
+            </div>
             <input aria-label="Edit tags" value={edit.tags} onChange={(e) => setEdit({ ...edit, tags: e.target.value })} />
-            <div>
+            <div style={{ display: "flex", gap: 8 }}>
               <button type="button" onClick={() => void save()}>Save</button>
+              <button type="button" onClick={() => void archiveToggle()}>{selected.archived ? "Restore" : "Archive"}</button>
             </div>
             <div style={{ fontSize: 13 }}>
               <strong>Links</strong>{" "}

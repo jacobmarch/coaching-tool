@@ -134,3 +134,50 @@ fn an_idea_promotes_to_a_strategy_and_keeps_its_source() {
         "promoted once"
     );
 }
+
+#[test]
+fn archiving_hides_a_linked_note_and_restoring_brings_its_links_back() {
+    let mut store = Store::open_in_memory().unwrap();
+    let session = store
+        .create_session(
+            "Scrim",
+            "Opp",
+            coach_core::matches::SessionKind::Scrim,
+            "2026-12-28",
+            None,
+            1_000,
+        )
+        .unwrap();
+    let map = store.add_map(&session, "Synthetic").unwrap();
+    let n = store
+        .create_note("note", "Opp B site", "body", &[], 1_000)
+        .unwrap();
+    store.link_note(&n.id, "match_map", &map).unwrap();
+
+    let archived = store.archive_note(&n.id, 2_000).unwrap();
+    assert!(archived.archived);
+    assert!(
+        store.list_notes(None, None).unwrap().is_empty(),
+        "hidden from the default list"
+    );
+    assert_eq!(
+        store.list_notes_filtered(None, None, true).unwrap().len(),
+        1,
+        "still reachable"
+    );
+    let back = store.backlinks("match_map", &map).unwrap();
+    assert_eq!(back.len(), 1);
+    assert!(
+        back[0].archived,
+        "the backlink is marked archived, not dropped"
+    );
+
+    let restored = store.restore_note(&n.id, 3_000).unwrap();
+    assert!(!restored.archived);
+    assert_eq!(
+        restored.links,
+        vec![("match_map".to_string(), map.clone())],
+        "links came back unchanged"
+    );
+    assert_eq!(store.list_notes(None, None).unwrap().len(), 1);
+}

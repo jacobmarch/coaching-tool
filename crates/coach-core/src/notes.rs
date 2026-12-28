@@ -24,6 +24,16 @@ pub struct NoteRow {
     pub revision: i64,
     pub promoted_strategy_id: Option<String>,
     pub updated_at_ms: i64,
+    pub archived: bool,
+}
+
+/// A note that links to a record, shown on that record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Backlink {
+    pub note_id: String,
+    pub title: String,
+    pub archived: bool,
 }
 
 fn clean_tags(raw: &[String]) -> CoreResult<Vec<String>> {
@@ -77,12 +87,12 @@ fn like_pattern(q: &str) -> String {
 
 impl Store {
     fn note_row(&self, id: &str) -> CoreResult<NoteRow> {
-        let (kind, title, body, revision, promoted, updated): (String, String, String, i64, Option<String>, i64) = self
+        let (kind, title, body, revision, promoted, updated, archived): (String, String, String, i64, Option<String>, i64, Option<i64>) = self
             .conn()
             .query_row(
-                "SELECT kind, title, body, revision, promoted_strategy_id, updated_at_ms FROM note WHERE id = ?1",
+                "SELECT kind, title, body, revision, promoted_strategy_id, updated_at_ms, archived_at_ms FROM note WHERE id = ?1",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
             )
             .optional()?
             .ok_or(CoreError::NotFound { entity: "note" })?;
@@ -108,6 +118,7 @@ impl Store {
             revision,
             promoted_strategy_id: promoted,
             updated_at_ms: updated,
+            archived: archived.is_some(),
         })
     }
 
@@ -238,9 +249,61 @@ impl Store {
         self.note_row(id)
     }
 
+    /// Archives a note. Its links are kept, so restoring it brings them back.
+    pub fn archive_note(&mut self, id: &str, now_ms: i64) -> CoreResult<NoteRow> {
+        let changed = self.conn().execute(
+            "UPDATE note SET archived_at_ms = ?2, updated_at_ms = ?2 WHERE id = ?1 AND archived_at_ms IS NULL",
+            params![id, now_ms],
+        )?;
+        if changed == 0 {
+            // Either missing, or already archived.
+            self.note_row(id)?;
+        }
+        self.note_row(id)
+    }
+
+    pub fn restore_note(&mut self, id: &str, now_ms: i64) -> CoreResult<NoteRow> {
+        self.conn().execute(
+            "UPDATE note SET archived_at_ms = NULL, updated_at_ms = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        self.note_row(id)
+    }
+
+    /// Notes that link to a record. Archived notes are included and marked, so the coach can see them.
+    pub fn backlinks(&self, target_kind: &str, target_id: &str) -> CoreResult<Vec<Backlink>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT n.id, n.title, n.archived_at_ms FROM note_link l JOIN note n ON n.id = l.note_id
+             WHERE l.target_kind = ?1 AND l.target_id = ?2 ORDER BY n.title, n.id",
+        )?;
+        let rows = stmt
+            .query_map(params![target_kind, target_id], |r| {
+                Ok(Backlink {
+                    note_id: r.get(0)?,
+                    title: r.get(1)?,
+                    archived: r.get::<_, Option<i64>>(2)?.is_some(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// Notes and ideas, newest first. `query` matches title or body, case-insensitively. `tag` is exact.
+    /// Archived notes are left out unless `include_archived` is set.
     pub fn list_notes(&self, query: Option<&str>, tag: Option<&str>) -> CoreResult<Vec<NoteRow>> {
+        self.list_notes_filtered(query, tag, false)
+    }
+
+    pub fn list_notes_filtered(
+        &self,
+        query: Option<&str>,
+        tag: Option<&str>,
+        include_archived: bool,
+    ) -> CoreResult<Vec<NoteRow>> {
         let mut sql = String::from("SELECT id FROM note WHERE 1 = 1");
+        if !include_archived {
+            sql.push_str(" AND archived_at_ms IS NULL");
+        }
         let mut args: Vec<String> = Vec::new();
         if let Some(q) = query.map(str::trim).filter(|q| !q.is_empty()) {
             args.push(like_pattern(q));

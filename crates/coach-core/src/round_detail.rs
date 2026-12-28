@@ -36,6 +36,10 @@ pub const MISTAKE_TAGS: [&str; 14] = [
     "design_flaw",
     "opponent_adjustment",
 ];
+const OPENING: [&str; 4] = ["ours", "theirs", "none", "unknown"];
+const COMMS: [&str; 4] = ["good", "mixed", "poor", "unknown"];
+const EXECUTION: [&str; 3] = ["clean", "mistake", "unknown"];
+const HERO: [&str; 3] = ["yes", "no", "unknown"];
 const NOTE_MAX: usize = 2_000;
 
 /// What the coach sets for one round. `None` leaves a field unrecorded.
@@ -51,6 +55,12 @@ pub struct RoundDetailInput {
     #[serde(default)]
     pub mistake_tags: Vec<String>,
     pub note: Option<String>,
+    /// Who won the opening duel: ours, theirs, none, or unknown.
+    pub opening_duel: Option<String>,
+    pub communication: Option<String>,
+    pub execution: Option<String>,
+    pub hero_ours: Option<String>,
+    pub hero_theirs: Option<String>,
 }
 
 /// A round's stored detail, as the screen reads it.
@@ -67,6 +77,11 @@ pub struct RoundDetailRow {
     pub mistake_tags: Vec<String>,
     pub note: Option<String>,
     pub revision: i64,
+    pub opening_duel: Option<String>,
+    pub communication: Option<String>,
+    pub execution: Option<String>,
+    pub hero_ours: Option<String>,
+    pub hero_theirs: Option<String>,
 }
 
 fn one_of(field: &'static str, raw: Option<&str>, allowed: &[&str]) -> CoreResult<Option<String>> {
@@ -102,6 +117,11 @@ fn validate(input: &RoundDetailInput) -> CoreResult<Checked> {
         }
     }
     tags.sort();
+    let opening_duel = one_of("openingDuel", input.opening_duel.as_deref(), &OPENING)?;
+    let communication = one_of("communication", input.communication.as_deref(), &COMMS)?;
+    let execution = one_of("execution", input.execution.as_deref(), &EXECUTION)?;
+    let hero_ours = one_of("heroOurs", input.hero_ours.as_deref(), &HERO)?;
+    let hero_theirs = one_of("heroTheirs", input.hero_theirs.as_deref(), &HERO)?;
     let note = match input.note.as_deref().map(str::trim) {
         None | Some("") => None,
         Some(n) if n.chars().count() > NOTE_MAX => {
@@ -121,6 +141,11 @@ fn validate(input: &RoundDetailInput) -> CoreResult<Checked> {
         defuse,
         tags: tags.join(","),
         note,
+        opening_duel,
+        communication,
+        execution,
+        hero_ours,
+        hero_theirs,
     })
 }
 
@@ -133,6 +158,11 @@ struct Checked {
     defuse: Option<String>,
     tags: String,
     note: Option<String>,
+    opening_duel: Option<String>,
+    communication: Option<String>,
+    execution: Option<String>,
+    hero_ours: Option<String>,
+    hero_theirs: Option<String>,
 }
 
 fn row_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<RoundDetailRow> {
@@ -152,10 +182,15 @@ fn row_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<RoundDetailRow> {
             .collect(),
         note: r.get(9)?,
         revision: r.get(7)?,
+        opening_duel: r.get(10)?,
+        communication: r.get(11)?,
+        execution: r.get(12)?,
+        hero_ours: r.get(13)?,
+        hero_theirs: r.get(14)?,
     })
 }
 
-const COLUMNS: &str = "round_no, side, reason, economy_ours, economy_theirs, plant, defuse, revision, mistake_tags, note";
+const COLUMNS: &str = "round_no, side, reason, economy_ours, economy_theirs, plant, defuse, revision, mistake_tags, note, opening_duel, communication, execution, hero_ours, hero_theirs";
 
 impl Store {
     /// Every round's detail for a map, in round order.
@@ -182,10 +217,12 @@ impl Store {
         let tx = self.conn_mut().transaction()?;
         let changed = tx.execute(
             "UPDATE match_round SET side = ?3, reason = ?4, economy_ours = ?5, economy_theirs = ?6, plant = ?7, defuse = ?8,
-                mistake_tags = ?9, note = ?10, revision = revision + 1, updated_at_ms = ?11
+                mistake_tags = ?9, note = ?10, opening_duel = ?13, communication = ?14, execution = ?15,
+                hero_ours = ?16, hero_theirs = ?17, revision = revision + 1, updated_at_ms = ?11
              WHERE map_id = ?1 AND round_no = ?2 AND revision = ?12",
             params![map_id, round_no, c.side, c.reason, c.economy_ours, c.economy_theirs, c.plant, c.defuse,
-                c.tags, c.note, now_ms, expected_revision],
+                c.tags, c.note, now_ms, expected_revision, c.opening_duel, c.communication, c.execution,
+                c.hero_ours, c.hero_theirs],
         )?;
         if changed == 0 {
             let actual: Option<i64> = tx

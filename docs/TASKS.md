@@ -85,3 +85,42 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Unverified: the preview list below the grid was not screenshotted, and multi-cell paste from a spreadsheet was not tested in the native window.
 - Commands: `npx vitest run`; `npm run tauri dev` for the native check.
 - Next: T17 Film Room (against the mocked player) after a native check of notes (create, edit, promote).
+
+## Newcomer handoff (round detail fields, notes archive, Markdown, opponent template)
+
+**Start here.** Branch `claude/project-thread-mhrzqr`. Commit: the one titled "Round fields, note archive, safe Markdown and opponent template" (see `git log -1`). Last CI-verified commit before this work is 470e701 (run 52410458872).
+
+**Setup.** `npm ci` at the repo root. Rust needs stable toolchain with `clippy` and `rustfmt`.
+
+**Checks, in order.**
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --workspace --all-targets -- -D warnings`
+3. `cargo test -p coach-core`
+4. `npx tsc --noEmit`
+5. `npx vitest run; echo exit=$?` (check the exit code, not just the pass count)
+6. `npm run build`
+
+**Native window (Linux, virtual display).** Start `Xvfb :99 -screen 0 1280x800x24`. Start Vite with `npx vite --port 1420 --strictPort`. Build with `cargo build -p coaching-tool`, then run `DISPLAY=:99 XDG_DATA_HOME=/tmp/scratch ./target/debug/coaching-tool`. Find the window with `xdotool search --onlyvisible --name "Coaching Workspace"`. Click with `xdotool mousemove --window $WID x y click 1`. Type with `xdotool type --delay 15`. Send Return with `xdotool key Return` (xdotool `\n` does not make a newline in a textarea). Screenshot with `import -window root`. Re-screenshot before each click, because a select change shifts layout. Quit the app and Vite only if you started them. The data file is `<XDG_DATA_HOME>/dev.coaching-tool.workspace/workspace.sqlite3`. Use synthetic players only (Alpha, Bravo, Charlie). Never point at real coaching data.
+
+**Next free migration number: 21.** Migrations 19 (round opening duel, communication, execution, heroes) and 20 (`note.archived_at_ms`) are in `storage.rs`.
+
+**Wired in this pass.**
+- Round detail: opening duel, communication, execution, and hero for each team, all optional and checked against the round revision.
+- Notes: archive and restore (a linked note stays linked and its links return on restore), a "Show archived" toggle, a "Notes linked here" panel on a match map, a Markdown preview (`src/features/notes/markdown.ts`, no HTML, no link execution, unit tests), and an "Use opponent template" button (headings: Team alias, Map tendencies, Compositions, Counterplay, Past meetings, Evidence; tag `opponent`).
+- Promote: fixed a native error where the UI read `summary` from a flat response.
+
+**Known gaps.**
+- The Markdown subset is headings (three levels), bold, italic, inline code and bullet lists. Numbered lists, links and tables are shown as plain text.
+- The "Notes linked here" panel is only on the match map. It is not yet on strategies or players.
+- Notes links are typed by record id, with no picker.
+- Ties show only on the match. No mismatch-total UI beyond the warning text.
+- The keyboard grid does not paste from spreadsheets in the native window.
+- Opponent templates are not wired to a single-click "new opponent" flow; the button fills the new-note form.
+
+**Unverified (must stay listed).**
+- This pass: the native check of round opening duel, communication, execution and heroes is not run. The notes archive, restore, backlinks panel, Markdown preview and opponent template are covered by core tests and unit tests, and by the type check, but not yet in the native window.
+- Tab-separated clipboard paste (no clipboard tool in the container).
+- YouTube playback in the packaged app (the container cannot reach youtube.com).
+- Windows installed-app behaviour and installer.
+- Performance budgets and the synthetic 5,000-strategy and 20,000-round datasets.
+- Layout at 1920×1080 and at 125/150% scaling.

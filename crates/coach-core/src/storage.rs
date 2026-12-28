@@ -406,6 +406,24 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     },
+    Migration {
+        version: 19,
+        sql: r#"
+        -- More optional round detail. Each is unrecorded until the coach sets it.
+        ALTER TABLE match_round ADD COLUMN opening_duel TEXT CHECK (opening_duel IS NULL OR opening_duel IN ('ours', 'theirs', 'none', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN communication TEXT CHECK (communication IS NULL OR communication IN ('good', 'mixed', 'poor', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN execution TEXT CHECK (execution IS NULL OR execution IN ('clean', 'mistake', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN hero_ours TEXT CHECK (hero_ours IS NULL OR hero_ours IN ('yes', 'no', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN hero_theirs TEXT CHECK (hero_theirs IS NULL OR hero_theirs IN ('yes', 'no', 'unknown'));
+        "#,
+    },
+    Migration {
+        version: 20,
+        sql: r#"
+        -- Archiving hides a note from lists but keeps its links, so restoring it brings them back.
+        ALTER TABLE note ADD COLUMN archived_at_ms INTEGER;
+        "#,
+    },
 ];
 
 impl Store {

@@ -3,6 +3,7 @@ import { isWireError } from "../../services/strategyApi";
 import { matchApi, MISTAKE_TAGS, newOpId, type MapReply, type Outcome, type RoundDetail, type RoundDetailInput, type SessionKind, type SessionRow } from "../../services/matchApi";
 import { Button } from "../../ui/Button";
 import { ScoreboardPanel } from "./ScoreboardPanel";
+import { BacklinksPanel } from "../notes/BacklinksPanel";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -222,6 +223,7 @@ export function QuickEntry() {
             ))}
             {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
           </div>
+          <BacklinksPanel kind="match_map" id={st.mapId} />
           <ScoreboardPanel mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
           {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
           <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
@@ -345,6 +347,53 @@ function RoundDetailPanel({
               <option value="unknown">unknown</option>
             </select>
           </label>
+          <label>
+            Opening duel{" "}
+            <select aria-label="Opening duel" value={draft.openingDuel ?? ""} onChange={(e) => pick("openingDuel", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="ours">ours</option>
+              <option value="theirs">theirs</option>
+              <option value="none">none</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Communication{" "}
+            <select aria-label="Communication" value={draft.communication ?? ""} onChange={(e) => pick("communication", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="good">good</option>
+              <option value="mixed">mixed</option>
+              <option value="poor">poor</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Execution{" "}
+            <select aria-label="Execution" value={draft.execution ?? ""} onChange={(e) => pick("execution", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="clean">clean</option>
+              <option value="mistake">mistake</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Our hero{" "}
+            <select aria-label="Our hero" value={draft.heroOurs ?? ""} onChange={(e) => pick("heroOurs", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="yes">yes</option>
+              <option value="no">no</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Their hero{" "}
+            <select aria-label="Their hero" value={draft.heroTheirs ?? ""} onChange={(e) => pick("heroTheirs", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="yes">yes</option>
+              <option value="no">no</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
         </div>
         <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
           <legend style={{ color: "#a0a7b4" }}>Mistake tags</legend>
@@ -379,5 +428,10 @@ function toInput(d: RoundDetail | undefined): RoundDetailInput {
     defuse: d?.defuse ?? null,
     mistakeTags: d?.mistakeTags ?? [],
     note: d?.note ?? null,
+    openingDuel: d?.openingDuel ?? null,
+    communication: d?.communication ?? null,
+    execution: d?.execution ?? null,
+    heroOurs: d?.heroOurs ?? null,
+    heroTheirs: d?.heroTheirs ?? null,
   };
 }

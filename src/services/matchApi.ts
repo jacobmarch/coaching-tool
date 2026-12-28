@@ -34,6 +34,11 @@ export interface RoundDetail {
   mistakeTags: string[];
   note: string | null;
   revision: number;
+  openingDuel: string | null;
+  communication: string | null;
+  execution: string | null;
+  heroOurs: string | null;
+  heroTheirs: string | null;
 }
 
 export interface RoundDetailInput {
@@ -45,6 +50,11 @@ export interface RoundDetailInput {
   defuse: string | null;
   mistakeTags: string[];
   note: string | null;
+  openingDuel: string | null;
+  communication: string | null;
+  execution: string | null;
+  heroOurs: string | null;
+  heroTheirs: string | null;
 }
 
 export interface MapReply {
