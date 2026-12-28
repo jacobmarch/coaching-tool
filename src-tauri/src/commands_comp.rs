@@ -165,8 +165,16 @@ pub async fn comp_import_agents(
     text: String,
     db: State<'_, DbWorker>,
 ) -> R<coach_core::ImportReport> {
-    let (lines, bad) = coach_core::parse_agent_lines(&text).map_err(|e| e.to_wire())?;
-    db.run(move |s| s.import_agents(&lines, bad))
+    let (lines, bad) = coach_core::parse_lines(&text).map_err(|e| e.to_wire())?;
+    db.run(move |s| s.import_agent_lines(&lines, bad))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+/// Fixes a typo in an agent's name without touching published versions.
+#[tauri::command]
+pub async fn comp_rename_agent(agent_id: String, name: String, db: State<'_, DbWorker>) -> R<()> {
+    db.run(move |s| coach_core::agent_import::rename_agent(s, &agent_id, &name))
         .await
         .map_err(|e| e.to_wire())
 }

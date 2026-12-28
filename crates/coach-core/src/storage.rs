@@ -187,6 +187,30 @@ pub const MIGRATIONS: &[Migration] = &[
         UPDATE agent SET source = 'synthetic placeholder' WHERE source = '';
         "#,
     },
+    Migration {
+        version: 7,
+        sql: r#"
+        CREATE TABLE agent_patch (
+            agent_id   TEXT NOT NULL REFERENCES agent (id) ON DELETE RESTRICT,
+            patch_id   TEXT NOT NULL REFERENCES patch (id) ON DELETE RESTRICT,
+            source     TEXT NOT NULL CHECK (length(source) > 0),
+            confidence TEXT NOT NULL CHECK (confidence IN ('high', 'medium', 'low', 'unknown')),
+            PRIMARY KEY (agent_id, patch_id)
+        ) STRICT;
+        -- Carry the single-patch fields from migration 6 into one record per agent and patch.
+        INSERT OR IGNORE INTO patch (id, label)
+            SELECT 'pat_m7_' || lower(hex(randomblob(6))), patch_label
+            FROM agent WHERE patch_label <> '' AND patch_label NOT IN (SELECT label FROM patch);
+        INSERT INTO agent_patch (agent_id, patch_id, source, confidence)
+            SELECT a.id, p.id, a.source, a.confidence
+            FROM agent a JOIN patch p ON p.label = a.patch_label
+            WHERE a.patch_label <> '' AND a.source <> '';
+        -- Ability detail. Unknown stays unknown until a source is recorded.
+        ALTER TABLE ability ADD COLUMN range_text TEXT NOT NULL DEFAULT 'unknown' CHECK (length(range_text) > 0);
+        ALTER TABLE ability ADD COLUMN radius_text TEXT NOT NULL DEFAULT 'unknown' CHECK (length(radius_text) > 0);
+        ALTER TABLE ability ADD COLUMN duration_text TEXT NOT NULL DEFAULT 'unknown' CHECK (length(duration_text) > 0);
+        "#,
+    },
 ];
 
 impl Store {

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../services/compApi", () => ({
-  compApi: { importAgents: vi.fn() },
+  compApi: { importAgents: vi.fn(), renameAgent: vi.fn() },
 }));
 
 import { compApi } from "../../services/compApi";
@@ -23,7 +23,7 @@ describe("AgentImport", () => {
       rejected: [{ line: 2, reason: "role must be duelist, initiator, controller or sentinel" }],
     });
     const onImported = vi.fn();
-    render(<AgentImport onImported={onImported} />);
+    render(<AgentImport agents={[]} onImported={onImported} />);
     fireEvent.change(screen.getByLabelText("Agent lines"), {
       target: { value: "Synthetic Zed | duelist | 9.10 | coach | low\nBad | flyer | 9.10 | x | low" },
     });
@@ -36,7 +36,7 @@ describe("AgentImport", () => {
   it("keeps the text and does not refresh when nothing was added", async () => {
     api.importAgents.mockResolvedValue({ added: [], rejected: [{ line: 1, reason: "expected five fields" }] });
     const onImported = vi.fn();
-    render(<AgentImport onImported={onImported} />);
+    render(<AgentImport agents={[]} onImported={onImported} />);
     fireEvent.change(screen.getByLabelText("Agent lines"), { target: { value: "oops" } });
     fireEvent.click(screen.getByRole("button", { name: "Import agents" }));
     expect(await screen.findByText(/Added 0/)).toBeTruthy();

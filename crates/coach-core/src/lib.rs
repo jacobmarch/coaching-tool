@@ -10,7 +10,7 @@ mod composition_storage;
 pub mod error;
 pub mod ids;
 mod match_storage;
-pub use agent_import::{AgentLine, ImportReport, LineProblem, parse_agent_lines};
+pub use agent_import::{ImportReport, LineProblem, parse_lines};
 pub use match_storage::SessionRow;
 pub mod matches;
 pub mod roster;

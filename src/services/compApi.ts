@@ -47,6 +47,7 @@ export const compApi = {
     invoke<CompReply>("comp_set_slot", { id, expectedRevision, slotNo, playerId, agentId }),
   publish: (id: string, expectedRevision: number) => invoke<number>("comp_publish", { id, expectedRevision }),
   copy: (id: string, name: string) => invoke<string>("comp_copy", { id, name }),
+  renameAgent: (agentId: string, name: string) => invoke<void>("comp_rename_agent", { agentId, name }),
   importAgents: (text: string) =>
     invoke<{ added: string[]; rejected: { line: number; reason: string }[] }>("comp_import_agents", { text }),
   swapAgent: (id: string, expectedRevision: number, slotNo: number, agentId: string) =>
