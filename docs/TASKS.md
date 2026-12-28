@@ -12,7 +12,16 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T05 | partial | Editor / tactical/geometry | `src/features/tactical/geometry.ts`: letterboxing, inverse transforms, zoom at cursor, calibrated distance, round-trip tests at three aspects and four zooms. Board prototype uses it for placement. No zoom or pan in the UI yet. |
 | T06 | review | Playbook / strategies | Create, list, open, edit, autosave at 750 ms, Ctrl+S, save status, stale-write message. Quit-and-reopen journey run in the native window under Xvfb: title, notes and revision 3 survived a quit and relaunch. Evidence: `docs/evidence/quit-reopen-edited.png`, `quit-reopen-reopened.png`. Retry-after-failure path not driven. |
 | T07 | review | Roster / teams | Migration 2 (player, team, season, membership; one open place per player per season). Renames keep history by ID. Roster screen (tab "Roster"): create team and season, add players, end a place, player history. Checked in the native window: roster survived a restart. 6 Rust tests. Not yet: substitution workflow, bulk roster edits, rename test in the UI. Historical lineup snapshots belong to T14. |
-| T08 to T27 | queued | see brief section 8 | Not started. |
+| T08 | queued | Notes | Not started. Brief section 4 (Notes): title, Markdown, tags, dates, search, cross-links. |
+| T09 | partial | Playbook / versions | Publish freezes the draft, board, calibration (inside the board), composition and referenced ability definitions. Restore as a new draft. Versions are immutable (database triggers). Older versions read as not recorded. Version history panel in the editor. Not done: revision notes, compare, duplicate, archive, search. |
+| T10 | partial | Editor / board | Board with markers, lines, areas, layers, multi-select, copy/paste, undo. Not checked against all section 5 items (snapping options, group, lock, precise inspector, waypoints). |
+| T11 | partial | Editor / timeline | Stages, sync points (cycle refused), key time trim inputs in the board document and UI. Speed and per-player tracks not built. |
+| T12 to T13 | queued | see brief section 8 | Not started, except agent import (see T13 below). |
+| T13 | partial | Catalog / agents | Agents with per-patch source and confidence, ability lines with range, radius and duration (unknown by default, unverified), renames without touching published versions. No live source lookup: proxy refuses the Riot and fandom hosts. |
+| T14 | partial | Matches / attempts | Matches and sessions (migration 5), quick W/L entry with undo, correction, resume (native checked). Attempts store kind, stage, outcome and round link, one primary per round, version link, unassigned and free labels. Not done: attempts UI, detailed rounds, side and overtime correction beyond the existing overtime toggle. |
+| T15 | partial | Matches / quick entry | Quick entry with a 400 ms repeat guard and visible cue, native check (eight rounds, double press, undo, correction, restart). Not done: side correction, detailed rounds, scoreboard totals. |
+| T25 | partial | Backup | Backup folder (VACUUM INTO), verified copies, restore staged and applied at startup with a `.before-restore` copy, snapshot before each migration, daily automatic backups keeping seven, recovery screen when the workspace cannot open. Native checks done: backup, change, restore, relaunch; clean profile restore; corrupted backup refused. Not done: restore to a fresh profile through the installer, and a Windows run. |
+| T16, T17, T18 to T24, T26, T27 | queued | see brief section 8 | Not started. T16 (scoreboard import) is next after T14/T15 gaps. |
 
 ## Commands that were run
 
@@ -26,6 +35,14 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - `npx vitest run`: 28 passed (after tabs and parser were added).
 - GitHub Actions run 52377455270 (commit with the .ico fix): Ubuntu checks passed (typecheck, Vitest, build, fmt, clippy, coach-core tests, release build). Windows job passed: coach-core tests, `npm run tauri build` produced MSI and NSIS, uploaded as artifact `windows-installers` (about 7 MB). The first run failed on a missing .ico in bundle.icon; fixed in the next commit.
 - The installers were built by CI and have not been installed or run on a Windows machine.
+
+## Latest checks (21:59 to 22:20 UTC, commit 303f7a6)
+
+- `cargo test -p coach-core`: all suites passing (backup 6, startup 2, versions 4 plus publish parts 3, attempts 4, agent import 3, tactical 9, matches 11, others).
+- `cargo clippy --all-targets -- -D warnings`: clean. `cargo fmt --all`: applied.
+- `npx vitest run`: 120 passing. `npx tsc --noEmit`: clean.
+- Windows CI on 303f7a6: run 52397076877 passed.
+- Native checks this session: backup/restore (same and clean profile), corrupted backup refusal, recovery screen after a failed migration, double-press guard, import panel, timeline stages and sync loop refusal.
 
 ## Unverified
 
