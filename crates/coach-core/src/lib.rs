@@ -5,10 +5,13 @@
 
 pub mod error;
 pub mod ids;
+pub mod roster;
+mod roster_storage;
 pub mod storage;
 pub mod strategy;
 
 pub use error::{CoreError, CoreResult, WireError};
 pub use ids::StrategyId;
+pub use roster::{Membership, Player, Role, RosterEntry, Season};
 pub use storage::Store;
 pub use strategy::{Side, Strategy, StrategyDraft, StrategySummary};

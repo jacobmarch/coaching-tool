@@ -14,9 +14,10 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: r#"
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: r#"
         CREATE TABLE strategy (
             id            TEXT PRIMARY KEY NOT NULL,
             name          TEXT NOT NULL CHECK (length(name) > 0),
@@ -30,7 +31,56 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         ) STRICT;
         CREATE INDEX strategy_list_idx ON strategy (updated_at_ms DESC, id);
     "#,
-}];
+    },
+    Migration {
+        version: 2,
+        sql: r#"
+        CREATE TABLE player (
+            id            TEXT PRIMARY KEY NOT NULL,
+            display_name  TEXT NOT NULL CHECK (length(display_name) > 0),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE team (
+            id            TEXT PRIMARY KEY NOT NULL,
+            name          TEXT NOT NULL CHECK (length(name) > 0),
+            created_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE season (
+            id         TEXT PRIMARY KEY NOT NULL,
+            team_id    TEXT NOT NULL REFERENCES team (id) ON DELETE RESTRICT,
+            name       TEXT NOT NULL CHECK (length(name) > 0),
+            starts_on  TEXT NOT NULL,
+            ends_on    TEXT
+        ) STRICT;
+        CREATE INDEX season_team_idx ON season (team_id, starts_on);
+        CREATE TABLE membership (
+            id         TEXT PRIMARY KEY NOT NULL,
+            season_id  TEXT NOT NULL REFERENCES season (id) ON DELETE RESTRICT,
+            player_id  TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            role       TEXT NOT NULL CHECK (role IN ('starter', 'substitute', 'benched')),
+            start_on   TEXT NOT NULL,
+            end_on     TEXT,
+            CHECK (end_on IS NULL OR end_on >= start_on)
+        ) STRICT;
+        CREATE INDEX membership_season_idx ON membership (season_id, end_on);
+        CREATE INDEX membership_player_idx ON membership (player_id, start_on);
+        -- At most one open place per player in a season. Closed rows are history and may repeat.
+        CREATE UNIQUE INDEX membership_one_open_idx
+            ON membership (season_id, player_id) WHERE end_on IS NULL;
+    "#,
+    },
+];
+
+impl Store {
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
 
 pub struct Store {
     conn: Connection,

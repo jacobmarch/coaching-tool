@@ -24,3 +24,8 @@ impl StrategyId {
         &self.0
     }
 }
+
+/// Opaque ID with a fixed prefix, e.g. `ply_` for players. Random, never derived from content.
+pub fn new_opaque_id(prefix: &str) -> String {
+    format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
+}

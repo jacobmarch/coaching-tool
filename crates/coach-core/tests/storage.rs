@@ -155,24 +155,21 @@ fn data_survives_restart_on_disk() {
     let stored = reopened.get_strategy(&id).unwrap();
     assert_eq!(stored.summary.name, "B split saved");
     assert_eq!(stored.summary.revision, 2);
-    assert_eq!(reopened.schema_version().unwrap(), 1);
+    assert_eq!(
+        reopened.schema_version().unwrap(),
+        MIGRATIONS.last().unwrap().version
+    );
 }
 
 #[test]
 fn failed_migration_rolls_back_and_keeps_prior_version() {
     let conn = Connection::open_in_memory().unwrap();
-    // Apply the real schema first, as an existing install would have it.
-    migrate(&conn, MIGRATIONS).unwrap();
-    let broken = [
-        Migration {
-            version: 1,
-            sql: "SELECT 1;",
-        },
-        Migration {
-            version: 2,
-            sql: "CREATE TABLE scratch (id INTEGER); INSERT INTO no_such_table VALUES (1);",
-        },
-    ];
+    // An install at schema 1 receives a broken step 2.
+    migrate(&conn, &MIGRATIONS[..1]).unwrap();
+    let broken = [Migration {
+        version: 2,
+        sql: "CREATE TABLE scratch (id INTEGER); INSERT INTO no_such_table VALUES (1);",
+    }];
     let err = migrate(&conn, &broken).unwrap_err();
     assert!(matches!(err, CoreError::Migration { version: 2, .. }));
     let version: i64 = conn

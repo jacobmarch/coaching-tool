@@ -11,12 +11,12 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T04 | partial | Media / probes/youtube | URL parser and host allowlist (28 tests). Film Room iframe player and CSP `frame-src` added. Playback unverified: this container cannot reach youtube.com. Sample ID from Google's docs. See `docs/research/youtube-spike.md`. |
 | T05 | partial | Editor / tactical/geometry | `src/features/tactical/geometry.ts`: letterboxing, inverse transforms, zoom at cursor, calibrated distance, round-trip tests at three aspects and four zooms. No SVG board yet. |
 | T06 | review | Playbook / strategies | Create, list, open, edit, autosave at 750 ms, Ctrl+S, save status, stale-write message. Quit-and-reopen journey run in the native window under Xvfb: title, notes and revision 3 survived a quit and relaunch. Evidence: `docs/evidence/quit-reopen-edited.png`, `quit-reopen-reopened.png`. Retry-after-failure path not driven. |
-| T07 | queued | Roster / teams | Not started. |
+| T07 | partial | Roster / teams | Core only: migration 2 (player, team, season, membership with one open place per player per season), rename keeps history by ID, roster and player history queries. 6 Rust tests. No roster UI yet; no substitution workflow UI. Historical lineup snapshots belong to T14. |
 | T08 to T27 | queued | see brief section 8 | Not started. |
 
 ## Commands that were run
 
-- `cargo test -p coach-core`: 15 passed.
+- `cargo test -p coach-core`: 21 passed (after roster migration 2).
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings`: clean.
 - `npm run build` (tsc strict + vite build): passes.
