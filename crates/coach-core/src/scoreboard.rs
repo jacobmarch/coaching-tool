@@ -79,7 +79,7 @@ pub struct LineProblem {
 }
 
 /// One player line after validation. `None` means unavailable, never zero.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreLine {
     pub line: usize,

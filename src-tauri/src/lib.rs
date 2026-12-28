@@ -103,6 +103,7 @@ pub fn run() {
             commands_match::match_correct_round,
             commands_match::match_set_round_detail,
             commands_scoreboard::scoreboard_preview,
+            commands_scoreboard::scoreboard_commit,
             commands_match::match_undo,
             commands_backup::backup_create,
             commands_backup::backup_list,

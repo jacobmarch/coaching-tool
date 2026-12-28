@@ -300,6 +300,40 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     },
+    Migration {
+        version: 14,
+        sql: r#"
+        -- One committed scoreboard paste for one map. A live batch is unique by content, so an
+        -- identical reimport is refused as already imported. Undo sets undone_at_ms.
+        CREATE TABLE scoreboard_batch (
+            id TEXT PRIMARY KEY NOT NULL,
+            map_id TEXT NOT NULL REFERENCES match_map(id),
+            source TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            imported_at_ms INTEGER NOT NULL,
+            undone_at_ms INTEGER
+        );
+        CREATE UNIQUE INDEX scoreboard_batch_live_idx
+            ON scoreboard_batch(map_id, content_hash) WHERE undone_at_ms IS NULL;
+
+        -- Per player and map totals. NULL is unavailable, never zero. `manual` is set by a coach's
+        -- own correction, which a later import may not replace without being shown the conflict.
+        CREATE TABLE player_map_stat (
+            map_id TEXT NOT NULL REFERENCES match_map(id),
+            player_id TEXT NOT NULL REFERENCES player(id),
+            kills INTEGER, deaths INTEGER, assists INTEGER,
+            rounds_played INTEGER, damage INTEGER, combat_score INTEGER,
+            kast_rounds INTEGER, first_kills INTEGER, first_deaths INTEGER,
+            kast_fraction REAL,
+            source TEXT NOT NULL,
+            batch_id TEXT REFERENCES scoreboard_batch(id),
+            manual INTEGER NOT NULL DEFAULT 0 CHECK (manual IN (0, 1)),
+            revision INTEGER NOT NULL DEFAULT 1,
+            updated_at_ms INTEGER NOT NULL,
+            PRIMARY KEY (map_id, player_id)
+        );
+        "#,
+    },
 ];
 
 impl Store {
