@@ -231,6 +231,12 @@ pub const MIGRATIONS: &[Migration] = &[
         BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
         "#,
     },
+    Migration {
+        version: 9,
+        sql: r#"
+        ALTER TABLE strategy ADD COLUMN composition_id TEXT REFERENCES composition (id) ON DELETE RESTRICT;
+        "#,
+    },
 ];
 
 impl Store {
@@ -351,7 +357,7 @@ impl Store {
     pub fn get_strategy(&self, id: &StrategyId) -> CoreResult<Strategy> {
         self.conn
             .query_row(
-                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown
+                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown, composition_id
                    FROM strategy WHERE id = ?1",
                 params![id.as_str()],
                 |row| {
@@ -359,6 +365,7 @@ impl Store {
                         summary: summary_from_row(row)?,
                         objective: row.get(6)?,
                         note_markdown: row.get(7)?,
+                        composition_id: row.get(8)?,
                     })
                 },
             )

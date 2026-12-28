@@ -66,6 +66,7 @@ pub fn run() {
             commands::strategy_publish,
             commands::strategy_versions,
             commands::strategy_restore_version,
+            commands::strategy_set_composition,
             commands_roster::roster_list_teams,
             commands_roster::roster_create_team,
             commands_roster::roster_list_seasons,

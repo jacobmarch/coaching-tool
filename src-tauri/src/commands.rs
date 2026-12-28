@@ -130,3 +130,20 @@ pub async fn strategy_restore_version(
     .await
     .map_err(|e| e.to_wire())
 }
+
+/// Links a composition to the draft (or clears it). Returns the new draft revision.
+#[tauri::command]
+pub async fn strategy_set_composition(
+    db: State<'_, DbWorker>,
+    id: String,
+    expected_revision: i64,
+    composition_id: Option<String>,
+) -> CmdResult<i64> {
+    let id = parse_id(&id)?;
+    let now = now_ms();
+    db.run(move |s| {
+        s.set_strategy_composition(&id, expected_revision, composition_id.as_deref(), now)
+    })
+    .await
+    .map_err(|e| e.to_wire())
+}

@@ -19,3 +19,13 @@ Reversible choices made while building the first slice. Each one names its reaso
 
 ## D005: Times come from the caller
 - Storage takes `now_ms` as an argument so tests are deterministic. The Tauri command supplies the wall clock.
+
+## D006: Map calibration lives in the board document
+
+Calibration is stored as the `calibration` object of the board document, so it is saved, backed up and published with the board. Fields: `mapId` (text, up to 64 characters), `mapRevision` (whole number from 1), `floor` (whole number from 0 to 20), `imageWidthPx` and `imageHeightPx` (whole pixels), `scaleMetresPerPixel` (positive number up to 100, or null), `scaleSource` (text) and `scaleConfidence` (high, medium, low or unknown).
+
+Coordinates stay normalized [0,1] with a top-left origin, x right and y down. Facing is in degrees from 0 (up the image) increasing clockwise, in the range [0, 360).
+
+A null scale means the map is uncalibrated: the UI shows no world distances. Published versions copy the calibration at publish time. A version published before calibration existed shows it as not recorded, and is never filled from the current draft.
+
+Reason: the brief requires calibrated distances and a published map calibration, and the board is the document that carries spatial data. A separate table would need its own versioning and would drift from the board.

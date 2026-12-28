@@ -65,6 +65,9 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
             }
         }
     }
+    if let Some(calibration) = value.get("calibration") {
+        check_calibration(calibration)?;
+    }
     if let Some(timeline) = value.get("timeline") {
         check_timeline(timeline)?;
     }
@@ -94,6 +97,63 @@ fn check_point(p: Option<&serde_json::Value>) -> CoreResult<()> {
     match (x, y) {
         (Some(x), Some(y)) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => Ok(()),
         _ => Err(invalid("document", "an item is outside the map")),
+    }
+}
+
+/// Map calibration (see docs/DECISIONS.md, D006). Distances are only shown when `scale` is set.
+/// Facing is in degrees, 0 pointing up the image (toward the top edge) and increasing clockwise.
+fn check_calibration(c: &serde_json::Value) -> CoreResult<()> {
+    let text = |key: &str, max: usize| -> CoreResult<()> {
+        match c.get(key).and_then(serde_json::Value::as_str) {
+            Some(t) if !t.trim().is_empty() && t.chars().count() <= max => Ok(()),
+            _ => Err(invalid(
+                "calibration",
+                "a calibration text field is missing or too long",
+            )),
+        }
+    };
+    let whole = |key: &str, min: i64, max: i64| -> CoreResult<()> {
+        match c.get(key).and_then(serde_json::Value::as_i64) {
+            Some(v) if (min..=max).contains(&v) => Ok(()),
+            _ => Err(invalid(
+                "calibration",
+                "a calibration number is out of range",
+            )),
+        }
+    };
+    text("mapId", 64)?;
+    whole("mapRevision", 1, 1_000_000)?;
+    whole("floor", 0, 20)?;
+    whole("imageWidthPx", 1, 20_000)?;
+    whole("imageHeightPx", 1, 20_000)?;
+    match c.get("scaleMetresPerPixel") {
+        None | Some(serde_json::Value::Null) => {}
+        Some(v) => match v.as_f64() {
+            Some(m) if m.is_finite() && m > 0.0 && m <= 100.0 => {}
+            _ => {
+                return Err(invalid(
+                    "calibration",
+                    "the scale must be a positive number of metres per pixel",
+                ));
+            }
+        },
+    }
+    text("scaleSource", 200)?;
+    match c.get("scaleConfidence").and_then(serde_json::Value::as_str) {
+        Some("high" | "medium" | "low" | "unknown") => {}
+        _ => {
+            return Err(invalid(
+                "calibration",
+                "scale confidence must be high, medium, low or unknown",
+            ));
+        }
+    }
+    match c.get("facingDegrees").and_then(serde_json::Value::as_f64) {
+        Some(d) if d.is_finite() && (0.0..360.0).contains(&d) => Ok(()),
+        _ => Err(invalid(
+            "calibration",
+            "facing must be a number of degrees from 0 up to 360",
+        )),
     }
 }
 

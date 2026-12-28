@@ -24,6 +24,8 @@ export interface StrategySummary {
 export interface Strategy extends StrategySummary {
   objective: string;
   noteMarkdown: string;
+  /** The linked composition, or null when none is linked. */
+  compositionId: string | null;
 }
 
 export interface WireError {

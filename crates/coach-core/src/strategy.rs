@@ -96,4 +96,6 @@ pub struct Strategy {
     pub summary: StrategySummary,
     pub objective: String,
     pub note_markdown: String,
+    /// The composition this plan is built around, if one has been linked.
+    pub composition_id: Option<String>,
 }
