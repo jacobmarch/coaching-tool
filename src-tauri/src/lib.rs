@@ -2,6 +2,7 @@
 //! registers the narrow command set. Domain logic lives in the `coach-core` crate.
 
 mod commands;
+mod commands_attempts;
 mod commands_backup;
 mod commands_board;
 mod commands_comp;
@@ -102,6 +103,9 @@ pub fn run() {
             commands_backup::backup_create,
             commands_backup::backup_list,
             commands_backup::backup_stage_restore,
+            commands_attempts::attempt_add,
+            commands_attempts::attempt_list,
+            commands_attempts::attempt_assign_version,
             commands_startup::startup_status,
         ])
         .run(tauri::generate_context!())

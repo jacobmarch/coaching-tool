@@ -237,6 +237,34 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE strategy ADD COLUMN composition_id TEXT REFERENCES composition (id) ON DELETE RESTRICT;
         "#,
     },
+    Migration {
+        version: 10,
+        sql: r#"
+        -- A strategy attempt is one call made during a round. Attempts keep their own kind, so a
+        -- round's primary call drives the default round win rate while the others stay available.
+        CREATE TABLE strategy_attempt (
+            id                 TEXT PRIMARY KEY NOT NULL,
+            strategy_id        TEXT NOT NULL REFERENCES strategy (id) ON DELETE RESTRICT,
+            version_id         TEXT REFERENCES strategy_version (id) ON DELETE RESTRICT,
+            free_label         TEXT CHECK (free_label IS NULL OR length(free_label) <= 120),
+            map_id             TEXT,
+            round_no           INTEGER,
+            call_order         INTEGER NOT NULL CHECK (call_order >= 1),
+            kind               TEXT NOT NULL CHECK (kind IN ('primary', 'secondary', 'aborted', 'repeat')),
+            stage_reached      TEXT CHECK (stage_reached IS NULL OR length(stage_reached) <= 64),
+            execution_outcome  TEXT CHECK (execution_outcome IS NULL OR execution_outcome IN ('executed', 'partial', 'failed', 'unknown')),
+            objective_achieved INTEGER CHECK (objective_achieved IS NULL OR objective_achieved IN (0, 1)),
+            site_taken         INTEGER CHECK (site_taken IS NULL OR site_taken IN (0, 1)),
+            created_at_ms      INTEGER NOT NULL,
+            FOREIGN KEY (map_id, round_no) REFERENCES match_round (map_id, round_no) ON DELETE CASCADE,
+            CHECK ((map_id IS NULL) = (round_no IS NULL))
+        ) STRICT;
+        -- At most one primary attempt per round.
+        CREATE UNIQUE INDEX strategy_attempt_one_primary_idx
+            ON strategy_attempt (map_id, round_no) WHERE kind = 'primary';
+        CREATE INDEX strategy_attempt_version_idx ON strategy_attempt (strategy_id, version_id);
+        "#,
+    },
 ];
 
 impl Store {
