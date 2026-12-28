@@ -14,11 +14,15 @@ export interface Keyframe {
 export interface Track {
   entityId: string;
   keys: Keyframe[];
+  /** Optional: this track's clock starts when another keyed track reaches `atMs` on its clock. */
+  sync?: { entityId: string; atMs: number };
 }
 
 export interface Timeline {
   durationMs: number;
   tracks: Track[];
+  /** Named stretches of the timeline, ordered and non-overlapping. */
+  stages?: Stage[];
 }
 
 export function validateTrack(track: Track): string | null {

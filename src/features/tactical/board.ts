@@ -2,7 +2,7 @@
 // in BoardView.tsx. One drag or one command is one undo step; a cancelled drag leaves no history.
 
 import { clamp01, roundPoint, type Point } from "./geometry";
-import { positionAt as positionAtSafe, setKey, type Timeline } from "./timeline";
+import { moveKeyTime, positionAt as positionAtSafe, resolveOffsets, setKey, validateStages, type Stage, type SyncedTrack, type Timeline, type Track } from "./timeline";
 
 export const BOARD_SCHEMA_VERSION = 1;
 export const HISTORY_LIMIT = 100;
@@ -324,5 +324,46 @@ export function pickEntities(doc: BoardDoc, selected: ReadonlySet<string>): Boar
     markers: doc.markers.filter((m) => selected.has(m.id)),
     lines: doc.lines.filter((l) => selected.has(l.id)),
     areas: doc.areas.filter((a) => selected.has(a.id)),
+  };
+}
+
+/** Replaces the stages after checking them. Returns the error text instead when they do not fit. */
+export function setStages(doc: BoardDoc, stages: Stage[]): BoardDoc | string {
+  const problem = validateStages(stages, doc.timeline.durationMs);
+  if (problem) return problem;
+  return { ...doc, timeline: { ...doc.timeline, stages } };
+}
+
+/**
+ * Sets or clears a sync point. The target must be a keyed item, and the result must not loop:
+ * a loop would leave start times undefined.
+ */
+export function setSync(
+  doc: BoardDoc,
+  entityId: string,
+  sync: { entityId: string; atMs: number } | null,
+): BoardDoc | string {
+  if (!doc.timeline.tracks.some((t) => t.entityId === entityId)) return "that item has no keys yet";
+  if (sync && !doc.timeline.tracks.some((t) => t.entityId === sync.entityId)) return "the item to sync with has no keys";
+  const tracks: Track[] = doc.timeline.tracks.map((t) => {
+    if (t.entityId !== entityId) return t;
+    const { sync: _previous, ...rest } = t;
+    return sync ? { ...rest, sync } : rest;
+  });
+  const offsets = resolveOffsets(tracks as SyncedTrack[]);
+  if (typeof offsets === "string") return offsets;
+  return { ...doc, timeline: { ...doc.timeline, tracks } };
+}
+
+/** Moves one key to a new time (trim handle). Returns the error text when the move is not allowed. */
+export function moveKey(doc: BoardDoc, entityId: string, index: number, newMs: number): BoardDoc | string {
+  const track = doc.timeline.tracks.find((t) => t.entityId === entityId);
+  if (!track) return "that item has no keys";
+  if (newMs > doc.timeline.durationMs) return "keys must stay in order inside the timeline";
+  const moved = moveKeyTime(track, index, newMs);
+  if (!moved) return "keys must stay in order inside the timeline";
+  return {
+    ...doc,
+    timeline: { ...doc.timeline, tracks: doc.timeline.tracks.map((t) => (t.entityId === entityId ? moved : t)) },
   };
 }

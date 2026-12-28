@@ -180,3 +180,41 @@ fn validation_checks_lines_areas_and_timeline() {
     );
     assert!(validate_board_json(&ok.replace("\"durationMs\":10000", "\"durationMs\":-1")).is_err());
 }
+
+fn timeline_doc(extra_tracks: &str, stages: &str) -> String {
+    format!(
+        r#"{{"schemaVersion":1,"markers":[{{"id":"m1","label":"A","position":{{"x":0.1,"y":0.1}},"layer":0}},{{"id":"m2","label":"B","position":{{"x":0.2,"y":0.2}},"layer":0}}],"lines":[],"areas":[],"hiddenLayers":[],"timeline":{{"durationMs":10000,"stages":{stages},"tracks":[{extra_tracks}]}}}}"#
+    )
+}
+
+fn key(entity: &str, at: i64, sync: &str) -> String {
+    format!(
+        r#"{{"entityId":"{entity}",{sync}"keys":[{{"atMs":{at},"position":{{"x":0.5,"y":0.5}}}}]}}"#
+    )
+}
+
+#[test]
+fn sync_points_must_not_loop_and_stages_must_fit() {
+    use coach_core::tactical::validate_board_json;
+    let ok_sync = format!(
+        "{},{}",
+        key("m1", 0, ""),
+        key("m2", 0, r#""sync":{"entityId":"m1","atMs":1000},"#)
+    );
+    assert!(validate_board_json(&timeline_doc(&ok_sync, "[]")).is_ok());
+
+    let loop_sync = format!(
+        "{},{}",
+        key("m1", 0, r#""sync":{"entityId":"m2","atMs":0},"#),
+        key("m2", 0, r#""sync":{"entityId":"m1","atMs":0},"#)
+    );
+    assert!(validate_board_json(&timeline_doc(&loop_sync, "[]")).is_err());
+
+    let stages_ok = r#"[{"name":"Setup","startMs":0,"endMs":4000},{"name":"Execute","startMs":4000,"endMs":10000}]"#;
+    assert!(validate_board_json(&timeline_doc(&ok_sync, stages_ok)).is_ok());
+    let stages_overlap =
+        r#"[{"name":"A","startMs":0,"endMs":5000},{"name":"B","startMs":4000,"endMs":10000}]"#;
+    assert!(validate_board_json(&timeline_doc(&ok_sync, stages_overlap)).is_err());
+    let stages_past_end = r#"[{"name":"A","startMs":0,"endMs":11000}]"#;
+    assert!(validate_board_json(&timeline_doc(&ok_sync, stages_past_end)).is_err());
+}

@@ -111,14 +111,29 @@ fn check_timeline(timeline: &serde_json::Value) -> CoreResult<()> {
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| invalid("document", "timeline tracks are missing"))?;
     let mut total_keys = 0usize;
+    let mut keyed: std::collections::HashMap<&str, Option<(&str, i64)>> =
+        std::collections::HashMap::new();
     for track in tracks {
-        if track
+        let entity = track
             .get("entityId")
             .and_then(serde_json::Value::as_str)
-            .is_none()
-        {
-            return Err(invalid("document", "a track has no item"));
-        }
+            .ok_or_else(|| invalid("document", "a track has no item"))?;
+        let sync = match track.get("sync") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let target = v
+                    .get("entityId")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| invalid("document", "a sync point has no item"))?;
+                let at = v
+                    .get("atMs")
+                    .and_then(serde_json::Value::as_i64)
+                    .filter(|t| (0..=duration).contains(t))
+                    .ok_or_else(|| invalid("document", "a sync time is outside the timeline"))?;
+                Some((target, at))
+            }
+        };
+        keyed.insert(entity, sync);
         let keys = track
             .get("keys")
             .and_then(serde_json::Value::as_array)
@@ -143,6 +158,66 @@ fn check_timeline(timeline: &serde_json::Value) -> CoreResult<()> {
     }
     if total_keys > MAX_KEYS {
         return Err(invalid("document", "too many keyframes on one board"));
+    }
+    check_sync(&keyed)?;
+    check_stages(timeline.get("stages"), duration)?;
+    Ok(())
+}
+
+/// A sync point must point at a keyed track, and following sync points must end at a track with
+/// none. A cycle would leave the start times undefined, so it is refused.
+fn check_sync(keyed: &std::collections::HashMap<&str, Option<(&str, i64)>>) -> CoreResult<()> {
+    for &start in keyed.keys() {
+        let mut seen = std::collections::HashSet::new();
+        let mut current = start;
+        while let Some(Some((target, _))) = keyed.get(current) {
+            if !keyed.contains_key(target) {
+                return Err(invalid(
+                    "document",
+                    "a sync point refers to an item with no keys",
+                ));
+            }
+            if !seen.insert(current) || *target == start {
+                return Err(invalid("document", "sync points form a loop"));
+            }
+            current = target;
+        }
+    }
+    Ok(())
+}
+
+/// Stages are named, ordered, non-overlapping and inside the timeline.
+fn check_stages(stages: Option<&serde_json::Value>, duration: i64) -> CoreResult<()> {
+    let Some(list) = stages else { return Ok(()) };
+    let list = list
+        .as_array()
+        .ok_or_else(|| invalid("document", "stages must be a list"))?;
+    if list.len() > 50 {
+        return Err(invalid("document", "too many stages"));
+    }
+    let mut previous_end = 0i64;
+    for stage in list {
+        let name = stage
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if name.trim().is_empty() || name.chars().count() > 64 {
+            return Err(invalid(
+                "document",
+                "every stage needs a name of at most 64 characters",
+            ));
+        }
+        let start = stage.get("startMs").and_then(serde_json::Value::as_i64);
+        let end = stage.get("endMs").and_then(serde_json::Value::as_i64);
+        match (start, end) {
+            (Some(a), Some(b)) if a >= previous_end && b > a && b <= duration => previous_end = b,
+            _ => {
+                return Err(invalid(
+                    "document",
+                    "stages must be in order, not overlap, and fit the timeline",
+                ));
+            }
+        }
     }
     Ok(())
 }

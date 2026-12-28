@@ -18,6 +18,9 @@ import {
   keyAtTime,
   layersOf,
   moveAtTime,
+  moveKey,
+  setStages,
+  setSync,
   parseBoard,
   pasteEntities,
   pickEntities,
@@ -34,7 +37,7 @@ import {
   type History,
   type Marker,
 } from "./board";
-import { clampTime, sceneAt } from "./timeline";
+import { clampTime, sceneAt, sceneWithSync, type Stage } from "./timeline";
 
 const SAVE_IDLE_MS = 750;
 const SNAP_STEP = 0.025;
@@ -214,7 +217,9 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     return () => cancelAnimationFrame(frame);
   }, [playing, doc.timeline.durationMs]);
 
-  const scene = sceneAt(doc.timeline, playhead);
+  // Sync points shift each track's clock. A loop is refused on save, so fall back to plain time if one exists.
+  const syncedScene = sceneWithSync(doc.timeline.tracks, playhead);
+  const scene = typeof syncedScene === "string" ? sceneAt(doc.timeline, playhead) : syncedScene;
   const displayAt = (id: string, base: Point): Point => scene.get(id) ?? base;
 
   const rect = fittedRect({ width: W, height: H }, W / H);
@@ -408,6 +413,23 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const selectedArray = [...selected];
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const keyedTracks = doc.timeline.tracks;
+  const labelOf = (d: BoardDoc, id: string) => {
+    const m = d.markers.find((x) => x.id === id);
+    return m ? m.label || id : id;
+  };
+  /** Applies a timeline change if it is valid; otherwise shows why it was refused and keeps the board. */
+  const commitTimeline = (result: BoardDoc | string) => {
+    if (typeof result === "string") {
+      setTimelineError(result);
+      return;
+    }
+    setTimelineError(null);
+    dispatch({ type: "commit", fn: () => result });
+    scheduleSave();
+  };
+  const editStages = (change: (list: Stage[]) => Stage[]) => commitTimeline(setStages(doc, change(doc.timeline.stages ?? [])));
   const single = selectedArray.length === 1 ? selectedArray[0] : undefined;
   const singleEntity = single ? visibleEntities(doc).find((e) => e.item.id === single) : undefined;
   const layers = layersOf(doc);
@@ -534,6 +556,68 @@ export function BoardView({ strategyId }: { strategyId: string }) {
               />
             </label>
             <span style={{ color: "#a0a7b4", fontSize: 12 }}>{doc.timeline.tracks.length} keyed items. Dragging a keyed marker writes a key at the playhead.</span>
+            {timelineError && <p role="alert" style={{ color: "#ff8a80", margin: "6px 0 0" }}>{timelineError}</p>}
+
+            <div aria-label="Stages" style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+              <strong style={{ fontSize: 12 }}>Stages</strong>
+              {(doc.timeline.stages ?? []).map((st, i) => (
+                <div key={i} style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+                  <input aria-label={`Stage ${i + 1} name`} value={st.name} disabled={!writable} style={{ width: 90 }}
+                    onChange={(e) => editStages((list) => list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                  <input aria-label={`Stage ${i + 1} start ms`} type="number" value={st.startMs} disabled={!writable} style={{ width: 70 }}
+                    onChange={(e) => editStages((list) => list.map((x, j) => (j === i ? { ...x, startMs: Number(e.target.value) } : x)))} />
+                  <input aria-label={`Stage ${i + 1} end ms`} type="number" value={st.endMs} disabled={!writable} style={{ width: 70 }}
+                    onChange={(e) => editStages((list) => list.map((x, j) => (j === i ? { ...x, endMs: Number(e.target.value) } : x)))} />
+                  <button type="button" disabled={!writable} onClick={() => editStages((list) => list.filter((_, j) => j !== i))}>Remove</button>
+                </div>
+              ))}
+              <button type="button" disabled={!writable} onClick={() => {
+                const stages = doc.timeline.stages ?? [];
+                const start = stages.length ? stages[stages.length - 1]!.endMs : 0;
+                const end = Math.min(doc.timeline.durationMs, start + 2000);
+                editStages((list) => [...list, { name: `Stage ${list.length + 1}`, startMs: start, endMs: end }]);
+              }}>Add stage</button>
+            </div>
+
+            {keyedTracks.length > 0 && (
+              <div aria-label="Sync and trim" style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
+                <strong style={{ fontSize: 12 }}>Sync and key times</strong>
+                {keyedTracks.map((track) => (
+                  <div key={track.entityId} style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid #252a33", paddingTop: 4 }}>
+                    <span style={{ fontSize: 12 }}>{labelOf(doc, track.entityId)}</span>
+                    <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+                      <label style={{ fontSize: 12 }}>Starts with
+                        <select aria-label={`${labelOf(doc, track.entityId)} starts with`} disabled={!writable} value={track.sync?.entityId ?? ""}
+                          onChange={(e) => {
+                            const target = e.target.value;
+                            const result = target ? setSync(doc, track.entityId, { entityId: target, atMs: track.sync?.atMs ?? 0 }) : setSync(doc, track.entityId, null);
+                            commitTimeline(result);
+                          }}>
+                          <option value="">Own clock</option>
+                          {keyedTracks.filter((o) => o.entityId !== track.entityId).map((o) => (
+                            <option key={o.entityId} value={o.entityId}>{labelOf(doc, o.entityId)}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {track.sync && (
+                        <label style={{ fontSize: 12 }}>when it reaches ms
+                          <input type="number" aria-label={`${labelOf(doc, track.entityId)} sync ms`} disabled={!writable} value={track.sync.atMs} style={{ width: 80 }}
+                            onChange={(e) => commitTimeline(setSync(doc, track.entityId, { entityId: track.sync!.entityId, atMs: Number(e.target.value) }))} />
+                        </label>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      {track.keys.map((k, i) => (
+                        <label key={i} style={{ fontSize: 12 }}>Key {i + 1} ms
+                          <input type="number" aria-label={`${labelOf(doc, track.entityId)} key ${i + 1} ms`} disabled={!writable} value={k.atMs} style={{ width: 70 }}
+                            onChange={(e) => commitTimeline(moveKey(doc, track.entityId, i, Number(e.target.value)))} />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </fieldset>
           <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 8 }}>
             <legend style={{ color: "#a0a7b4" }}>Inspector</legend>
