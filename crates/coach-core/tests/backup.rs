@@ -81,3 +81,68 @@ fn only_generated_backup_names_are_accepted() {
     assert!(!is_backup_name("workspace.sqlite3"));
     assert!(!is_backup_name(""));
 }
+
+#[test]
+fn automatic_backups_run_daily_and_keep_seven() {
+    use coach_core::backup::{AUTO_KEEP, AUTO_MAX_AGE_SECS, AUTO_PREFIX, automatic_backup};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_in_memory().unwrap();
+    let day = AUTO_MAX_AGE_SECS;
+    assert!(
+        automatic_backup(&store, dir.path(), 1_000_000)
+            .unwrap()
+            .is_some()
+    );
+    // Same day: nothing new.
+    assert!(
+        automatic_backup(&store, dir.path(), 1_000_000 + 60)
+            .unwrap()
+            .is_none()
+    );
+    for i in 1..=10u64 {
+        automatic_backup(&store, dir.path(), 1_000_000 + i * day).unwrap();
+    }
+    let kept = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with(AUTO_PREFIX))
+        .count();
+    assert_eq!(kept, AUTO_KEEP);
+}
+
+#[test]
+fn interrupted_backup_leaves_no_listed_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_in_memory().unwrap();
+    // A stale partial file from an earlier interrupted write is replaced, not trusted.
+    std::fs::write(dir.path().join("coach-x.sqlite3.partial"), b"half written").unwrap();
+    let dest = dir.path().join("coach-x.sqlite3");
+    write_backup(&store, &dest).unwrap();
+    assert!(dest.exists());
+    assert!(!dir.path().join("coach-x.sqlite3.partial").exists());
+}
+
+#[test]
+fn snapshot_is_taken_before_an_older_database_is_migrated() {
+    use coach_core::backup::snapshot_before_migration;
+    let dir = tempfile::tempdir().unwrap();
+    let live = dir.path().join("workspace.sqlite3");
+    assert!(
+        snapshot_before_migration(&live).unwrap().is_none(),
+        "no database yet"
+    );
+    {
+        let _store = Store::open(&live).unwrap();
+    }
+    // Already current: no snapshot.
+    assert!(snapshot_before_migration(&live).unwrap().is_none());
+    // Pretend the file is one version behind the latest migration.
+    let latest = coach_core::storage::MIGRATIONS.last().unwrap().version;
+    {
+        let c = rusqlite::Connection::open(&live).unwrap();
+        c.pragma_update(None, "user_version", latest - 1).unwrap();
+    }
+    let snap = snapshot_before_migration(&live).unwrap().expect("snapshot");
+    assert!(snap.exists());
+    assert!(snap.to_string_lossy().contains("before-migration-v"));
+}

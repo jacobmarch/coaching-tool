@@ -36,7 +36,19 @@ pub fn run() {
             let path = database_path(app)?;
             // Apply a restore staged last session before the database is opened.
             coach_core::backup::apply_pending_restore(&path)?;
+            // Keep a copy before any migration runs, so a failed upgrade can be undone.
+            coach_core::backup::snapshot_before_migration(&path)?;
             let store = Store::open(&path)?;
+            // At most one automatic backup a day, keeping the newest seven.
+            let backups = app.path().app_data_dir()?.join("backups");
+            std::fs::create_dir_all(&backups)?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, now) {
+                tracing::warn!("automatic backup skipped: {e}");
+            }
             let worker = DbWorker::spawn(store)?;
             app.manage(worker);
             Ok(())
