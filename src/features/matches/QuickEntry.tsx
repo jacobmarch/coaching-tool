@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isWireError } from "../../services/strategyApi";
-import { matchApi, newOpId, type MapReply, type Outcome, type SessionKind, type SessionRow } from "../../services/matchApi";
+import { matchApi, MISTAKE_TAGS, newOpId, type MapReply, type Outcome, type RoundDetail, type RoundDetailInput, type SessionKind, type SessionRow } from "../../services/matchApi";
 import { Button } from "../../ui/Button";
 import { ScoreboardPanel } from "./ScoreboardPanel";
 
@@ -231,8 +231,8 @@ export function QuickEntry() {
   );
 }
 
-/** Optional side and reason for one round. Collapsed by default so quick entry stays win or loss only.
- * An unrecorded value stays empty; saving a blank clears it, and the round's revision guards the write. */
+/** Optional detail for one round. Collapsed by default so quick entry stays win or loss only.
+ * An unrecorded value stays empty. Saving sends the round's revision, so a stale edit is refused. */
 function RoundDetailPanel({
   mapId,
   details,
@@ -240,71 +240,144 @@ function RoundDetailPanel({
   onSaved,
 }: {
   mapId: string | null;
-  details: [number, string | null, string | null, number][];
+  details: RoundDetail[];
   rounds: number[];
   onSaved: () => void;
 }) {
   const [roundNo, setRoundNo] = useState<number | null>(null);
-  const [side, setSide] = useState<"" | "attack" | "defense">("");
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const current = roundNo ?? rounds[rounds.length - 1] ?? null;
-  const row = details.find(([n]) => n === current);
+  const stored = details.find((d) => d.roundNo === current);
+  const [draft, setDraft] = useState<RoundDetailInput>(toInput(stored));
+  const [error, setError] = useState<string | null>(null);
 
   const select = (n: number) => {
     setRoundNo(n);
-    const d = details.find(([r]) => r === n);
-    setSide((d?.[1] as "attack" | "defense" | null) ?? "");
-    setReason(d?.[2] ?? "");
+    setDraft(toInput(details.find((d) => d.roundNo === n)));
     setError(null);
   };
 
   const save = async () => {
-    if (!mapId || current === null || !row) return;
+    if (!mapId || current === null || !stored) return;
     setError(null);
     try {
-      await matchApi.setRoundDetail(mapId, current, row[3], side === "" ? null : side, reason === "" ? null : reason);
+      await matchApi.setRoundDetail(mapId, current, stored.revision, draft);
       onSaved();
     } catch (e: unknown) {
       setError(msg(e, "That did not save. Nothing changed."));
     }
   };
 
+  const pick = (key: keyof RoundDetailInput, value: string) =>
+    setDraft({ ...draft, [key]: value === "" ? null : value });
+
+  const toggleTag = (tag: string) =>
+    setDraft({
+      ...draft,
+      mistakeTags: draft.mistakeTags.includes(tag) ? draft.mistakeTags.filter((t) => t !== tag) : [...draft.mistakeTags, tag],
+    });
+
+  const economy = ["eco", "semi_eco", "semi_buy", "full_buy", "unknown"];
+  const reasons = ["elimination", "spike_detonated", "spike_defused", "time", "other", "unknown"];
+
   return (
     <details style={{ fontSize: 13 }}>
-      <summary style={{ cursor: "pointer", color: "#a0a7b4" }}>Side and reason for a round (optional)</summary>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
-        <label>
-          Round{" "}
-          <select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
-            {rounds.map((n) => (
-              <option key={n} value={n}>{n}</option>
+      <summary style={{ cursor: "pointer", color: "#a0a7b4" }}>Round detail (optional)</summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <label>
+            Round{" "}
+            <select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
+              {rounds.map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Side{" "}
+            <select aria-label="Side" value={draft.side ?? ""} onChange={(e) => pick("side", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="attack">Attack</option>
+              <option value="defense">Defense</option>
+            </select>
+          </label>
+          <label>
+            Reason{" "}
+            <select aria-label="Outcome reason" value={draft.reason ?? ""} onChange={(e) => pick("reason", e.target.value)}>
+              <option value="">not recorded</option>
+              {reasons.map((r) => (
+                <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Our economy{" "}
+            <select aria-label="Our economy" value={draft.economyOurs ?? ""} onChange={(e) => pick("economyOurs", e.target.value)}>
+              <option value="">not recorded</option>
+              {economy.map((r) => (
+                <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Their economy{" "}
+            <select aria-label="Their economy" value={draft.economyTheirs ?? ""} onChange={(e) => pick("economyTheirs", e.target.value)}>
+              <option value="">not recorded</option>
+              {economy.map((r) => (
+                <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Plant{" "}
+            <select aria-label="Plant" value={draft.plant ?? ""} onChange={(e) => pick("plant", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="planted">planted</option>
+              <option value="not_planted">not planted</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Defuse{" "}
+            <select aria-label="Defuse" value={draft.defuse ?? ""} onChange={(e) => pick("defuse", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="defused">defused</option>
+              <option value="not_defused">not defused</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+        </div>
+        <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
+          <legend style={{ color: "#a0a7b4" }}>Mistake tags</legend>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {MISTAKE_TAGS.map((t) => (
+              <label key={t}>
+                <input type="checkbox" checked={draft.mistakeTags.includes(t)} onChange={() => toggleTag(t)} /> {t.replace(/_/g, " ")}
+              </label>
             ))}
-          </select>
+          </div>
+        </fieldset>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={{ color: "#a0a7b4" }}>Note (optional, up to 2000 characters)</span>
+          <textarea aria-label="Round note" rows={2} maxLength={2000} value={draft.note ?? ""} onChange={(e) => setDraft({ ...draft, note: e.target.value === "" ? null : e.target.value })} />
         </label>
-        <label>
-          Side{" "}
-          <select aria-label="Side" value={side} onChange={(e) => setSide(e.target.value as "" | "attack" | "defense")}>
-            <option value="">not recorded</option>
-            <option value="attack">Attack</option>
-            <option value="defense">Defense</option>
-          </select>
-        </label>
-        <label>
-          Reason{" "}
-          <select aria-label="Outcome reason" value={reason} onChange={(e) => setReason(e.target.value)}>
-            <option value="">not recorded</option>
-            <option value="elimination">Elimination</option>
-            <option value="spike_detonated">Spike detonated</option>
-            <option value="spike_defused">Spike defused</option>
-            <option value="time">Time ran out</option>
-            <option value="other">Other</option>
-            <option value="unknown">Unknown</option>
-          </select>
-        </label>
-        <button type="button" onClick={() => void save()} disabled={current === null}>Save detail</button>
+        <div>
+          <button type="button" onClick={() => void save()} disabled={current === null}>Save detail</button>
+        </div>
       </div>
       {error && <p role="alert" style={{ color: "#f0a5a5", margin: "6px 0 0" }}>{error}</p>}
     </details>
   );
+}
+
+function toInput(d: RoundDetail | undefined): RoundDetailInput {
+  return {
+    side: d?.side ?? null,
+    reason: d?.reason ?? null,
+    economyOurs: d?.economyOurs ?? null,
+    economyTheirs: d?.economyTheirs ?? null,
+    plant: d?.plant ?? null,
+    defuse: d?.defuse ?? null,
+    mistakeTags: d?.mistakeTags ?? [],
+    note: d?.note ?? null,
+  };
 }

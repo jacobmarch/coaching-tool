@@ -1,14 +1,12 @@
-//! Optional round detail: our side and the outcome reason, with correction. Detail is optional and
-//! stays NULL until recorded. A correction updates the round's revision, and the match log keeps
-//! the history separately, so nothing is silently overwritten.
+//! Optional round detail with revision-checked correction. Every field is optional and stays
+//! unrecorded (None or empty) until the coach sets it. A correction bumps the round's revision, so
+//! a stale screen is refused rather than overwritten.
 
 use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::storage::Store;
-
-/// Round number, side, reason and revision. Side and reason are None until recorded.
-pub type DetailRow = (i64, Option<String>, Option<String>, i64);
 
 const REASONS: [&str; 6] = [
     "elimination",
@@ -18,69 +16,176 @@ const REASONS: [&str; 6] = [
     "other",
     "unknown",
 ];
+const ECONOMY: [&str; 5] = ["eco", "semi_eco", "semi_buy", "full_buy", "unknown"];
+const PLANT: [&str; 3] = ["planted", "not_planted", "unknown"];
+const DEFUSE: [&str; 3] = ["defused", "not_defused", "unknown"];
+/// Default mistake tags from the brief. Custom tags are a later addition.
+pub const MISTAKE_TAGS: [&str; 14] = [
+    "missed_angle",
+    "missed_utility",
+    "mistiming",
+    "failed_trade",
+    "unsupported_entry",
+    "poor_spacing",
+    "overextension",
+    "communication",
+    "positioning",
+    "rotation",
+    "target_selection",
+    "incorrect_read",
+    "design_flaw",
+    "opponent_adjustment",
+];
+const NOTE_MAX: usize = 2_000;
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+/// What the coach sets for one round. `None` leaves a field unrecorded.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RoundDetail {
+pub struct RoundDetailInput {
     pub side: Option<String>,
     pub reason: Option<String>,
+    pub economy_ours: Option<String>,
+    pub economy_theirs: Option<String>,
+    pub plant: Option<String>,
+    pub defuse: Option<String>,
+    #[serde(default)]
+    pub mistake_tags: Vec<String>,
+    pub note: Option<String>,
+}
+
+/// A round's stored detail, as the screen reads it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoundDetailRow {
+    pub round_no: i64,
+    pub side: Option<String>,
+    pub reason: Option<String>,
+    pub economy_ours: Option<String>,
+    pub economy_theirs: Option<String>,
+    pub plant: Option<String>,
+    pub defuse: Option<String>,
+    pub mistake_tags: Vec<String>,
+    pub note: Option<String>,
     pub revision: i64,
 }
 
-fn validate_side(raw: Option<&str>) -> CoreResult<Option<&'static str>> {
+fn one_of(field: &'static str, raw: Option<&str>, allowed: &[&str]) -> CoreResult<Option<String>> {
     match raw {
         None => Ok(None),
-        Some("attack") => Ok(Some("attack")),
-        Some("defense") => Ok(Some("defense")),
+        Some(v) if allowed.contains(&v) => Ok(Some(v.to_owned())),
         Some(_) => Err(CoreError::Validation {
-            field: "side",
-            reason: "side must be attack or defense".into(),
+            field,
+            reason: format!("unknown value for {field}"),
         }),
     }
 }
 
-fn validate_reason(raw: Option<&str>) -> CoreResult<Option<&str>> {
-    match raw {
-        None => Ok(None),
-        Some(r) if REASONS.contains(&r) => Ok(Some(r)),
-        Some(_) => Err(CoreError::Validation {
-            field: "reason",
-            reason: "unknown outcome reason".into(),
-        }),
+/// Validates the input and returns the stored form. Tags are sorted and de-duplicated so the same
+/// set always stores the same text.
+fn validate(input: &RoundDetailInput) -> CoreResult<Checked> {
+    let side = one_of("side", input.side.as_deref(), &["attack", "defense"])?;
+    let reason = one_of("reason", input.reason.as_deref(), &REASONS)?;
+    let economy_ours = one_of("economyOurs", input.economy_ours.as_deref(), &ECONOMY)?;
+    let economy_theirs = one_of("economyTheirs", input.economy_theirs.as_deref(), &ECONOMY)?;
+    let plant = one_of("plant", input.plant.as_deref(), &PLANT)?;
+    let defuse = one_of("defuse", input.defuse.as_deref(), &DEFUSE)?;
+    let mut tags: Vec<String> = Vec::new();
+    for t in &input.mistake_tags {
+        if !MISTAKE_TAGS.contains(&t.as_str()) {
+            return Err(CoreError::Validation {
+                field: "mistakeTags",
+                reason: format!("unknown mistake tag '{t}'"),
+            });
+        }
+        if !tags.contains(t) {
+            tags.push(t.clone());
+        }
     }
+    tags.sort();
+    let note = match input.note.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(n) if n.chars().count() > NOTE_MAX => {
+            return Err(CoreError::Validation {
+                field: "note",
+                reason: format!("note is longer than {NOTE_MAX} characters"),
+            });
+        }
+        Some(n) => Some(n.to_owned()),
+    };
+    Ok(Checked {
+        side,
+        reason,
+        economy_ours,
+        economy_theirs,
+        plant,
+        defuse,
+        tags: tags.join(","),
+        note,
+    })
 }
+
+struct Checked {
+    side: Option<String>,
+    reason: Option<String>,
+    economy_ours: Option<String>,
+    economy_theirs: Option<String>,
+    plant: Option<String>,
+    defuse: Option<String>,
+    tags: String,
+    note: Option<String>,
+}
+
+fn row_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<RoundDetailRow> {
+    let tags: String = r.get(8)?;
+    Ok(RoundDetailRow {
+        round_no: r.get(0)?,
+        side: r.get(1)?,
+        reason: r.get(2)?,
+        economy_ours: r.get(3)?,
+        economy_theirs: r.get(4)?,
+        plant: r.get(5)?,
+        defuse: r.get(6)?,
+        mistake_tags: tags
+            .split(',')
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        note: r.get(9)?,
+        revision: r.get(7)?,
+    })
+}
+
+const COLUMNS: &str = "round_no, side, reason, economy_ours, economy_theirs, plant, defuse, revision, mistake_tags, note";
 
 impl Store {
-    /// Side and reason for each round of a map, in round order. Unrecorded values are None.
-    pub fn round_details(&self, map_id: &str) -> CoreResult<Vec<DetailRow>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT round_no, side, reason, revision FROM match_round WHERE map_id = ?1 ORDER BY round_no",
-        )?;
+    /// Every round's detail for a map, in round order.
+    pub fn round_details(&self, map_id: &str) -> CoreResult<Vec<RoundDetailRow>> {
+        let mut stmt = self.conn().prepare(&format!(
+            "SELECT {COLUMNS} FROM match_round WHERE map_id = ?1 ORDER BY round_no"
+        ))?;
         let rows = stmt
-            .query_map(params![map_id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })?
+            .query_map(params![map_id], row_from)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
-    /// Sets or corrects a round's side and reason. `expected_revision` is the round's revision.
+    /// Sets or corrects a round's detail. `expected_revision` must match the round's revision.
     pub fn set_round_detail(
         &mut self,
         map_id: &str,
         round_no: i64,
         expected_revision: i64,
-        side: Option<&str>,
-        reason: Option<&str>,
+        input: &RoundDetailInput,
         now_ms: i64,
-    ) -> CoreResult<RoundDetail> {
-        let side = validate_side(side)?;
-        let reason = validate_reason(reason)?;
+    ) -> CoreResult<RoundDetailRow> {
+        let c = validate(input)?;
         let tx = self.conn_mut().transaction()?;
         let changed = tx.execute(
-            "UPDATE match_round SET side = ?3, reason = ?4, revision = revision + 1, updated_at_ms = ?5
-             WHERE map_id = ?1 AND round_no = ?2 AND revision = ?6",
-            params![map_id, round_no, side, reason, now_ms, expected_revision],
+            "UPDATE match_round SET side = ?3, reason = ?4, economy_ours = ?5, economy_theirs = ?6, plant = ?7, defuse = ?8,
+                mistake_tags = ?9, note = ?10, revision = revision + 1, updated_at_ms = ?11
+             WHERE map_id = ?1 AND round_no = ?2 AND revision = ?12",
+            params![map_id, round_no, c.side, c.reason, c.economy_ours, c.economy_theirs, c.plant, c.defuse,
+                c.tags, c.note, now_ms, expected_revision],
         )?;
         if changed == 0 {
             let actual: Option<i64> = tx
@@ -98,19 +203,13 @@ impl Store {
                 None => CoreError::NotFound { entity: "round" },
             });
         }
-        let detail = tx.query_row(
-            "SELECT side, reason, revision FROM match_round WHERE map_id = ?1 AND round_no = ?2",
+        let row = tx.query_row(
+            &format!("SELECT {COLUMNS} FROM match_round WHERE map_id = ?1 AND round_no = ?2"),
             params![map_id, round_no],
-            |r| {
-                Ok(RoundDetail {
-                    side: r.get(0)?,
-                    reason: r.get(1)?,
-                    revision: r.get(2)?,
-                })
-            },
+            row_from,
         )?;
         tx.commit()?;
-        Ok(detail)
+        Ok(row)
     }
 }
 
@@ -119,10 +218,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn side_and_reason_are_validated() {
-        assert!(validate_side(Some("attack")).is_ok());
-        assert!(validate_side(Some("both")).is_err());
-        assert!(validate_reason(Some("spike_defused")).is_ok());
-        assert!(validate_reason(Some("tim")).is_err());
+    fn values_are_checked_against_their_lists() {
+        assert!(
+            validate(&RoundDetailInput {
+                side: Some("attack".into()),
+                ..Default::default()
+            })
+            .is_ok()
+        );
+        assert!(
+            validate(&RoundDetailInput {
+                side: Some("both".into()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate(&RoundDetailInput {
+                mistake_tags: vec!["lucky".into()],
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate(&RoundDetailInput {
+                economy_ours: Some("rich".into()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn tags_are_sorted_and_unique() {
+        let c = validate(&RoundDetailInput {
+            mistake_tags: vec![
+                "poor_spacing".into(),
+                "communication".into(),
+                "poor_spacing".into(),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(c.tags, "communication,poor_spacing");
     }
 }

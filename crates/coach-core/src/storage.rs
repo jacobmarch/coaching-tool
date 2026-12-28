@@ -365,6 +365,18 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE match_map ADD COLUMN completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1));
         "#,
     },
+    Migration {
+        version: 17,
+        sql: r#"
+        -- Optional round detail. NULL or empty means not recorded, never a guessed value.
+        ALTER TABLE match_round ADD COLUMN economy_ours TEXT CHECK (economy_ours IS NULL OR economy_ours IN ('eco', 'semi_eco', 'semi_buy', 'full_buy', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN economy_theirs TEXT CHECK (economy_theirs IS NULL OR economy_theirs IN ('eco', 'semi_eco', 'semi_buy', 'full_buy', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN plant TEXT CHECK (plant IS NULL OR plant IN ('planted', 'not_planted', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN defuse TEXT CHECK (defuse IS NULL OR defuse IN ('defused', 'not_defused', 'unknown'));
+        ALTER TABLE match_round ADD COLUMN mistake_tags TEXT NOT NULL DEFAULT '';
+        ALTER TABLE match_round ADD COLUMN note TEXT;
+        "#,
+    },
 ];
 
 impl Store {

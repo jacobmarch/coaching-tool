@@ -190,14 +190,17 @@ describe("QuickEntry", () => {
   });
 
   it("saves optional side and reason for a round with its revision, leaving quick entry as W or L", async () => {
-    api.mapState.mockResolvedValue(reply({ wins: 1, nextRound: 2, rounds: [[1, "win"]] }, { newestSeq: 7, revisions: [[1, 3]], details: [[1, null, null, 3]] }));
-    api.setRoundDetail.mockResolvedValue({ side: "attack", reason: "spike_defused", revision: 4 });
+    api.mapState.mockResolvedValue(reply({ wins: 1, nextRound: 2, rounds: [[1, "win"]] }, { newestSeq: 7, revisions: [[1, 3]], details: [{ roundNo: 1, side: null, reason: null, economyOurs: null, economyTheirs: null, plant: null, defuse: null, mistakeTags: [], note: null, revision: 3 }] }));
+    api.setRoundDetail.mockResolvedValue({ roundNo: 1, side: "attack", reason: "spike_defused", revision: 4 });
     await openMap();
-    fireEvent.click(await screen.findByText(/Side and reason for a round/));
+    fireEvent.click(await screen.findByText(/Round detail \(optional\)/));
     fireEvent.change(screen.getByLabelText("Side"), { target: { value: "attack" } });
     fireEvent.change(screen.getByLabelText("Outcome reason"), { target: { value: "spike_defused" } });
     fireEvent.click(screen.getByRole("button", { name: "Save detail" }));
-    await waitFor(() => expect(api.setRoundDetail).toHaveBeenCalledWith("map_1", 1, 3, "attack", "spike_defused"));
+    await waitFor(() => expect(api.setRoundDetail).toHaveBeenCalledTimes(1));
+    const [mapId, roundNo, rev, input] = api.setRoundDetail.mock.calls[0];
+    expect([mapId, roundNo, rev]).toEqual(["map_1", 1, 3]);
+    expect(input).toMatchObject({ side: "attack", reason: "spike_defused", mistakeTags: [] });
     expect(api.recordRound).not.toHaveBeenCalled();
   });
 });

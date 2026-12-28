@@ -23,7 +23,7 @@ pub struct MapReply {
     pub state: MapState,
     pub newest_seq: Option<i64>,
     pub revisions: Vec<(i64, i64)>,
-    pub details: Vec<coach_core::round_detail::DetailRow>,
+    pub details: Vec<coach_core::round_detail::RoundDetailRow>,
 }
 
 #[derive(Deserialize)]
@@ -138,22 +138,12 @@ pub async fn match_set_round_detail(
     map_id: String,
     round_no: i64,
     expected_revision: i64,
-    side: Option<String>,
-    reason: Option<String>,
-) -> R<coach_core::round_detail::RoundDetail> {
+    input: coach_core::round_detail::RoundDetailInput,
+) -> R<coach_core::round_detail::RoundDetailRow> {
     let now = now_ms();
-    db.run(move |s| {
-        s.set_round_detail(
-            &map_id,
-            round_no,
-            expected_revision,
-            side.as_deref(),
-            reason.as_deref(),
-            now,
-        )
-    })
-    .await
-    .map_err(|e| e.to_wire())
+    db.run(move |s| s.set_round_detail(&map_id, round_no, expected_revision, &input, now))
+        .await
+        .map_err(|e| e.to_wire())
 }
 
 #[tauri::command]

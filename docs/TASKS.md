@@ -63,3 +63,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T11 | partial | Editor / tactical/timeline | `timeline.ts`: scene-at-time (half-open, holds across gaps, backward seek equals direct evaluation), stages with overlap and range validation, speed-based travel time, trim by moving a key between its neighbours, sync points with offset resolution and cycle and missing-item rejection. 98 frontend tests including the section 5 boundary cases. Board keyframes are saved and validated. Not yet: stage and sync and trim UI, path-length playback at a fixed speed, and the Rust side for stages and sync. |
 
 | T09 | partial | Playbook / compositions | Core and screen for compositions, versions, copies and swaps. Synthetic catalog only. |
+
+## Handoff: round detail (T15 detail, commit after 29f93af)
+
+- Integrated: optional round economy (ours and theirs: eco, semi eco, semi buy, full buy, unknown), plant (planted, not planted, unknown), defuse (defused, not defused, unknown), mistake tags (the brief's 14 defaults, stored sorted), and a note of up to 2,000 characters. Side and reason from before are unchanged. Migration 17. Corrections are checked against the round revision.
+- Unverified: the new round panel is checked by tests only, not in the native window. Custom mistake tags and the economy-by-team on the opening duel are not built.
+- Commands: `cargo test -p coach-core --test round_detail`; `npx vitest run`.
+- Next: T08 notes.

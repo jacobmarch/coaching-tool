@@ -17,12 +17,42 @@ export interface MapState {
   canUndo: boolean;
 }
 
+export const MISTAKE_TAGS = [
+  "missed_angle", "missed_utility", "mistiming", "failed_trade", "unsupported_entry", "poor_spacing",
+  "overextension", "communication", "positioning", "rotation", "target_selection", "incorrect_read",
+  "design_flaw", "opponent_adjustment",
+] as const;
+
+export interface RoundDetail {
+  roundNo: number;
+  side: "attack" | "defense" | null;
+  reason: string | null;
+  economyOurs: string | null;
+  economyTheirs: string | null;
+  plant: string | null;
+  defuse: string | null;
+  mistakeTags: string[];
+  note: string | null;
+  revision: number;
+}
+
+export interface RoundDetailInput {
+  side: "attack" | "defense" | null;
+  reason: string | null;
+  economyOurs: string | null;
+  economyTheirs: string | null;
+  plant: string | null;
+  defuse: string | null;
+  mistakeTags: string[];
+  note: string | null;
+}
+
 export interface MapReply {
   state: MapState;
   newestSeq: number | null;
   revisions: [number, number][];
-  /** Round number, side, reason and revision. Side and reason are null until recorded. */
-  details: [number, string | null, string | null, number][];
+  /** Optional round detail. Every field is null or empty until recorded. */
+  details: RoundDetail[];
 }
 
 export interface SessionRow {
@@ -47,21 +77,9 @@ export const matchApi = {
     invoke<MapReply>("match_record_round", { mapId, opId, roundNo, outcome }),
   correctRound: (mapId: string, opId: string, roundNo: number, outcome: Outcome, expectedRevision: number) =>
     invoke<MapReply>("match_correct_round", { mapId, opId, roundNo, outcome, expectedRevision }),
-  /** Side and outcome reason. Pass null to leave a field unrecorded. */
-  setRoundDetail: (
-    mapId: string,
-    roundNo: number,
-    expectedRevision: number,
-    side: "attack" | "defense" | null,
-    reason: string | null,
-  ) =>
-    invoke<{ side: string | null; reason: string | null; revision: number }>("match_set_round_detail", {
-      mapId,
-      roundNo,
-      expectedRevision,
-      side,
-      reason,
-    }),
+  /** Corrects one round's optional detail against its revision. Unrecorded fields are null. */
+  setRoundDetail: (mapId: string, roundNo: number, expectedRevision: number, input: RoundDetailInput) =>
+    invoke<RoundDetail>("match_set_round_detail", { mapId, roundNo, expectedRevision, input }),
   undo: (mapId: string, seq: number) => invoke<MapReply>("match_undo", { mapId, seq }),
 };
 
