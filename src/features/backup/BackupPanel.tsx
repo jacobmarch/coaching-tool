@@ -6,7 +6,7 @@ import { Button } from "../../ui/Button";
 const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 
 /** Backups are whole-database copies. A restore takes effect the next time the app starts. */
-export function BackupPanel() {
+export function BackupPanel({ restoreOnly = false }: { restoreOnly?: boolean } = {}) {
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,10 +52,14 @@ export function BackupPanel() {
   return (
     <section aria-label="Backup and restore" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 760 }}>
       <h1 style={{ fontSize: 18, margin: 0 }}>Backup and restore</h1>
-      <p style={{ margin: 0, color: "#a0a7b4" }}>Backups are stored on this computer only. Nothing is uploaded.</p>
-      <div>
-        <Button variant="primary" disabled={busy} onClick={() => void create()}>Create backup now</Button>
-      </div>
+      {!restoreOnly && (
+        <>
+          <p style={{ margin: 0, color: "#a0a7b4" }}>Backups are stored on this computer only. Nothing is uploaded.</p>
+          <div>
+            <Button variant="primary" disabled={busy} onClick={() => void create()}>Create backup now</Button>
+          </div>
+        </>
+      )}
       {status && <p role="status">{status}</p>}
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
       <div aria-label="Backups" style={{ display: "flex", flexDirection: "column", gap: 6 }}>

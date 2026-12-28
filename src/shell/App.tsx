@@ -11,6 +11,8 @@ import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
 import { QuickEntry } from "../features/matches/QuickEntry";
 import { BackupPanel } from "../features/backup/BackupPanel";
+import { RecoveryScreen } from "../features/backup/RecoveryScreen";
+import { startupApi, type StartupFailure } from "../services/startupApi";
 import styles from "./App.module.css";
 
 const SESSION_KEY = "coach.session.v1";
@@ -46,7 +48,7 @@ function loadSession(): SavedSession {
   return { openIds: [], activeId: null, sidebarOpen: true };
 }
 
-export function App() {
+function Workspace() {
   const [saved] = useState(loadSession);
   const [tabs, dispatch] = useReducer(reduceTabs, initialTabs, () => ({
     openIds: saved.openIds,
@@ -264,4 +266,18 @@ export function App() {
       </div>
     </div>
   );
+}
+
+/** Opens the recovery screen when the workspace could not open at launch. */
+export function App() {
+  const [failure, setFailure] = useState<StartupFailure | null | undefined>(undefined);
+  useEffect(() => {
+    startupApi
+      .status()
+      .then((f) => setFailure(f))
+      .catch(() => setFailure(null));
+  }, []);
+  if (failure === undefined) return null;
+  if (failure) return <RecoveryScreen failure={failure} />;
+  return <Workspace />;
 }

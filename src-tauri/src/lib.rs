@@ -7,11 +7,11 @@ mod commands_board;
 mod commands_comp;
 mod commands_match;
 mod commands_roster;
+mod commands_startup;
 mod worker;
 
 use std::path::PathBuf;
 
-use coach_core::Store;
 use tauri::Manager;
 use worker::DbWorker;
 
@@ -34,23 +34,28 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let path = database_path(app)?;
-            // Apply a restore staged last session before the database is opened.
-            coach_core::backup::apply_pending_restore(&path)?;
-            // Keep a copy before any migration runs, so a failed upgrade can be undone.
-            coach_core::backup::snapshot_before_migration(&path)?;
-            let store = Store::open(&path)?;
-            // At most one automatic backup a day, keeping the newest seven.
-            let backups = app.path().app_data_dir()?.join("backups");
-            std::fs::create_dir_all(&backups)?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, now) {
-                tracing::warn!("automatic backup skipped: {e}");
+            match coach_core::startup::open_for_startup(&path) {
+                Ok(store) => {
+                    // At most one automatic backup a day, keeping the newest seven.
+                    let backups = app.path().app_data_dir()?.join("backups");
+                    std::fs::create_dir_all(&backups)?;
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, now) {
+                        tracing::warn!("automatic backup skipped: {e}");
+                    }
+                    app.manage(DbWorker::spawn(store)?);
+                    app.manage(commands_startup::StartupState::ok());
+                }
+                Err(failure) => {
+                    // No worker is managed in this state. The screen offers only the backup list
+                    // and restore, which do not need the database.
+                    tracing::error!("workspace did not open: {}", failure.message);
+                    app.manage(commands_startup::StartupState::failed(failure));
+                }
             }
-            let worker = DbWorker::spawn(store)?;
-            app.manage(worker);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -91,6 +96,7 @@ pub fn run() {
             commands_backup::backup_create,
             commands_backup::backup_list,
             commands_backup::backup_stage_restore,
+            commands_startup::startup_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");

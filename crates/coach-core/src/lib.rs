@@ -13,6 +13,7 @@ pub use match_storage::SessionRow;
 pub mod matches;
 pub mod roster;
 mod roster_storage;
+pub mod startup;
 pub mod storage;
 pub mod strategy;
 pub mod tactical;
