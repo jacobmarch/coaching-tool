@@ -125,6 +125,30 @@ pub async fn match_correct_round(
 }
 
 #[tauri::command]
+pub async fn match_set_round_detail(
+    db: State<'_, DbWorker>,
+    map_id: String,
+    round_no: i64,
+    expected_revision: i64,
+    side: Option<String>,
+    reason: Option<String>,
+) -> R<coach_core::round_detail::RoundDetail> {
+    let now = now_ms();
+    db.run(move |s| {
+        s.set_round_detail(
+            &map_id,
+            round_no,
+            expected_revision,
+            side.as_deref(),
+            reason.as_deref(),
+            now,
+        )
+    })
+    .await
+    .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
 pub async fn match_undo(db: State<'_, DbWorker>, map_id: String, seq: i64) -> R<MapReply> {
     db.run(move |s| {
         s.undo_round(&map_id, seq)?;

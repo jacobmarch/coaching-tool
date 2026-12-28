@@ -41,6 +41,21 @@ export const matchApi = {
     invoke<MapReply>("match_record_round", { mapId, opId, roundNo, outcome }),
   correctRound: (mapId: string, opId: string, roundNo: number, outcome: Outcome, expectedRevision: number) =>
     invoke<MapReply>("match_correct_round", { mapId, opId, roundNo, outcome, expectedRevision }),
+  /** Side and outcome reason. Pass null to leave a field unrecorded. */
+  setRoundDetail: (
+    mapId: string,
+    roundNo: number,
+    expectedRevision: number,
+    side: "attack" | "defense" | null,
+    reason: string | null,
+  ) =>
+    invoke<{ side: string | null; reason: string | null; revision: number }>("match_set_round_detail", {
+      mapId,
+      roundNo,
+      expectedRevision,
+      side,
+      reason,
+    }),
   undo: (mapId: string, seq: number) => invoke<MapReply>("match_undo", { mapId, seq }),
 };
 

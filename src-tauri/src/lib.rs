@@ -100,6 +100,7 @@ pub fn run() {
             commands_match::match_map_state,
             commands_match::match_record_round,
             commands_match::match_correct_round,
+            commands_match::match_set_round_detail,
             commands_match::match_undo,
             commands_backup::backup_create,
             commands_backup::backup_list,
