@@ -2,6 +2,7 @@
 //! registers the narrow command set. Domain logic lives in the `coach-core` crate.
 
 mod commands;
+mod commands_backup;
 mod commands_board;
 mod commands_comp;
 mod commands_match;
@@ -33,6 +34,8 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let path = database_path(app)?;
+            // Apply a restore staged last session before the database is opened.
+            coach_core::backup::apply_pending_restore(&path)?;
             let store = Store::open(&path)?;
             let worker = DbWorker::spawn(store)?;
             app.manage(worker);
@@ -73,6 +76,9 @@ pub fn run() {
             commands_match::match_record_round,
             commands_match::match_correct_round,
             commands_match::match_undo,
+            commands_backup::backup_create,
+            commands_backup::backup_list,
+            commands_backup::backup_stage_restore,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");

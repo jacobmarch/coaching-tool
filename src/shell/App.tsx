@@ -10,6 +10,7 @@ import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
 import { QuickEntry } from "../features/matches/QuickEntry";
+import { BackupPanel } from "../features/backup/BackupPanel";
 import styles from "./App.module.css";
 
 const SESSION_KEY = "coach.session.v1";
@@ -18,6 +19,7 @@ const FILM_ROOM_TAB = "film_room";
 const ROSTER_TAB = "roster";
 const COMPS_TAB = "compositions";
 const MATCHES_TAB = "matches";
+const BACKUP_TAB = "backup";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
 
@@ -132,7 +134,7 @@ export function App() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -216,6 +218,7 @@ export function App() {
           <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
           <Button onClick={() => dispatch({ type: "open", id: COMPS_TAB })}>Compositions</Button>
           <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Matches</Button>
+          <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
@@ -247,6 +250,8 @@ export function App() {
             <CompositionsScreen />
           ) : tabs.activeId === MATCHES_TAB ? (
             <QuickEntry />
+          ) : tabs.activeId === BACKUP_TAB ? (
+            <BackupPanel />
           ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (
             <BoardView key={tabs.activeId} strategyId={tabs.activeId.slice(BOARD_PREFIX.length)} />
           ) : tabs.activeId ? (

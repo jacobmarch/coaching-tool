@@ -188,6 +188,12 @@ impl Store {
         &mut self.conn
     }
 
+    /// Writes a consistent copy of the database to `dest` (which must not exist).
+    pub(crate) fn vacuum_into(&self, dest: &str) -> CoreResult<()> {
+        self.conn.execute("VACUUM INTO ?1", [dest])?;
+        Ok(())
+    }
+
     /// Read-only access for tests that check database rules directly.
     pub fn conn_for_tests(&self) -> &Connection {
         &self.conn
