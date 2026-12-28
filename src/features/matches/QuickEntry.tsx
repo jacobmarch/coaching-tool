@@ -3,6 +3,9 @@ import { isWireError } from "../../services/strategyApi";
 import { matchApi, newOpId, type MapReply, type Outcome, type SessionKind, type SessionRow } from "../../services/matchApi";
 import { Button } from "../../ui/Button";
 
+/** A second record press within this window is ignored. Rounds never end this close together. */
+export const RECORD_GUARD_MS = 400;
+
 const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -63,8 +66,20 @@ export function QuickEntry() {
     }
   };
 
+  const lastRecordAt = useRef<number>(-Infinity);
+  const [ignoredCue, setIgnoredCue] = useState(false);
+  const cueTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(cueTimer.current), []);
+
   const record = (outcome: Outcome) => {
     if (!mapId || !reply) return;
+    if (Date.now() - lastRecordAt.current < RECORD_GUARD_MS) {
+      setIgnoredCue(true);
+      clearTimeout(cueTimer.current);
+      cueTimer.current = setTimeout(() => setIgnoredCue(false), 700);
+      return;
+    }
+    lastRecordAt.current = Date.now();
     const round = reply.state.nextRound;
     const opId = newOpId();
     void run(() => matchApi.recordRound(mapId, opId, round, outcome));
@@ -177,6 +192,7 @@ export function QuickEntry() {
             <h2 style={{ fontSize: 16, margin: 0 }}>{session?.name ?? "Session"} · {st.mapName}</h2>
             <span aria-live="polite" style={{ fontSize: 28, fontWeight: 600 }}>{st.wins} – {st.losses}</span>
             <span style={{ color: "#a0a7b4" }}>Next round {st.nextRound}</span>
+            {ignoredCue && <span role="status" style={{ color: "#f0c674" }}>Repeat press ignored</span>}
             <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
               <input type="checkbox" checked={st.overtime} onChange={(e) => void matchApi.setOvertime(st.mapId, e.target.checked).then(() => openMap(st.mapId))} />
               Overtime

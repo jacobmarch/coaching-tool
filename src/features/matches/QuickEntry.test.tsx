@@ -20,7 +20,7 @@ vi.mock("../../services/matchApi", async (importOriginal) => {
 });
 
 import { matchApi } from "../../services/matchApi";
-import { QuickEntry } from "./QuickEntry";
+import { QuickEntry, RECORD_GUARD_MS } from "./QuickEntry";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = matchApi as unknown as Record<string, any>;
@@ -95,6 +95,25 @@ describe("QuickEntry", () => {
     fireEvent.click(win);
     expect(api.recordRound).toHaveBeenCalledTimes(1);
     await act(async () => finish(reply({ wins: 1, nextRound: 2 })));
+  });
+
+  it("counts a rapid double press once, then accepts a press after the guard window", async () => {
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValue(10_000);
+    api.recordRound.mockResolvedValue(reply({ wins: 1, nextRound: 2 }));
+    await openMap();
+    const win = screen.getByRole("button", { name: /Win round/ });
+    fireEvent.click(win);
+    await waitFor(() => expect(api.recordRound).toHaveBeenCalledTimes(1));
+    now.mockReturnValue(10_000 + RECORD_GUARD_MS - 1);
+    fireEvent.click(win);
+    expect(api.recordRound).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("status")).toBeTruthy();
+    now.mockReturnValue(10_000 + RECORD_GUARD_MS + 1);
+    api.recordRound.mockResolvedValue(reply({ wins: 2, nextRound: 3 }));
+    fireEvent.click(win);
+    await waitFor(() => expect(api.recordRound).toHaveBeenCalledTimes(2));
+    now.mockRestore();
   });
 
   it("uses W and L keys and ignores them while typing in a field", async () => {
