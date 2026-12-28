@@ -8,6 +8,7 @@ export interface MapState {
   mapNo: number;
   mapName: string;
   overtime: boolean;
+  overtimeRevision: number;
   wins: number;
   losses: number;
   nextRound: number;
@@ -37,7 +38,9 @@ export const matchApi = {
   createSession: (input: { name: string; opponent: string; kind: SessionKind; playedOn: string }) =>
     invoke<string>("match_create_session", { input }),
   addMap: (sessionId: string, mapName: string) => invoke<string>("match_add_map", { sessionId, mapName }),
-  setOvertime: (mapId: string, overtime: boolean) => invoke<void>("match_set_overtime", { mapId, overtime }),
+  /** Corrects the overtime flag against the map's overtimeRevision. Returns the new revision. */
+  setOvertime: (mapId: string, overtime: boolean, expectedRevision: number) =>
+    invoke<number>("match_set_overtime", { mapId, overtime, expectedRevision }),
   mapState: (mapId: string) => invoke<MapReply>("match_map_state", { mapId }),
   recordRound: (mapId: string, opId: string, roundNo: number, outcome: Outcome) =>
     invoke<MapReply>("match_record_round", { mapId, opId, roundNo, outcome }),

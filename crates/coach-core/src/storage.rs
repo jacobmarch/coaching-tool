@@ -274,6 +274,20 @@ pub const MIGRATIONS: &[Migration] = &[
             reason IS NULL OR reason IN ('elimination', 'spike_detonated', 'spike_defused', 'time', 'other', 'unknown'));
         "#,
     },
+    Migration {
+        version: 12,
+        sql: r#"
+        -- Overtime is corrected under a revision check and every change is kept in the log.
+        ALTER TABLE match_map ADD COLUMN overtime_revision INTEGER NOT NULL DEFAULT 1;
+        CREATE TABLE match_overtime_log (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            map_id TEXT NOT NULL REFERENCES match_map(id),
+            overtime INTEGER NOT NULL CHECK (overtime IN (0, 1)),
+            prior_overtime INTEGER NOT NULL CHECK (prior_overtime IN (0, 1)),
+            changed_at_ms INTEGER NOT NULL
+        );
+        "#,
+    },
 ];
 
 impl Store {

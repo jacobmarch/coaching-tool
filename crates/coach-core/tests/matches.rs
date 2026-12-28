@@ -185,8 +185,27 @@ fn bad_inputs_are_rejected_before_writing() {
 fn overtime_flag_is_stored_per_map() {
     let mut store = Store::open_in_memory().unwrap();
     let (_s, m) = session_with_map(&mut store);
-    store.set_overtime(&m, true).unwrap();
+    let rev = store.set_overtime(&m, true, 1, 2_000).unwrap();
+    assert_eq!(rev, 2);
+    let state = store.map_state(&m).unwrap();
+    assert!(state.overtime);
+    assert_eq!(state.overtime_revision, 2);
+}
+
+#[test]
+fn overtime_correction_needs_the_current_revision_and_keeps_history() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (_s, m) = session_with_map(&mut store);
+    store.set_overtime(&m, true, 1, 2_000).unwrap();
+    // A screen that still shows revision 1 is refused and nothing changes.
+    assert!(store.set_overtime(&m, false, 1, 3_000).is_err());
     assert!(store.map_state(&m).unwrap().overtime);
+    let rev = store.set_overtime(&m, false, 2, 4_000).unwrap();
+    assert_eq!(rev, 3);
+    assert_eq!(
+        store.overtime_history(&m).unwrap(),
+        vec![(true, false, 2_000), (false, true, 4_000)]
+    );
 }
 
 #[test]

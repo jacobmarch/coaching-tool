@@ -94,6 +94,8 @@ pub struct MapState {
     pub map_no: i64,
     pub map_name: String,
     pub overtime: bool,
+    /// Revision the overtime flag is corrected against.
+    pub overtime_revision: i64,
     pub wins: i64,
     pub losses: i64,
     /// Lowest round number with no recorded outcome, counting from 1.

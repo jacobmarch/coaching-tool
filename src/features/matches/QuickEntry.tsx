@@ -194,7 +194,7 @@ export function QuickEntry() {
             <span style={{ color: "#a0a7b4" }}>Next round {st.nextRound}</span>
             {ignoredCue && <span role="status" style={{ color: "#f0c674" }}>Repeat press ignored</span>}
             <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
-              <input type="checkbox" checked={st.overtime} onChange={(e) => void matchApi.setOvertime(st.mapId, e.target.checked).then(() => openMap(st.mapId))} />
+              <input type="checkbox" checked={st.overtime} onChange={(e) => void matchApi.setOvertime(st.mapId, e.target.checked, st.overtimeRevision).then(() => openMap(st.mapId))} />
               Overtime
             </label>
           </div>

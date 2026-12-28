@@ -69,8 +69,14 @@ pub async fn match_add_map(
 }
 
 #[tauri::command]
-pub async fn match_set_overtime(db: State<'_, DbWorker>, map_id: String, overtime: bool) -> R<()> {
-    db.run(move |s| s.set_overtime(&map_id, overtime))
+pub async fn match_set_overtime(
+    db: State<'_, DbWorker>,
+    map_id: String,
+    overtime: bool,
+    expected_revision: i64,
+) -> R<i64> {
+    let now = now_ms();
+    db.run(move |s| s.set_overtime(&map_id, overtime, expected_revision, now))
         .await
         .map_err(|e| e.to_wire())
 }

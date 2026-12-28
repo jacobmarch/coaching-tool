@@ -74,15 +74,58 @@ impl Store {
         Ok(id)
     }
 
-    pub fn set_overtime(&mut self, map_id: &str, overtime: bool) -> CoreResult<()> {
-        let changed = self.conn().execute(
-            "UPDATE match_map SET overtime = ?2 WHERE id = ?1",
-            params![map_id, i64::from(overtime)],
-        )?;
-        if changed == 0 {
-            return Err(CoreError::NotFound { entity: "map" });
+    /// Corrects a map's overtime flag. The map revision must match, so a stale screen is refused
+    /// instead of silently overwriting. Every change is kept in the overtime log.
+    pub fn set_overtime(
+        &mut self,
+        map_id: &str,
+        overtime: bool,
+        expected_revision: i64,
+        now_ms: i64,
+    ) -> CoreResult<i64> {
+        let tx = self.conn_mut().transaction()?;
+        let current: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT overtime, overtime_revision FROM match_map WHERE id = ?1",
+                params![map_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (prior, actual) = current.ok_or(CoreError::NotFound { entity: "map" })?;
+        if actual != expected_revision {
+            return Err(CoreError::StaleRevision {
+                expected: expected_revision,
+                actual,
+            });
         }
-        Ok(())
+        let next = actual + 1;
+        tx.execute(
+            "UPDATE match_map SET overtime = ?2, overtime_revision = ?3 WHERE id = ?1",
+            params![map_id, i64::from(overtime), next],
+        )?;
+        tx.execute(
+            "INSERT INTO match_overtime_log (map_id, overtime, prior_overtime, changed_at_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![map_id, i64::from(overtime), prior, now_ms],
+        )?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    /// Overtime changes for a map, oldest first: (overtime, prior, changed_at_ms).
+    pub fn overtime_history(&self, map_id: &str) -> CoreResult<Vec<(bool, bool, i64)>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT overtime, prior_overtime, changed_at_ms FROM match_overtime_log WHERE map_id = ?1 ORDER BY seq",
+        )?;
+        let rows = stmt
+            .query_map(params![map_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)? == 1,
+                    r.get::<_, i64>(1)? == 1,
+                    r.get(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 
     pub fn list_sessions(&self) -> CoreResult<Vec<SessionRow>> {
@@ -136,12 +179,12 @@ impl Store {
 
     /// Score and rounds for one map. Reading this is how a session resumes after a restart.
     pub fn map_state(&self, map_id: &str) -> CoreResult<MapState> {
-        let (map_no, map_name, overtime): (i64, String, i64) = self
+        let (map_no, map_name, overtime, overtime_revision): (i64, String, i64, i64) = self
             .conn()
             .query_row(
-                "SELECT map_no, map_name, overtime FROM match_map WHERE id = ?1",
+                "SELECT map_no, map_name, overtime, overtime_revision FROM match_map WHERE id = ?1",
                 params![map_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?
             .ok_or(CoreError::NotFound { entity: "map" })?;
@@ -177,6 +220,7 @@ impl Store {
             map_no,
             map_name,
             overtime: overtime == 1,
+            overtime_revision,
             wins,
             losses,
             next_round: next_unrecorded(&rounds),

@@ -42,6 +42,7 @@ function reply(over: Partial<MapReply["state"]> = {}, extra: Partial<MapReply> =
       mapNo: 1,
       mapName: "Ascent",
       overtime: false,
+      overtimeRevision: 1,
       wins: 0,
       losses: 0,
       nextRound: 1,
