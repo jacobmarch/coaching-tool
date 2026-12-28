@@ -403,3 +403,36 @@ impl Store {
         Ok(expected_revision + 1)
     }
 }
+
+/// What a published version recorded. A missing part means it was not recorded at publish time.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionParts {
+    pub composition_name: Option<String>,
+    pub composition_recorded: bool,
+    pub calibration_recorded: bool,
+    pub ability_count: Option<usize>,
+    pub board_recorded: bool,
+}
+
+impl Store {
+    pub fn version_parts(&self, version_id: &str) -> CoreResult<VersionParts> {
+        let raw: String = self
+            .conn()
+            .query_row(
+                "SELECT snapshot_json FROM strategy_version WHERE id = ?1",
+                params![version_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(CoreError::NotFound { entity: "version" })?;
+        let snap = read_snapshot(&raw)?;
+        Ok(VersionParts {
+            composition_name: snap.composition.as_ref().map(|c| c.name.clone()),
+            composition_recorded: snap.composition.is_some(),
+            calibration_recorded: snap.calibration.is_some(),
+            ability_count: snap.abilities.as_ref().map(Vec::len),
+            board_recorded: snap.board.is_some(),
+        })
+    }
+}

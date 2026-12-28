@@ -1,4 +1,16 @@
 import { useEffect, useState } from "react";
+
+type Parts = { compositionName: string | null; compositionRecorded: boolean; calibrationRecorded: boolean; abilityCount: number | null; boardRecorded: boolean };
+
+/** One line per part. A part that was not recorded says so; it is never filled from the draft. */
+export function describeParts(p: Parts): string[] {
+  return [
+    p.compositionRecorded ? `Composition: ${p.compositionName ?? "unnamed"}` : "Composition: not recorded",
+    p.calibrationRecorded ? "Map calibration: recorded" : "Map calibration: not recorded",
+    p.abilityCount === null ? "Ability definitions: not recorded" : `Ability definitions: ${p.abilityCount}`,
+    p.boardRecorded ? "Board: recorded" : "Board: none in this version",
+  ];
+}
 import { isWireError, strategyApi } from "../../services/strategyApi";
 import { Button } from "../../ui/Button";
 
@@ -48,6 +60,17 @@ export function VersionsPanel({
     }
   };
 
+  const [openParts, setOpenParts] = useState<Record<string, Parts | undefined>>({});
+  const toggleParts = (v: Version) =>
+    run(async () => {
+      if (openParts[v.id]) {
+        setOpenParts((o) => ({ ...o, [v.id]: undefined }));
+        return;
+      }
+      const parts = await strategyApi.versionParts(v.id);
+      setOpenParts((o) => ({ ...o, [v.id]: parts }));
+    }, "The version's parts could not be read.");
+
   const publish = () =>
     run(async () => {
       await strategyApi.publish(strategyId, revision, label);
@@ -82,6 +105,12 @@ export function VersionsPanel({
             <span style={{ flex: 1 }}>v{v.versionNo}{v.label ? ` · ${v.label}` : ""}</span>
             <span style={{ color: "#a0a7b4", fontSize: 12 }}>{new Date(v.publishedAtMs).toLocaleString()}</span>
             <Button disabled={busy} onClick={() => void restore(v)}>Restore as draft</Button>
+            <Button disabled={busy} onClick={() => void toggleParts(v)} aria-expanded={!!openParts[v.id]}>What it holds</Button>
+            {openParts[v.id] && (
+              <ul aria-label={`Parts of version ${v.versionNo}`} style={{ listStyle: "none", padding: 0, margin: 0, fontSize: 12, color: "#a0a7b4" }}>
+                {describeParts(openParts[v.id]!).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            )}
           </li>
         ))}
       </ul>

@@ -21,6 +21,11 @@ export const strategyApi = {
     invoke<{ id: string; versionNo: number; label: string; publishedAtMs: number }[]>("strategy_versions", { id }),
   restoreVersion: (id: string, versionId: string, expectedRevision: number) =>
     invoke<Strategy>("strategy_restore_version", { id, versionId, expectedRevision }),
+  versionParts: (versionId: string) =>
+    invoke<{ compositionName: string | null; compositionRecorded: boolean; calibrationRecorded: boolean; abilityCount: number | null; boardRecorded: boolean }>(
+      "strategy_version_parts",
+      { versionId },
+    ),
   setComposition: (id: string, expectedRevision: number, compositionId: string | null) =>
     invoke<number>("strategy_set_composition", { id, expectedRevision, compositionId }),
   saveDraft: (id: string, expectedRevision: number, draft: StrategyDraft) =>

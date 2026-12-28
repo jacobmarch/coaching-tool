@@ -147,3 +147,13 @@ pub async fn strategy_set_composition(
     .await
     .map_err(|e| e.to_wire())
 }
+
+#[tauri::command]
+pub async fn strategy_version_parts(
+    db: State<'_, DbWorker>,
+    version_id: String,
+) -> CmdResult<coach_core::versions::VersionParts> {
+    db.run(move |s| s.version_parts(&version_id))
+        .await
+        .map_err(|e| e.to_wire())
+}

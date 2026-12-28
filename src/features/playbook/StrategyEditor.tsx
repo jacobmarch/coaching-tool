@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VersionsPanel } from "./VersionsPanel";
+import { AttemptsPanel } from "./AttemptsPanel";
+import { CompositionLink } from "./CompositionLink";
 import { strategyApi, isWireError } from "../../services/strategyApi";
 import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../../contracts/types";
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
@@ -140,12 +142,20 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
         )}
       </header>
       {status.kind === "failed" && <p role="alert" className={styles.error}>{status.message}</p>}
+      <CompositionLink
+        strategyId={id}
+        map={draft.map}
+        revision={status.revision}
+        compositionId={loaded.compositionId}
+        onChanged={() => setReloadTick((t) => t + 1)}
+      />
       <VersionsPanel
         strategyId={id}
         revision={status.revision}
         canPublish={status.kind === "saved" && !dirtyRef.current}
         onRestored={() => setReloadTick((t) => t + 1)}
       />
+      <AttemptsPanelWithVersions strategyId={id} />
 
       <label className={styles.field}>
         <span>Name</span>
@@ -175,4 +185,13 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
       </label>
     </form>
   );
+}
+
+/** Loads the published versions so attempts can be logged against the one actually run. */
+function AttemptsPanelWithVersions({ strategyId }: { strategyId: string }) {
+  const [versions, setVersions] = useState<{ id: string; versionNo: number; label: string }[]>([]);
+  useEffect(() => {
+    strategyApi.versions(strategyId).then(setVersions).catch(() => setVersions([]));
+  }, [strategyId]);
+  return <AttemptsPanel strategyId={strategyId} versions={versions} />;
 }
