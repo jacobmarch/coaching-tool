@@ -119,6 +119,8 @@ describe("QuickEntry", () => {
   it("uses W and L keys and ignores them while typing in a field", async () => {
     api.recordRound.mockResolvedValue(reply({ losses: 1, nextRound: 2 }));
     await openMap();
+    // The key listener is bound in an effect; flush it before the key is pressed.
+    await act(async () => {});
     fireEvent.keyDown(window, { key: "l" });
     await waitFor(() => expect(api.recordRound).toHaveBeenCalledTimes(1));
     expect(api.recordRound.mock.calls[0][3]).toBe("loss");
