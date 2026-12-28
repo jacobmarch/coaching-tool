@@ -14,7 +14,7 @@ pub const MAX_BYTES: usize = 200_000;
 pub const MAX_LINES: usize = 500;
 
 /// Canonical fields a scoreboard line can carry. Header names map to these by normalized name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Field {
     Kills,
@@ -232,9 +232,18 @@ fn map_headers(headers: &[String]) -> Vec<Option<Field>> {
         .collect()
 }
 
-/// Builds the preview. The player name column is the first header whose normalized name is
-/// `player` or `name`. A batch with no player column is refused.
+/// Builds the preview with automatic header mapping. See `preview_with_mapping`.
 pub fn preview(text: &str) -> CoreResult<Preview> {
+    preview_with_mapping(text, &[])
+}
+
+/// Builds the preview. `overrides` maps a header to a field, or to None to ignore that column, and
+/// wins over the automatic mapping. The player column is the first header whose normalized name is
+/// `player` or `name`. A batch with no player column is refused.
+pub fn preview_with_mapping(
+    text: &str,
+    overrides: &[(String, Option<Field>)],
+) -> CoreResult<Preview> {
     let table = parse_table(text)?;
     let player_col = table
         .headers
@@ -244,7 +253,12 @@ pub fn preview(text: &str) -> CoreResult<Preview> {
             field: "headers",
             reason: "no player column: add a header named Player".into(),
         })?;
-    let fields = map_headers(&table.headers);
+    let mut fields = map_headers(&table.headers);
+    for (i, header) in table.headers.iter().enumerate() {
+        if let Some((_, chosen)) = overrides.iter().find(|(h, _)| h == header) {
+            fields[i] = *chosen;
+        }
+    }
     let unmapped_headers = table
         .headers
         .iter()
@@ -350,4 +364,56 @@ pub fn preview(text: &str) -> CoreResult<Preview> {
         problems,
         mapped_fields,
     })
+}
+
+/// Where one scoreboard name points on the roster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum PlayerMatch {
+    /// Exactly one roster player, by name or by a saved alias.
+    Matched { player_id: String, via: String },
+    /// More than one roster player fits. The coach must choose.
+    Ambiguous { player_ids: Vec<String> },
+    /// No roster player fits. The coach may choose one or create a player; nothing is created here.
+    Unmatched,
+}
+
+/// Normalized key for name comparison: letters and digits, lowercased.
+pub fn name_key(name: &str) -> String {
+    normalize(name)
+}
+
+/// Matches scoreboard names to the roster. `roster` is (player id, display name). `aliases` is
+/// (normalized alias, player id). A saved alias wins over a name match. Two roster players with the
+/// same key are reported as ambiguous, never silently picked.
+pub fn match_players(
+    names: &[String],
+    roster: &[(String, String)],
+    aliases: &[(String, String)],
+) -> Vec<PlayerMatch> {
+    names
+        .iter()
+        .map(|name| {
+            let key = name_key(name);
+            if let Some((_, id)) = aliases.iter().find(|(a, _)| *a == key) {
+                return PlayerMatch::Matched {
+                    player_id: id.clone(),
+                    via: "alias".into(),
+                };
+            }
+            let hits: Vec<String> = roster
+                .iter()
+                .filter(|(_, display)| name_key(display) == key)
+                .map(|(id, _)| id.clone())
+                .collect();
+            match hits.len() {
+                0 => PlayerMatch::Unmatched,
+                1 => PlayerMatch::Matched {
+                    player_id: hits[0].clone(),
+                    via: "name".into(),
+                },
+                _ => PlayerMatch::Ambiguous { player_ids: hits },
+            }
+        })
+        .collect()
 }

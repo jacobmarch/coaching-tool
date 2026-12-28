@@ -288,6 +288,18 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     },
+    Migration {
+        version: 13,
+        sql: r#"
+        -- A name as it appears in a scoreboard, mapped to one roster player. The key is the normalized
+        -- name, so one name cannot point at two players.
+        CREATE TABLE player_alias (
+            alias_norm TEXT PRIMARY KEY NOT NULL,
+            player_id TEXT NOT NULL REFERENCES player(id),
+            created_at_ms INTEGER NOT NULL
+        );
+        "#,
+    },
 ];
 
 impl Store {

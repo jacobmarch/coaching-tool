@@ -43,6 +43,64 @@ impl Store {
         })
     }
 
+    /// Saves that a scoreboard name means this roster player. The key is the normalized name, so a
+    /// name already mapped to another player is refused rather than moved silently.
+    pub fn add_player_alias(
+        &mut self,
+        alias: &str,
+        player_id: &str,
+        now_ms: i64,
+    ) -> CoreResult<()> {
+        let key = crate::scoreboard::name_key(alias);
+        if key.is_empty() {
+            return Err(CoreError::Validation {
+                field: "alias",
+                reason: "alias is empty after removing punctuation".into(),
+            });
+        }
+        let exists: bool = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM player WHERE id = ?1",
+                params![player_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(CoreError::NotFound { entity: "player" });
+        }
+        let changed = self.conn().execute(
+            "INSERT OR IGNORE INTO player_alias (alias_norm, player_id, created_at_ms) VALUES (?1, ?2, ?3)",
+            params![key, player_id, now_ms],
+        )?;
+        if changed == 0 {
+            let current: String = self.conn().query_row(
+                "SELECT player_id FROM player_alias WHERE alias_norm = ?1",
+                params![key],
+                |r| r.get(0),
+            )?;
+            if current != player_id {
+                return Err(CoreError::Validation {
+                    field: "alias",
+                    reason: "this name already belongs to another player".into(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Saved aliases as (normalized alias, player id).
+    pub fn list_player_aliases(&self) -> CoreResult<Vec<(String, String)>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT alias_norm, player_id FROM player_alias ORDER BY alias_norm")?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     pub fn list_players(&self) -> CoreResult<Vec<Player>> {
         let mut stmt = self.conn().prepare(
             "SELECT id, display_name FROM player ORDER BY display_name COLLATE NOCASE, id",
