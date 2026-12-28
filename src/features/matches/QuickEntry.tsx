@@ -34,14 +34,17 @@ export function QuickEntry() {
   }, []);
 
   // Resume: opening a map reads its stored state, so a restart shows the same score.
-  const openMap = async (id: string) => {
-    setMapId(id);
-    setError(null);
+  const loadMap = async (id: string) => {
     try {
       setReply(await matchApi.mapState(id));
     } catch (e: unknown) {
       setError(msg(e, "Could not open the map."));
     }
+  };
+  const openMap = async (id: string) => {
+    setMapId(id);
+    setError(null);
+    await loadMap(id);
   };
 
   const run = async (fn: () => Promise<MapReply>) => {
@@ -53,7 +56,7 @@ export function QuickEntry() {
       setReply(await fn());
     } catch (e: unknown) {
       setError(msg(e, "That did not save. Nothing changed."));
-      if (mapId) void openMap(mapId); // reload so the screen shows what is stored
+      if (mapId) void loadMap(mapId); // reload so the screen shows what is stored; keeps the error
     } finally {
       pendingRef.current = false;
       setPending(false);
