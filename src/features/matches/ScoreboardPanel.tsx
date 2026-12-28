@@ -65,14 +65,14 @@ export function ScoreboardPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapId]);
 
-  const runPreview = async (ov: Record<string, Field | "">) => {
+  const runPreview = async (ov: Record<string, Field | "">, source: string = text) => {
     setError(null);
     setMessage(null);
     setReport(null);
     setConflicts([]);
     try {
       const list: [string, Field | null][] = Object.entries(ov).map(([h, f]) => [h, f === "" ? null : f]);
-      const p = await scoreboardApi.preview(text, list.length ? list : null);
+      const p = await scoreboardApi.preview(source, list.length ? list : null);
       setPreview(p);
       const names = p.lines.map((l) => l.player);
       const m = names.length ? await scoreboardApi.match(names) : [];
@@ -215,6 +215,64 @@ export function ScoreboardPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [importedScore[0], importedScore[1], recorded[0], recorded[1]]);
 
+  // Keyboard grid: rows of player name then the stat columns. It builds tab-separated text and goes
+  // through the same preview as the paste box, so both validate identically.
+  const GRID_HEADERS = ["Player", "Kills", "Deaths", "Assists", "Rounds", "Damage", "ACS", "KAST rounds", "First kills", "First deaths", "KAST"];
+  const blankRow = () => GRID_HEADERS.map(() => "");
+  const [grid, setGrid] = useState<string[][]>(() => Array.from({ length: 5 }, blankRow));
+  const [showGrid, setShowGrid] = useState(false);
+
+  const setCell = (r: number, c: number, v: string) =>
+    setGrid((g) => g.map((row, i) => (i === r ? row.map((cell, j) => (j === c ? v : cell)) : row)));
+
+  const focusCell = (r: number, c: number) => document.getElementById(`sb-cell-${r}-${c}`)?.focus();
+
+  /** Enter moves to the first cell of the next row (one player per row), Shift+Enter to the previous row.
+   * The arrow keys move one cell. */
+  const onCellKey = (e: React.KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const next = e.shiftKey ? r - 1 : r + 1;
+      if (next < 0) return;
+      if (next >= grid.length) setGrid((g) => [...g, blankRow()]);
+      setTimeout(() => focusCell(next, 0), 0);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      focusCell(e.key === "ArrowDown" ? r + 1 : r - 1, c);
+    }
+  };
+
+  /** Multi-cell paste: tab-separated cells and line breaks fill the grid from the focused cell. */
+  const onCellPaste = (e: React.ClipboardEvent<HTMLInputElement>, r: number, c: number) => {
+    const raw = e.clipboardData.getData("text");
+    if (!raw.includes("\t") && !raw.includes("\n")) return;
+    e.preventDefault();
+    const rows = raw.replace(/\r/g, "").split("\n").filter((l) => l.length > 0).map((l) => l.split("\t"));
+    setGrid((g) => {
+      const next = g.map((row) => [...row]);
+      rows.forEach((cells, dr) => {
+        const target = r + dr;
+        while (next.length <= target) next.push(blankRow());
+        cells.forEach((v, dc) => {
+          const col = c + dc;
+          if (col < GRID_HEADERS.length) next[target]![col] = v.trim();
+        });
+      });
+      return next;
+    });
+  };
+
+  const useGrid = () => {
+    const filled = grid.filter((row) => row[0]!.trim() !== "");
+    if (filled.length === 0) {
+      setError("Type a player name in at least one row first.");
+      return;
+    }
+    const built = [GRID_HEADERS.join("\t"), ...filled.map((row) => row.join("\t"))].join("\n");
+    setText(built);
+    void runPreview(overrides, built);
+  };
+
   return (
     <section aria-label="Scoreboard" style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid #303641", paddingTop: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -225,6 +283,47 @@ export function ScoreboardPanel({
         <button type="button" onClick={() => void downloadTemplate()}>Download CSV template</button>
       </div>
 
+      <div>
+        <button type="button" aria-expanded={showGrid} onClick={() => setShowGrid(!showGrid)}>
+          {showGrid ? "Hide keyboard grid" : "Enter with the keyboard grid"}
+        </button>
+      </div>
+      {showGrid && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ fontSize: 12, color: "#a0a7b4" }}>Enter moves to the next row's name, Shift+Enter to the previous row, arrows move one cell. Pasting tab-separated rows fills from the focused cell. Blank is unknown; a typed 0 is zero.</span>
+          <div style={{ overflowX: "auto" }}>
+            <table aria-label="Scoreboard grid" style={{ borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr>{GRID_HEADERS.map((h) => <th key={h} align="left" style={{ padding: "0 4px" }}>{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {grid.map((row, r) => (
+                  <tr key={r}>
+                    {row.map((cell, c) => (
+                      <td key={c} style={{ padding: 1 }}>
+                        <input
+                          id={`sb-cell-${r}-${c}`}
+                          aria-label={`${GRID_HEADERS[c]} row ${r + 1}`}
+                          value={cell}
+                          size={c === 0 ? 12 : 4}
+                          inputMode={c === 0 ? "text" : "numeric"}
+                          onChange={(e) => setCell(r, c, e.target.value)}
+                          onKeyDown={(e) => onCellKey(e, r, c)}
+                          onPaste={(e) => onCellPaste(e, r, c)}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <button type="button" onClick={() => setGrid((g) => [...g, blankRow()])}>Add row</button>{" "}
+            <button type="button" onClick={useGrid}>Preview grid</button>
+          </div>
+        </div>
+      )}
       <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <span style={{ fontSize: 13, color: "#a0a7b4" }}>Paste a scoreboard (tab or comma separated, with a header row)</span>
         <textarea aria-label="Scoreboard text" rows={5} value={text} onChange={(e) => setText(e.target.value)} />

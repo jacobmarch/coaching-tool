@@ -77,3 +77,11 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Unverified: notes screen is checked by types and build only, not yet in the native window. Markdown rendering is not built. Links are typed by record id, with no picker.
 - Commands: `cargo test -p coach-core --test notes`; `npx vitest run`.
 - Next: keyboard-first grid entry for scoreboards (item 3).
+
+## Handoff: scoreboard keyboard grid (T16, item 3)
+
+- Integrated: a grid of players by the 10 stat columns. Enter moves to the next player's name, Shift+Enter to the previous row, arrows move one cell, and tab-separated multi-cell paste fills from the focused cell. "Preview grid" builds the same tab-separated text as the paste box and uses the same preview, so both validate the same way.
+- Native check: typed two rows with the keyboard, then previewed. The text box filled as expected.
+- Unverified: the preview list below the grid was not screenshotted, and multi-cell paste from a spreadsheet was not tested in the native window.
+- Commands: `npx vitest run`; `npm run tauri dev` for the native check.
+- Next: T17 Film Room (against the mocked player) after a native check of notes (create, edit, promote).

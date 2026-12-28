@@ -95,3 +95,24 @@ describe("ScoreboardPanel", () => {
     expect(await screen.findByText(/already imported. Nothing was added/)).toBeTruthy();
   });
 });
+
+describe("ScoreboardPanel keyboard grid", () => {
+  it("builds the same tab-separated text as the paste box and previews it", async () => {
+    api.preview.mockResolvedValue({
+      delimiter: "tab", headers: [], unmappedHeaders: [], mappedFields: [], lines: [], problems: [],
+    });
+    api.match.mockResolvedValue([]);
+    render(<ScoreboardPanel mapId="map_1" recorded={[1, 0]} completed={false} onChanged={() => {}} />);
+    await waitFor(() => expect(api.stats).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Enter with the keyboard grid" }));
+    fireEvent.change(screen.getByLabelText("Player row 1"), { target: { value: "Alpha" } });
+    fireEvent.change(screen.getByLabelText("Kills row 1"), { target: { value: "14" } });
+    fireEvent.change(screen.getByLabelText("Deaths row 1"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview grid" }));
+    await waitFor(() => expect(api.preview).toHaveBeenCalled());
+    const sent = api.preview.mock.calls[0][0] as string;
+    const [header = "", row = ""] = sent.split("\n");
+    expect(header.startsWith("Player\tKills\tDeaths")).toBe(true);
+    expect(row.startsWith("Alpha\t14\t0\t")).toBe(true);
+  });
+});
