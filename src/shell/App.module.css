@@ -3,6 +3,9 @@
   grid-template-columns: 260px 1fr;
   height: 100vh;
 }
+.shell[data-sidebar="closed"] {
+  grid-template-columns: 1fr;
+}
 .sidebar {
   background: var(--sidebar);
   border-right: 1px solid var(--divider);
@@ -66,4 +69,51 @@
 .error {
   color: var(--danger);
   font-size: 12px;
+}
+.workArea {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tabBar {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--divider);
+  overflow-x: auto;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+}
+.tab[data-active="true"] {
+  background: var(--surface);
+}
+.tabTitle {
+  font: inherit;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab[data-active="true"] .tabTitle {
+  color: var(--text);
+}
+.tabClose {
+  font: inherit;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  cursor: pointer;
+  padding: 0 var(--space-1);
+}
+.tabTitle:focus-visible,
+.tabClose:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

@@ -47,7 +47,6 @@ export function StrategyEditor({ id }: { id: string }) {
       });
     return () => {
       cancelled = true;
-      window.clearTimeout(timerRef.current);
     };
   }, [id]);
 
@@ -98,6 +97,16 @@ export function StrategyEditor({ id }: { id: string }) {
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => void flush(), AUTOSAVE_IDLE_MS);
   };
+
+  // Switching tabs unmounts the editor. Push any pending edit out before it goes.
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    return () => {
+      if (dirtyRef.current) void flushRef.current();
+      window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   // Ctrl+S saves now. Scoped to this editor, so it does not fight other tabs.
   useEffect(() => {

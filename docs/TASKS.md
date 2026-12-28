@@ -7,10 +7,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T00 | review | Lead / root | Workspace, npm lockfile, Cargo.lock, `npm run build` and `cargo build -p coaching-tool` pass. Native window ran under Xvfb for 25 s without crashing and created the workspace database. Clippy `-D warnings` and fmt pass. Windows build not run (Linux container). |
 | T01 | review | Lead / contracts | Typed `StrategyId`, `CoreError` with stable codes, `WireError` (camelCase), `Side`, draft and summary types. Shared-fixture parity test between Rust and TypeScript is **not yet written**; types are mirrored by hand. |
 | T02 | review | Data / storage | `Store`, migration 1, revisions, stale-write rejection, failed-migration rollback, restart on disk. 15 Rust tests in `crates/coach-core`. Draft recovery after an interrupted session is **not yet built**. |
-| T03 | queued | Design / ui and shell | Only a minimal sidebar and primitives exist. No tabs, inspector, palette, or shortcut registry. |
-| T04 | queued | Media / probes/youtube | Not started. Needs packaged Windows playback check. |
+| T03 | review | Design / ui and shell | Document tabs with close and neighbour selection, sidebar toggle (Ctrl+B), Ctrl+W, persisted session (open tabs, active tab, sidebar). Inactive documents unmount and flush pending edits. Tab reducer tested (5 tests). Not yet built: inspector, Ctrl+K palette, Ctrl+P, shortcut reference, panel resizing, screenshots at 1920×1080 and 125/150% scaling. Evidence: `docs/evidence/tabs-two-open.png`. |
+| T04 | partial | Media / probes/youtube | URL parser and host allowlist done with 28 frontend tests. Playback, CSP and packaged check not done. See `docs/research/youtube-spike.md`. |
 | T05 | queued | Editor / tactical/geometry | Not started. |
-| T06 | review | Playbook / strategies | Create, list, open, edit, autosave at 750 ms, Ctrl+S, save status, stale-write message. Frontend tests cover the save state machine and validation. A real end-to-end journey (quit, reopen, Retry) has not been driven in the native window. |
+| T06 | review | Playbook / strategies | Create, list, open, edit, autosave at 750 ms, Ctrl+S, save status, stale-write message. Quit-and-reopen journey run in the native window under Xvfb: title, notes and revision 3 survived a quit and relaunch. Evidence: `docs/evidence/quit-reopen-edited.png`, `quit-reopen-reopened.png`. Retry-after-failure path not driven. |
 | T07 | queued | Roster / teams | Not started. |
 | T08 to T27 | queued | see brief section 8 | Not started. |
 
@@ -20,8 +20,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings`: clean.
 - `npm run build` (tsc strict + vite build): passes.
-- `npx vitest run`: 9 passed.
 - `cargo build -p coaching-tool` then `xvfb-run -a ./target/debug/coaching-tool`: ran until the 25 s timeout, no crash.
+- Native journey under Xvfb with xdotool: created a strategy, typed notes, renamed, Ctrl+S, quit (SIGTERM), relaunch, data present, verified in SQLite.
+- `npx vitest run`: 28 passed (after tabs and parser were added).
+- `.github/workflows/ci.yml`: added but not yet run on GitHub. Its status is unverified until the first run.
 
 ## Unverified
 

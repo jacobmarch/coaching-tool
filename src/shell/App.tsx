@@ -1,16 +1,44 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import type { StrategySummary, Side } from "../contracts/types";
 import { isWireError, strategyApi } from "../services/strategyApi";
 import { StrategyEditor } from "../features/playbook/StrategyEditor";
 import { Button } from "../ui/Button";
+import { initialTabs, reduceTabs } from "./tabs";
 import styles from "./App.module.css";
 
-const DEFAULT_MAP = "";
-const DEFAULT_SIDE: Side = "attack";
+const SESSION_KEY = "coach.session.v1";
+
+interface SavedSession {
+  openIds: string[];
+  activeId: string | null;
+  sidebarOpen: boolean;
+}
+
+function loadSession(): SavedSession {
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedSession>;
+      return {
+        openIds: Array.isArray(parsed.openIds) ? parsed.openIds.filter((x): x is string => typeof x === "string") : [],
+        activeId: typeof parsed.activeId === "string" ? parsed.activeId : null,
+        sidebarOpen: parsed.sidebarOpen !== false,
+      };
+    }
+  } catch {
+    // A corrupt preference must never block startup; fall back to defaults.
+  }
+  return { openIds: [], activeId: null, sidebarOpen: true };
+}
 
 export function App() {
+  const [saved] = useState(loadSession);
+  const [tabs, dispatch] = useReducer(reduceTabs, initialTabs, () => ({
+    openIds: saved.openIds,
+    activeId: saved.activeId,
+  }));
+  const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
   const refresh = async () => {
@@ -26,69 +54,118 @@ export function App() {
     void refresh();
   }, []);
 
-  const createStrategy = async () => {
+  // Persist the session: open tabs, active tab and sidebar state. Panel sizes come later.
+  useEffect(() => {
+    window.localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ openIds: tabs.openIds, activeId: tabs.activeId, sidebarOpen }),
+    );
+  }, [tabs, sidebarOpen]);
+
+  const createStrategy = async (side: Side = "attack") => {
     try {
       const created = await strategyApi.create({
         name: "Untitled strategy",
-        map: DEFAULT_MAP,
-        side: DEFAULT_SIDE,
+        map: "",
+        side,
         objective: "",
         noteMarkdown: "",
       });
-      setSelected(created.id);
+      dispatch({ type: "open", id: created.id });
       await refresh();
     } catch (e: unknown) {
       setListError(isWireError(e) ? e.message : "Could not create the strategy.");
     }
   };
 
-  // Ctrl+N creates a strategy from anywhere in the workspace.
+  // Scoped shortcuts. Ctrl+N creates, Ctrl+B toggles the sidebar, Ctrl+W closes the active tab.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "n") {
         e.preventDefault();
         void createStrategy();
+      } else if (key === "b") {
+        e.preventDefault();
+        setSidebarOpen((open) => !open);
+      } else if (key === "w") {
+        e.preventDefault();
+        dispatch({ type: "closeActive" });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // createStrategy only reads stable setters, so binding once is correct.
+    // createStrategy only uses stable setters and dispatch, so binding once is correct.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const titleOf = (id: string) => strategies?.find((s) => s.id === id)?.name ?? "Strategy";
+
   return (
-    <div className={styles.shell}>
-      <nav className={styles.sidebar} aria-label="Playbook">
-        <div className={styles.sidebarHeader}>
-          <span>Playbook</span>
-          <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
-        </div>
-        {listError && <p role="alert" className={styles.error}>{listError}</p>}
-        {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
-        {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
-        <ul className={styles.list}>
-          {strategies?.map((s) => (
-            <li key={s.id}>
+    <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
+      {sidebarOpen && (
+        <nav className={styles.sidebar} aria-label="Playbook">
+          <div className={styles.sidebarHeader}>
+            <span>Playbook</span>
+            <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
+          </div>
+          {listError && <p role="alert" className={styles.error}>{listError}</p>}
+          {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
+          {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
+          <ul className={styles.list}>
+            {strategies?.map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === s.id ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: s.id })}
+                >
+                  <span className={styles.itemName}>{s.name}</span>
+                  <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <div className={styles.workArea}>
+        <div className={styles.tabBar} role="tablist" aria-label="Open strategies">
+          <Button onClick={() => setSidebarOpen((open) => !open)} aria-expanded={sidebarOpen}>
+            {sidebarOpen ? "Hide" : "Show"} playbook (Ctrl+B)
+          </Button>
+          {tabs.openIds.map((id) => (
+            <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
                 type="button"
-                className={styles.item}
-                aria-current={selected === s.id ? "true" : undefined}
-                onClick={() => setSelected(s.id)}
+                role="tab"
+                aria-selected={tabs.activeId === id}
+                className={styles.tabTitle}
+                onClick={() => dispatch({ type: "activate", id })}
               >
-                <span className={styles.itemName}>{s.name}</span>
-                <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
+                {titleOf(id)}
               </button>
-            </li>
+              <button
+                type="button"
+                className={styles.tabClose}
+                aria-label={`Close ${titleOf(id)}`}
+                onClick={() => dispatch({ type: "close", id })}
+              >
+                ×
+              </button>
+            </div>
           ))}
-        </ul>
-      </nav>
-      <main className={styles.main}>
-        {selected ? (
-          <StrategyEditor key={selected} id={selected} />
-        ) : (
-          <p className={styles.muted}>Select a strategy, or press Ctrl+N to create one.</p>
-        )}
-      </main>
+        </div>
+        <main className={styles.main}>
+          {tabs.activeId ? (
+            // Only the active document is mounted. Its editor flushes pending edits on unmount.
+            <StrategyEditor key={tabs.activeId} id={tabs.activeId} />
+          ) : (
+            <p className={styles.muted}>Open a strategy from the playbook, or press Ctrl+N to create one.</p>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
