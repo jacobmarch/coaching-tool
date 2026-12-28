@@ -1,0 +1,371 @@
+//! Storage for match sessions, maps and quick round entry (T14, T15).
+
+use rusqlite::{OptionalExtension, params};
+
+use crate::error::{CoreError, CoreResult};
+use crate::ids::new_opaque_id;
+use crate::matches::{
+    MapState, Outcome, SessionKind, next_unrecorded, validate_op_id, validate_round_no,
+};
+use crate::roster::{validate_date, validate_name};
+use crate::storage::Store;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRow {
+    pub id: String,
+    pub name: String,
+    pub opponent: String,
+    pub kind: SessionKind,
+    pub played_on: String,
+    pub maps: Vec<(String, i64, String)>,
+}
+
+impl Store {
+    pub fn create_session(
+        &mut self,
+        name: &str,
+        opponent: &str,
+        kind: SessionKind,
+        played_on: &str,
+        team_id: Option<&str>,
+        now_ms: i64,
+    ) -> CoreResult<String> {
+        let name = validate_name("name", name)?;
+        let opponent = opponent.trim().to_owned();
+        let played_on = validate_date("playedOn", played_on)?;
+        let id = new_opaque_id("mse");
+        self.conn().execute(
+            "INSERT INTO match_session (id, name, opponent, kind, played_on, team_id, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, name, opponent, kind.as_db_str(), played_on, team_id, now_ms],
+        )?;
+        Ok(id)
+    }
+
+    /// Adds the next map of a session. Map numbers are unique within a session.
+    pub fn add_map(&mut self, session_id: &str, map_name: &str) -> CoreResult<String> {
+        let map_name = validate_name("mapName", map_name)?;
+        let tx = self.conn_mut().transaction()?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT 1 FROM match_session WHERE id = ?1",
+                params![session_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(CoreError::NotFound {
+                entity: "match session",
+            });
+        }
+        let next_no: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(map_no), 0) + 1 FROM match_map WHERE session_id = ?1",
+            params![session_id],
+            |r| r.get(0),
+        )?;
+        let id = new_opaque_id("mmp");
+        tx.execute(
+            "INSERT INTO match_map (id, session_id, map_no, map_name, overtime) VALUES (?1, ?2, ?3, ?4, 0)",
+            params![id, session_id, next_no, map_name],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub fn set_overtime(&mut self, map_id: &str, overtime: bool) -> CoreResult<()> {
+        let changed = self.conn().execute(
+            "UPDATE match_map SET overtime = ?2 WHERE id = ?1",
+            params![map_id, i64::from(overtime)],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound { entity: "map" });
+        }
+        Ok(())
+    }
+
+    pub fn list_sessions(&self) -> CoreResult<Vec<SessionRow>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id, name, opponent, kind, played_on FROM match_session ORDER BY played_on DESC, id",
+        )?;
+        let heads = stmt
+            .query_map([], |r| {
+                let kind_raw: String = r.get(3)?;
+                let kind = SessionKind::from_db_str(&kind_raw).ok_or_else(|| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        3,
+                        rusqlite::types::Type::Text,
+                        Box::new(std::io::Error::other("bad kind")),
+                    )
+                })?;
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    kind,
+                    r.get::<_, String>(4)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut maps_stmt = self.conn().prepare(
+            "SELECT id, map_no, map_name FROM match_map WHERE session_id = ?1 ORDER BY map_no",
+        )?;
+        let mut out = Vec::with_capacity(heads.len());
+        for (id, name, opponent, kind, played_on) in heads {
+            let maps = maps_stmt
+                .query_map(params![id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            out.push(SessionRow {
+                id,
+                name,
+                opponent,
+                kind,
+                played_on,
+                maps,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Score and rounds for one map. Reading this is how a session resumes after a restart.
+    pub fn map_state(&self, map_id: &str) -> CoreResult<MapState> {
+        let (map_no, map_name, overtime): (i64, String, i64) = self
+            .conn()
+            .query_row(
+                "SELECT map_no, map_name, overtime FROM match_map WHERE id = ?1",
+                params![map_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or(CoreError::NotFound { entity: "map" })?;
+        let mut stmt = self.conn().prepare(
+            "SELECT round_no, outcome FROM match_round WHERE map_id = ?1 ORDER BY round_no",
+        )?;
+        let rounds = stmt
+            .query_map(params![map_id], |r| {
+                let raw: String = r.get(1)?;
+                let outcome = Outcome::from_db_str(&raw).ok_or_else(|| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        1,
+                        rusqlite::types::Type::Text,
+                        Box::new(std::io::Error::other("bad outcome")),
+                    )
+                })?;
+                Ok((r.get::<_, i64>(0)?, outcome))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let wins = rounds.iter().filter(|(_, o)| *o == Outcome::Win).count() as i64;
+        let losses = rounds.len() as i64 - wins;
+        let can_undo: bool = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM match_round_log WHERE map_id = ?1 AND undone = 0 LIMIT 1",
+                params![map_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        Ok(MapState {
+            map_id: map_id.to_owned(),
+            map_no,
+            map_name,
+            overtime: overtime == 1,
+            wins,
+            losses,
+            next_round: next_unrecorded(&rounds),
+            rounds,
+            can_undo,
+        })
+    }
+
+    /// Records the outcome of the next round. Repeating the same `op_id` changes nothing.
+    /// Recording a round that already has an outcome is refused: use `correct_round` instead.
+    pub fn record_round(
+        &mut self,
+        map_id: &str,
+        op_id: &str,
+        round_no: i64,
+        outcome: Outcome,
+        now_ms: i64,
+    ) -> CoreResult<MapState> {
+        validate_op_id(op_id)?;
+        validate_round_no(round_no)?;
+        {
+            let tx = self.conn_mut().transaction()?;
+            if tx
+                .query_row(
+                    "SELECT 1 FROM match_round_log WHERE op_id = ?1",
+                    params![op_id],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some()
+            {
+                tx.commit()?;
+                return self.map_state(map_id);
+            }
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT outcome FROM match_round WHERE map_id = ?1 AND round_no = ?2",
+                    params![map_id, round_no],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if existing.is_some() {
+                return Err(CoreError::Validation {
+                    field: "roundNo",
+                    reason: "this round already has a result; correct it instead".into(),
+                });
+            }
+            tx.execute(
+                "INSERT INTO match_round (map_id, round_no, outcome, revision, updated_at_ms) VALUES (?1, ?2, ?3, 1, ?4)",
+                params![map_id, round_no, outcome.as_db_str(), now_ms],
+            )?;
+            tx.execute(
+                "INSERT INTO match_round_log (op_id, map_id, round_no, prev_outcome, new_outcome, at_ms)
+                 VALUES (?1, ?2, ?3, NULL, ?4, ?5)",
+                params![op_id, map_id, round_no, outcome.as_db_str(), now_ms],
+            )?;
+            tx.commit()?;
+        }
+        self.map_state(map_id)
+    }
+
+    /// Changes a recorded round's outcome. Needs the round's current revision.
+    pub fn correct_round(
+        &mut self,
+        map_id: &str,
+        op_id: &str,
+        round_no: i64,
+        outcome: Outcome,
+        expected_revision: i64,
+        now_ms: i64,
+    ) -> CoreResult<MapState> {
+        validate_op_id(op_id)?;
+        validate_round_no(round_no)?;
+        {
+            let tx = self.conn_mut().transaction()?;
+            if tx
+                .query_row(
+                    "SELECT 1 FROM match_round_log WHERE op_id = ?1",
+                    params![op_id],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some()
+            {
+                tx.commit()?;
+                return self.map_state(map_id);
+            }
+            let (prev_raw, actual): (String, i64) = tx
+                .query_row(
+                    "SELECT outcome, revision FROM match_round WHERE map_id = ?1 AND round_no = ?2",
+                    params![map_id, round_no],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or(CoreError::NotFound { entity: "round" })?;
+            if actual != expected_revision {
+                return Err(CoreError::StaleRevision {
+                    expected: expected_revision,
+                    actual,
+                });
+            }
+            tx.execute(
+                "UPDATE match_round SET outcome = ?3, revision = revision + 1, updated_at_ms = ?4
+                 WHERE map_id = ?1 AND round_no = ?2",
+                params![map_id, round_no, outcome.as_db_str(), now_ms],
+            )?;
+            tx.execute(
+                "INSERT INTO match_round_log (op_id, map_id, round_no, prev_outcome, new_outcome, at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![op_id, map_id, round_no, prev_raw, outcome.as_db_str(), now_ms],
+            )?;
+            tx.commit()?;
+        }
+        self.map_state(map_id)
+    }
+
+    /// Undoes the newest live change on the map. `seq` names the entry the client expects to undo,
+    /// so a double press cannot undo two steps: a second press finds that entry already undone.
+    pub fn undo_round(&mut self, map_id: &str, seq: i64) -> CoreResult<MapState> {
+        {
+            let tx = self.conn_mut().transaction()?;
+            let entry: Option<(i64, i64, Option<String>, i64)> = tx
+                .query_row(
+                    "SELECT seq, round_no, prev_outcome, undone FROM match_round_log WHERE seq = ?1 AND map_id = ?2",
+                    params![seq, map_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            let Some((seq, round_no, prev, undone)) = entry else {
+                return Err(CoreError::NotFound { entity: "change" });
+            };
+            if undone == 1 {
+                tx.commit()?;
+                return self.map_state(map_id);
+            }
+            let newest_live: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM match_round_log WHERE map_id = ?1 AND undone = 0",
+                params![map_id],
+                |r| r.get(0),
+            )?;
+            if newest_live != seq {
+                return Err(CoreError::Validation {
+                    field: "seq",
+                    reason: "only the most recent change can be undone".into(),
+                });
+            }
+            match prev {
+                None => {
+                    tx.execute(
+                        "DELETE FROM match_round WHERE map_id = ?1 AND round_no = ?2",
+                        params![map_id, round_no],
+                    )?;
+                }
+                Some(prev_outcome) => {
+                    tx.execute(
+                        "UPDATE match_round SET outcome = ?3, revision = revision + 1 WHERE map_id = ?1 AND round_no = ?2",
+                        params![map_id, round_no, prev_outcome],
+                    )?;
+                }
+            }
+            tx.execute(
+                "UPDATE match_round_log SET undone = 1 WHERE seq = ?1",
+                params![seq],
+            )?;
+            tx.commit()?;
+        }
+        self.map_state(map_id)
+    }
+
+    /// Seq of the newest live change, for the client's undo button.
+    pub fn newest_live_seq(&self, map_id: &str) -> CoreResult<Option<i64>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT seq FROM match_round_log WHERE map_id = ?1 AND undone = 0 ORDER BY seq DESC LIMIT 1",
+                params![map_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+}
+
+impl Store {
+    /// Revision of every recorded round on a map, for corrections.
+    pub fn round_revisions(&self, map_id: &str) -> CoreResult<Vec<(i64, i64)>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT round_no, revision FROM match_round WHERE map_id = ?1 ORDER BY round_no",
+        )?;
+        let rows = stmt.query_map(params![map_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}

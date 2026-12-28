@@ -1,0 +1,207 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isWireError } from "../../services/strategyApi";
+import { matchApi, newOpId, type MapReply, type Outcome, type SessionKind, type SessionRow } from "../../services/matchApi";
+import { Button } from "../../ui/Button";
+
+const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Quick round entry. One click or key press records a round and advances the next round once.
+ * Double presses are guarded by a pending flag and by a per-click submission ID.
+ */
+export function QuickEntry() {
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [mapId, setMapId] = useState<string | null>(null);
+  const [reply, setReply] = useState<MapReply | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const [newSession, setNewSession] = useState({ name: "", opponent: "", kind: "scrim" as SessionKind, playedOn: today() });
+  const [newMap, setNewMap] = useState("");
+  const [sessionId, setSessionId] = useState<string | null>(null);
+
+  const loadSessions = async () => {
+    try {
+      const list = await matchApi.listSessions();
+      setSessions(list);
+    } catch (e: unknown) {
+      setError(msg(e, "Could not load sessions."));
+    }
+  };
+  useEffect(() => {
+    void loadSessions();
+  }, []);
+
+  // Resume: opening a map reads its stored state, so a restart shows the same score.
+  const openMap = async (id: string) => {
+    setMapId(id);
+    setError(null);
+    try {
+      setReply(await matchApi.mapState(id));
+    } catch (e: unknown) {
+      setError(msg(e, "Could not open the map."));
+    }
+  };
+
+  const run = async (fn: () => Promise<MapReply>) => {
+    if (pendingRef.current) return; // double press while a submission is in flight
+    pendingRef.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      setReply(await fn());
+    } catch (e: unknown) {
+      setError(msg(e, "That did not save. Nothing changed."));
+      if (mapId) void openMap(mapId); // reload so the screen shows what is stored
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
+
+  const record = (outcome: Outcome) => {
+    if (!mapId || !reply) return;
+    const round = reply.state.nextRound;
+    const opId = newOpId();
+    void run(() => matchApi.recordRound(mapId, opId, round, outcome));
+  };
+
+  const correct = (roundNo: number, outcome: Outcome) => {
+    if (!mapId || !reply) return;
+    const rev = reply.revisions.find(([r]) => r === roundNo)?.[1];
+    if (rev === undefined) return;
+    const opId = newOpId();
+    void run(() => matchApi.correctRound(mapId, opId, roundNo, outcome, rev));
+  };
+
+  const undo = () => {
+    if (!mapId || !reply || reply.newestSeq === null) return;
+    const seq = reply.newestSeq;
+    void run(() => matchApi.undo(mapId, seq));
+  };
+
+  // Keyboard: W win, L loss, Ctrl+Z undo. Ignored while typing in a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName)) return;
+      if (!mapId) return;
+      if (e.key.toLowerCase() === "w" && !e.ctrlKey && !e.metaKey) record("win");
+      else if (e.key.toLowerCase() === "l" && !e.ctrlKey && !e.metaKey) record("loss");
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // Reads the latest reply through the closure; re-bound whenever it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapId, reply]);
+
+  const createSession = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const id = await matchApi.createSession(newSession);
+      setNewSession({ name: "", opponent: "", kind: "scrim", playedOn: today() });
+      await loadSessions();
+      setSessionId(id);
+    } catch (err: unknown) {
+      setError(msg(err, "Could not create the session."));
+    }
+  };
+
+  const addMap = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!sessionId) return;
+    try {
+      const id = await matchApi.addMap(sessionId, newMap);
+      setNewMap("");
+      await loadSessions();
+      await openMap(id);
+    } catch (err: unknown) {
+      setError(msg(err, "Could not add the map."));
+    }
+  };
+
+  const st = reply?.state;
+  const session = sessions.find((s) => s.maps.some(([id]) => id === mapId));
+
+  return (
+    <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
+      <h1 style={{ fontSize: 18, margin: 0 }}>Matches</h1>
+      {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
+
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <form onSubmit={createSession} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6, width: 260 }}>
+          <strong>New session</strong>
+          <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
+          <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
+          <select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
+            <option value="scrim">Scrim</option>
+            <option value="official">Official</option>
+            <option value="ranked">Ranked</option>
+            <option value="other">Other</option>
+          </select>
+          <input aria-label="Date played" type="date" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
+          <Button type="submit" disabled={!newSession.name.trim()}>Create session</Button>
+        </form>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
+          <strong>Sessions</strong>
+          <select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>
+            <option value="">Choose a session</option>
+            {sessions.map((s) => <option key={s.id} value={s.id}>{s.playedOn} · {s.name} vs {s.opponent || "?"}</option>)}
+          </select>
+          {sessionId && (
+            <form onSubmit={addMap} style={{ display: "flex", gap: 6 }}>
+              <input aria-label="Map name" placeholder="Map name" value={newMap} onChange={(e) => setNewMap(e.target.value)} />
+              <Button type="submit" disabled={!newMap.trim()}>Add map</Button>
+            </form>
+          )}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {sessions.find((s) => s.id === sessionId)?.maps.map(([id, no, name]) => (
+              <Button key={id} onClick={() => void openMap(id)} variant={mapId === id ? "primary" : "secondary"}>Map {no}: {name}</Button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {st && (
+        <div aria-label="Map" style={{ border: "1px solid #303641", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
+            <h2 style={{ fontSize: 16, margin: 0 }}>{session?.name ?? "Session"} · {st.mapName}</h2>
+            <span aria-live="polite" style={{ fontSize: 28, fontWeight: 600 }}>{st.wins} – {st.losses}</span>
+            <span style={{ color: "#a0a7b4" }}>Next round {st.nextRound}</span>
+            <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <input type="checkbox" checked={st.overtime} onChange={(e) => void matchApi.setOvertime(st.mapId, e.target.checked).then(() => openMap(st.mapId))} />
+              Overtime
+            </label>
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <Button variant="primary" disabled={pending} onClick={() => record("win")} aria-keyshortcuts="W">Win round (W)</Button>
+            <Button disabled={pending} onClick={() => record("loss")} aria-keyshortcuts="L">Lose round (L)</Button>
+            <Button disabled={pending || !st.canUndo} onClick={undo} aria-keyshortcuts="Control+Z">Undo last (Ctrl+Z)</Button>
+          </div>
+          <div aria-label="Rounds" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {st.rounds.map(([no, outcome]) => (
+              <button
+                key={no}
+                type="button"
+                disabled={pending}
+                onClick={() => correct(no, outcome === "win" ? "loss" : "win")}
+                title="Click to correct this round"
+                style={{ minWidth: 56, padding: "6px 8px", borderRadius: 6, border: "1px solid #303641", background: outcome === "win" ? "#20324a" : "#3a2326", color: "#e8eaed", cursor: "pointer" }}
+              >
+                {no}: {outcome === "win" ? "W" : "L"}
+              </button>
+            ))}
+            {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
+          </div>
+          <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
+        </div>
+      )}
+    </section>
+  );
+}

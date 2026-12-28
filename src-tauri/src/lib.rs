@@ -4,6 +4,7 @@
 mod commands;
 mod commands_board;
 mod commands_comp;
+mod commands_match;
 mod commands_roster;
 mod worker;
 
@@ -64,6 +65,14 @@ pub fn run() {
             commands_comp::comp_publish,
             commands_comp::comp_copy,
             commands_comp::comp_swap_agent,
+            commands_match::match_list_sessions,
+            commands_match::match_create_session,
+            commands_match::match_add_map,
+            commands_match::match_set_overtime,
+            commands_match::match_map_state,
+            commands_match::match_record_round,
+            commands_match::match_correct_round,
+            commands_match::match_undo,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");

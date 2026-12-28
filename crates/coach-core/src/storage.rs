@@ -132,6 +132,51 @@ pub const MIGRATIONS: &[Migration] = &[
         ) STRICT;
     "#,
     },
+    Migration {
+        version: 5,
+        sql: r#"
+        CREATE TABLE match_session (
+            id            TEXT PRIMARY KEY NOT NULL,
+            name          TEXT NOT NULL CHECK (length(name) > 0),
+            opponent      TEXT NOT NULL,
+            kind          TEXT NOT NULL CHECK (kind IN ('official', 'scrim', 'ranked', 'other')),
+            played_on     TEXT NOT NULL,
+            team_id       TEXT REFERENCES team (id) ON DELETE RESTRICT,
+            created_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX match_session_date_idx ON match_session (played_on DESC, id);
+        CREATE TABLE match_map (
+            id          TEXT PRIMARY KEY NOT NULL,
+            session_id  TEXT NOT NULL REFERENCES match_session (id) ON DELETE CASCADE,
+            map_no      INTEGER NOT NULL CHECK (map_no >= 1),
+            map_name    TEXT NOT NULL,
+            overtime    INTEGER NOT NULL DEFAULT 0 CHECK (overtime IN (0, 1)),
+            UNIQUE (session_id, map_no)
+        ) STRICT;
+        -- Current outcome of each round. NULL outcome is not stored: unknown rounds have no row.
+        CREATE TABLE match_round (
+            map_id        TEXT NOT NULL REFERENCES match_map (id) ON DELETE CASCADE,
+            round_no      INTEGER NOT NULL CHECK (round_no >= 1),
+            outcome       TEXT NOT NULL CHECK (outcome IN ('win', 'loss')),
+            revision      INTEGER NOT NULL CHECK (revision >= 1),
+            updated_at_ms INTEGER NOT NULL,
+            PRIMARY KEY (map_id, round_no)
+        ) STRICT;
+        -- Append-only log. Undo marks the newest live entry as undone; nothing is deleted.
+        -- op_id makes a retried or double-pressed submission a no-op.
+        CREATE TABLE match_round_log (
+            seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+            op_id        TEXT NOT NULL UNIQUE,
+            map_id       TEXT NOT NULL REFERENCES match_map (id) ON DELETE CASCADE,
+            round_no     INTEGER NOT NULL,
+            prev_outcome TEXT CHECK (prev_outcome IN ('win', 'loss')),
+            new_outcome  TEXT CHECK (new_outcome IN ('win', 'loss')),
+            undone       INTEGER NOT NULL DEFAULT 0 CHECK (undone IN (0, 1)),
+            at_ms        INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX match_round_log_map_idx ON match_round_log (map_id, undone, seq);
+    "#,
+    },
 ];
 
 impl Store {
