@@ -7,6 +7,9 @@ use rusqlite::{OptionalExtension, params};
 use crate::error::{CoreError, CoreResult};
 use crate::storage::Store;
 
+/// Round number, side, reason and revision. Side and reason are None until recorded.
+pub type DetailRow = (i64, Option<String>, Option<String>, i64);
+
 const REASONS: [&str; 6] = [
     "elimination",
     "spike_detonated",
@@ -48,6 +51,19 @@ fn validate_reason(raw: Option<&str>) -> CoreResult<Option<&str>> {
 }
 
 impl Store {
+    /// Side and reason for each round of a map, in round order. Unrecorded values are None.
+    pub fn round_details(&self, map_id: &str) -> CoreResult<Vec<DetailRow>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT round_no, side, reason, revision FROM match_round WHERE map_id = ?1 ORDER BY round_no",
+        )?;
+        let rows = stmt
+            .query_map(params![map_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// Sets or corrects a round's side and reason. `expected_revision` is the round's revision.
     pub fn set_round_detail(
         &mut self,

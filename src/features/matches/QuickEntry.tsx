@@ -218,9 +218,88 @@ export function QuickEntry() {
             ))}
             {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
           </div>
+          {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
           <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
         </div>
       )}
     </section>
+  );
+}
+
+/** Optional side and reason for one round. Collapsed by default so quick entry stays win or loss only.
+ * An unrecorded value stays empty; saving a blank clears it, and the round's revision guards the write. */
+function RoundDetailPanel({
+  mapId,
+  details,
+  rounds,
+  onSaved,
+}: {
+  mapId: string | null;
+  details: [number, string | null, string | null, number][];
+  rounds: number[];
+  onSaved: () => void;
+}) {
+  const [roundNo, setRoundNo] = useState<number | null>(null);
+  const [side, setSide] = useState<"" | "attack" | "defense">("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const current = roundNo ?? rounds[rounds.length - 1] ?? null;
+  const row = details.find(([n]) => n === current);
+
+  const select = (n: number) => {
+    setRoundNo(n);
+    const d = details.find(([r]) => r === n);
+    setSide((d?.[1] as "attack" | "defense" | null) ?? "");
+    setReason(d?.[2] ?? "");
+    setError(null);
+  };
+
+  const save = async () => {
+    if (!mapId || current === null || !row) return;
+    setError(null);
+    try {
+      await matchApi.setRoundDetail(mapId, current, row[3], side === "" ? null : side, reason === "" ? null : reason);
+      onSaved();
+    } catch (e: unknown) {
+      setError(msg(e, "That did not save. Nothing changed."));
+    }
+  };
+
+  return (
+    <details style={{ fontSize: 13 }}>
+      <summary style={{ cursor: "pointer", color: "#a0a7b4" }}>Side and reason for a round (optional)</summary>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+        <label>
+          Round{" "}
+          <select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
+            {rounds.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Side{" "}
+          <select aria-label="Side" value={side} onChange={(e) => setSide(e.target.value as "" | "attack" | "defense")}>
+            <option value="">not recorded</option>
+            <option value="attack">Attack</option>
+            <option value="defense">Defense</option>
+          </select>
+        </label>
+        <label>
+          Reason{" "}
+          <select aria-label="Outcome reason" value={reason} onChange={(e) => setReason(e.target.value)}>
+            <option value="">not recorded</option>
+            <option value="elimination">Elimination</option>
+            <option value="spike_detonated">Spike detonated</option>
+            <option value="spike_defused">Spike defused</option>
+            <option value="time">Time ran out</option>
+            <option value="other">Other</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </label>
+        <button type="button" onClick={() => void save()} disabled={current === null}>Save detail</button>
+      </div>
+      {error && <p role="alert" style={{ color: "#f0a5a5", margin: "6px 0 0" }}>{error}</p>}
+    </details>
   );
 }

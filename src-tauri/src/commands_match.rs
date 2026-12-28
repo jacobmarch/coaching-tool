@@ -23,6 +23,7 @@ pub struct MapReply {
     pub state: MapState,
     pub newest_seq: Option<i64>,
     pub revisions: Vec<(i64, i64)>,
+    pub details: Vec<coach_core::round_detail::DetailRow>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +80,7 @@ fn reply(s: &coach_core::Store, map_id: &str) -> Result<MapReply, CoreError> {
         state: s.map_state(map_id)?,
         newest_seq: s.newest_live_seq(map_id)?,
         revisions: s.round_revisions(map_id)?,
+        details: s.round_details(map_id)?,
     })
 }
 

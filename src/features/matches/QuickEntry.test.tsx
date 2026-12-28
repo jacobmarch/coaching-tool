@@ -15,6 +15,7 @@ vi.mock("../../services/matchApi", async (importOriginal) => {
       recordRound: vi.fn(),
       correctRound: vi.fn(),
       undo: vi.fn(),
+      setRoundDetail: vi.fn(),
     },
   };
 });
@@ -50,6 +51,7 @@ function reply(over: Partial<MapReply["state"]> = {}, extra: Partial<MapReply> =
     },
     newestSeq: null,
     revisions: [],
+    details: [],
     ...extra,
   };
 }
@@ -163,5 +165,17 @@ describe("QuickEntry", () => {
     fireEvent.click(screen.getByRole("button", { name: /Win round/ }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     await waitFor(() => expect(api.mapState).toHaveBeenCalledTimes(2));
+  });
+
+  it("saves optional side and reason for a round with its revision, leaving quick entry as W or L", async () => {
+    api.mapState.mockResolvedValue(reply({ wins: 1, nextRound: 2, rounds: [[1, "win"]] }, { newestSeq: 7, revisions: [[1, 3]], details: [[1, null, null, 3]] }));
+    api.setRoundDetail.mockResolvedValue({ side: "attack", reason: "spike_defused", revision: 4 });
+    await openMap();
+    fireEvent.click(await screen.findByText(/Side and reason for a round/));
+    fireEvent.change(screen.getByLabelText("Side"), { target: { value: "attack" } });
+    fireEvent.change(screen.getByLabelText("Outcome reason"), { target: { value: "spike_defused" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save detail" }));
+    await waitFor(() => expect(api.setRoundDetail).toHaveBeenCalledWith("map_1", 1, 3, "attack", "spike_defused"));
+    expect(api.recordRound).not.toHaveBeenCalled();
   });
 });

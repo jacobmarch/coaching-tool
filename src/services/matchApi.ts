@@ -19,6 +19,8 @@ export interface MapReply {
   state: MapState;
   newestSeq: number | null;
   revisions: [number, number][];
+  /** Round number, side, reason and revision. Side and reason are null until recorded. */
+  details: [number, string | null, string | null, number][];
 }
 
 export interface SessionRow {
