@@ -1,0 +1,216 @@
+//! SQLite persistence. One `Store` owns one connection. The Tauri shell moves the `Store`
+//! onto a dedicated worker thread, so SQLite never runs on the UI or async executor.
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use crate::error::{CoreError, CoreResult};
+use crate::ids::StrategyId;
+use crate::strategy::{Side, Strategy, StrategyDraft, StrategySummary};
+
+/// A forward-only schema step. Released migrations are never edited; add a new one instead.
+#[derive(Debug, Clone, Copy)]
+pub struct Migration {
+    pub version: i64,
+    pub sql: &'static str,
+}
+
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: r#"
+        CREATE TABLE strategy (
+            id            TEXT PRIMARY KEY NOT NULL,
+            name          TEXT NOT NULL CHECK (length(name) > 0),
+            map           TEXT NOT NULL,
+            side          TEXT NOT NULL CHECK (side IN ('attack', 'defense')),
+            objective     TEXT NOT NULL,
+            note_markdown TEXT NOT NULL,
+            revision      INTEGER NOT NULL CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX strategy_list_idx ON strategy (updated_at_ms DESC, id);
+    "#,
+}];
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    pub fn open(path: &std::path::Path) -> CoreResult<Self> {
+        let conn = Connection::open(path)?;
+        Self::from_connection(conn, MIGRATIONS)
+    }
+
+    pub fn open_in_memory() -> CoreResult<Self> {
+        Self::from_connection(Connection::open_in_memory()?, MIGRATIONS)
+    }
+
+    /// Exposed so tests can run a broken migration list against a real connection.
+    pub fn from_connection(conn: Connection, migrations: &[Migration]) -> CoreResult<Self> {
+        conn.pragma_update(None, "foreign_keys", true)?;
+        conn.pragma_update(None, "busy_timeout", 2_000)?;
+        // WAL is a no-op for in-memory databases and safe for files.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        migrate(&conn, migrations)?;
+        Ok(Self { conn })
+    }
+
+    pub fn schema_version(&self) -> CoreResult<i64> {
+        Ok(self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    pub fn create_strategy(&mut self, draft: StrategyDraft, now_ms: i64) -> CoreResult<Strategy> {
+        let draft = draft.validated()?;
+        let id = StrategyId::generate();
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO strategy (id, name, map, side, objective, note_markdown,
+                                   revision, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)",
+            params![
+                id.as_str(),
+                draft.name,
+                draft.map,
+                draft.side.as_db_str(),
+                draft.objective,
+                draft.note_markdown,
+                now_ms
+            ],
+        )?;
+        tx.commit()?;
+        self.get_strategy(&id)
+    }
+
+    /// Commits a draft only if the stored revision still equals `expected_revision`.
+    /// A mismatch returns `StaleRevision` and writes nothing.
+    pub fn save_draft(
+        &mut self,
+        id: &StrategyId,
+        expected_revision: i64,
+        draft: StrategyDraft,
+        now_ms: i64,
+    ) -> CoreResult<Strategy> {
+        let draft = draft.validated()?;
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE strategy
+                SET name = ?3, map = ?4, side = ?5, objective = ?6, note_markdown = ?7,
+                    revision = revision + 1, updated_at_ms = ?8
+              WHERE id = ?1 AND revision = ?2",
+            params![
+                id.as_str(),
+                expected_revision,
+                draft.name,
+                draft.map,
+                draft.side.as_db_str(),
+                draft.objective,
+                draft.note_markdown,
+                now_ms
+            ],
+        )?;
+        if changed == 0 {
+            // Work out which error to report inside the same transaction.
+            let actual = current_revision(&tx, id)?;
+            return Err(match actual {
+                Some(actual) => CoreError::StaleRevision {
+                    expected: expected_revision,
+                    actual,
+                },
+                None => CoreError::NotFound { entity: "strategy" },
+            });
+        }
+        tx.commit()?;
+        self.get_strategy(id)
+    }
+
+    pub fn get_strategy(&self, id: &StrategyId) -> CoreResult<Strategy> {
+        self.conn
+            .query_row(
+                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown
+                   FROM strategy WHERE id = ?1",
+                params![id.as_str()],
+                |row| {
+                    Ok(Strategy {
+                        summary: summary_from_row(row)?,
+                        objective: row.get(6)?,
+                        note_markdown: row.get(7)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(CoreError::NotFound { entity: "strategy" })
+    }
+
+    /// Summaries, most recently changed first. Ties break on ID so paging stays stable.
+    pub fn list_strategies(&self, limit: u32) -> CoreResult<Vec<StrategySummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, map, side, revision, updated_at_ms
+               FROM strategy ORDER BY updated_at_ms DESC, id ASC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![i64::from(limit.clamp(1, 500))], summary_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+}
+
+/// Reads columns 0..=5 (id, name, map, side, revision, updated_at_ms). A row that does not
+/// decode is an error, never a silently invented value.
+fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StrategySummary> {
+    let id_raw: String = row.get(0)?;
+    let side_raw: String = row.get(3)?;
+    let id = StrategyId::parse(&id_raw).ok_or_else(|| invalid_column(0, id_raw.clone()))?;
+    let side = Side::from_db_str(&side_raw).ok_or_else(|| invalid_column(3, side_raw.clone()))?;
+    Ok(StrategySummary {
+        id,
+        name: row.get(1)?,
+        map: row.get(2)?,
+        side,
+        revision: row.get(4)?,
+        updated_at_ms: row.get(5)?,
+    })
+}
+
+fn invalid_column(idx: usize, value: String) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        idx,
+        rusqlite::types::Type::Text,
+        Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("bad stored value {value:?}"),
+        )),
+    )
+}
+
+fn current_revision(tx: &Transaction<'_>, id: &StrategyId) -> CoreResult<Option<i64>> {
+    Ok(tx
+        .query_row(
+            "SELECT revision FROM strategy WHERE id = ?1",
+            params![id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Applies each migration newer than `user_version`, each in its own transaction.
+/// A failure rolls that step back, leaves `user_version` unchanged and reports the version.
+pub fn migrate(conn: &Connection, migrations: &[Migration]) -> CoreResult<()> {
+    let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    for m in migrations.iter().filter(|m| m.version > current) {
+        let step = (|| -> rusqlite::Result<()> {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(m.sql)?;
+            tx.pragma_update(None, "user_version", m.version)?;
+            tx.commit()
+        })();
+        step.map_err(|source| {
+            tracing::error!(version = m.version, "schema migration failed; rolled back");
+            CoreError::Migration {
+                version: m.version,
+                source,
+            }
+        })?;
+    }
+    Ok(())
+}

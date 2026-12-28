@@ -1,0 +1,14 @@
+//! Domain types, validation and SQLite persistence for the coaching workspace.
+//!
+//! This crate has no Tauri dependency so its tests run without WebKit or a
+//! window. The Tauri shell in `src-tauri` depends on it and only adds commands.
+
+pub mod error;
+pub mod ids;
+pub mod storage;
+pub mod strategy;
+
+pub use error::{CoreError, CoreResult, WireError};
+pub use ids::StrategyId;
+pub use storage::Store;
+pub use strategy::{Side, Strategy, StrategyDraft, StrategySummary};
