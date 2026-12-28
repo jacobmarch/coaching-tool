@@ -158,3 +158,15 @@ pub async fn comp_swap_agent(
     .await
     .map_err(|e| e.to_wire())
 }
+
+/// Imports agents from text, one per line: `Name | role | patch | source | confidence`.
+#[tauri::command]
+pub async fn comp_import_agents(
+    text: String,
+    db: State<'_, DbWorker>,
+) -> R<coach_core::ImportReport> {
+    let (lines, bad) = coach_core::parse_agent_lines(&text).map_err(|e| e.to_wire())?;
+    db.run(move |s| s.import_agents(&lines, bad))
+        .await
+        .map_err(|e| e.to_wire())
+}

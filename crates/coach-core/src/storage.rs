@@ -177,6 +177,16 @@ pub const MIGRATIONS: &[Migration] = &[
         CREATE INDEX match_round_log_map_idx ON match_round_log (map_id, undone, seq);
     "#,
     },
+    Migration {
+        version: 6,
+        sql: r#"
+        ALTER TABLE agent ADD COLUMN patch_label TEXT NOT NULL DEFAULT '';
+        ALTER TABLE agent ADD COLUMN source TEXT NOT NULL DEFAULT '';
+        ALTER TABLE agent ADD COLUMN confidence TEXT NOT NULL DEFAULT 'unknown'
+            CHECK (confidence IN ('high', 'medium', 'low', 'unknown'));
+        UPDATE agent SET source = 'synthetic placeholder' WHERE source = '';
+        "#,
+    },
 ];
 
 impl Store {

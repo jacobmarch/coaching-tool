@@ -85,6 +85,7 @@ pub fn run() {
             commands_comp::comp_publish,
             commands_comp::comp_copy,
             commands_comp::comp_swap_agent,
+            commands_comp::comp_import_agents,
             commands_match::match_list_sessions,
             commands_match::match_create_session,
             commands_match::match_add_map,

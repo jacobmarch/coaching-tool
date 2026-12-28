@@ -3,12 +3,14 @@
 //! This crate has no Tauri dependency so its tests run without WebKit or a
 //! window. The Tauri shell in `src-tauri` depends on it and only adds commands.
 
+pub mod agent_import;
 pub mod backup;
 pub mod composition;
 mod composition_storage;
 pub mod error;
 pub mod ids;
 mod match_storage;
+pub use agent_import::{AgentLine, ImportReport, LineProblem, parse_agent_lines};
 pub use match_storage::SessionRow;
 pub mod matches;
 pub mod roster;

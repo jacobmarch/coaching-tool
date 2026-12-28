@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AgentImport } from "./AgentImport";
 import { isWireError } from "../../services/strategyApi";
 import { compApi, describeWarning, type AbilityChange, type CompKind, type Composition, type Warning } from "../../services/compApi";
 import { rosterApi, type Player } from "../../services/rosterApi";
@@ -129,6 +130,7 @@ export function CompositionsScreen() {
           <Button onClick={() => void seed()}>Load test catalog</Button>
         </div>
       )}
+      <AgentImport onImported={() => void loadCatalog()} />
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
         <aside style={{ width: 300, display: "flex", flexDirection: "column", gap: 8 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>Map
