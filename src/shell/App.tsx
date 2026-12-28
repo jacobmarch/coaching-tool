@@ -4,9 +4,13 @@ import { isWireError, strategyApi } from "../services/strategyApi";
 import { StrategyEditor } from "../features/playbook/StrategyEditor";
 import { Button } from "../ui/Button";
 import { initialTabs, reduceTabs } from "./tabs";
+import { filterPalette, moveHighlight } from "./palette";
+import { FilmRoom } from "../features/film/FilmRoom";
 import styles from "./App.module.css";
 
 const SESSION_KEY = "coach.session.v1";
+/** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
+const FILM_ROOM_TAB = "film_room";
 
 interface SavedSession {
   openIds: string[];
@@ -40,6 +44,9 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteIndex, setPaletteIndex] = useState(0);
 
   const refresh = async () => {
     try {
@@ -83,7 +90,12 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === "n") {
+      if (key === "k") {
+        e.preventDefault();
+        setPaletteQuery("");
+        setPaletteIndex(0);
+        setPaletteOpen(true);
+      } else if (key === "n") {
         e.preventDefault();
         void createStrategy();
       } else if (key === "b") {
@@ -100,7 +112,18 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const titleOf = (id: string) => strategies?.find((s) => s.id === id)?.name ?? "Strategy";
+  const paletteItems = filterPalette(
+    (strategies ?? []).map((s) => ({ id: s.id, title: s.name, detail: `${s.map || "No map"} · ${s.side}` })),
+    paletteQuery,
+  );
+
+  const openFromPalette = (id: string) => {
+    dispatch({ type: "open", id });
+    setPaletteOpen(false);
+  };
+
+  const titleOf = (id: string) =>
+    id === FILM_ROOM_TAB ? "Film Room" : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -130,11 +153,57 @@ export function App() {
           </ul>
         </nav>
       )}
+      {paletteOpen && (
+        <div className={styles.paletteScrim} onMouseDown={() => setPaletteOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Open a strategy"
+            className={styles.palette}
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setPaletteOpen(false);
+              if (e.key === "ArrowDown") setPaletteIndex((i) => moveHighlight(i, 1, paletteItems.length));
+              if (e.key === "ArrowUp") setPaletteIndex((i) => moveHighlight(i, -1, paletteItems.length));
+              if (e.key === "Enter" && paletteItems[paletteIndex]) openFromPalette(paletteItems[paletteIndex].id);
+            }}
+          >
+            <input
+              autoFocus
+              aria-label="Search strategies"
+              placeholder="Open a strategy…"
+              value={paletteQuery}
+              onChange={(e) => {
+                setPaletteQuery(e.target.value);
+                setPaletteIndex(0);
+              }}
+            />
+            <ul role="listbox" aria-label="Matches">
+              {paletteItems.map((item, i) => (
+                <li
+                  key={item.id}
+                  role="option"
+                  aria-selected={i === paletteIndex}
+                  className={styles.paletteItem}
+                  data-highlight={i === paletteIndex ? "true" : undefined}
+                  onMouseEnter={() => setPaletteIndex(i)}
+                  onClick={() => openFromPalette(item.id)}
+                >
+                  <span>{item.title}</span>
+                  <span className={styles.itemMeta}>{item.detail}</span>
+                </li>
+              ))}
+            </ul>
+            {paletteItems.length === 0 && <p className={styles.muted}>No strategies match.</p>}
+          </div>
+        </div>
+      )}
       <div className={styles.workArea}>
         <div className={styles.tabBar} role="tablist" aria-label="Open strategies">
           <Button onClick={() => setSidebarOpen((open) => !open)} aria-expanded={sidebarOpen}>
             {sidebarOpen ? "Hide" : "Show"} playbook (Ctrl+B)
           </Button>
+          <Button onClick={() => dispatch({ type: "open", id: FILM_ROOM_TAB })}>Film Room</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
@@ -158,7 +227,9 @@ export function App() {
           ))}
         </div>
         <main className={styles.main}>
-          {tabs.activeId ? (
+          {tabs.activeId === FILM_ROOM_TAB ? (
+            <FilmRoom />
+          ) : tabs.activeId ? (
             // Only the active document is mounted. Its editor flushes pending edits on unmount.
             <StrategyEditor key={tabs.activeId} id={tabs.activeId} />
           ) : (

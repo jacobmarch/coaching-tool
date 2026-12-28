@@ -20,3 +20,8 @@ Status: **partially done, playback not verified.** This spike covers the address
 
 ## Open question for Jacob
 Which sample video is authorized for this check? The app must not depend on a video the coach does not have rights to embed.
+
+## Update: sample video and embed check
+- The sample ID is `M7lc1UVf-VE`, taken from the example in Google's IFrame Player API reference. Google's docs say the owner can block embedding (errors 101 and 150).
+- This container cannot reach youtube.com (proxy returns 403), so embeddability and playback were **not verified here**. The Film Room player (`src/features/film/FilmRoom.tsx`) and the CSP `frame-src` for youtube hosts are in place but unverified.
+- Playback in the installed Windows app is still the acceptance check.
