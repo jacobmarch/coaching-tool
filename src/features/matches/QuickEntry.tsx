@@ -193,6 +193,9 @@ export function QuickEntry() {
             <h2 style={{ fontSize: 16, margin: 0 }}>{session?.name ?? "Session"} · {st.mapName}</h2>
             <span aria-live="polite" style={{ fontSize: 28, fontWeight: 600 }}>{st.wins} – {st.losses}</span>
             <span style={{ color: "#a0a7b4" }}>Next round {st.nextRound}</span>
+            {st.completed && st.wins === st.losses && st.wins + st.losses > 0 && (
+              <span aria-label="Map result" style={{ color: "#f0c674" }}>Draw: counts as neither a win nor a loss</span>
+            )}
             {ignoredCue && <span role="status" style={{ color: "#f0c674" }}>Repeat press ignored</span>}
             <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
               <input type="checkbox" checked={st.overtime} onChange={(e) => void matchApi.setOvertime(st.mapId, e.target.checked, st.overtimeRevision).then(() => openMap(st.mapId))} />
