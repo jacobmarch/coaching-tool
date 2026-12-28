@@ -3,6 +3,7 @@
 
 mod commands;
 mod commands_board;
+mod commands_comp;
 mod commands_roster;
 mod worker;
 
@@ -54,6 +55,15 @@ pub fn run() {
             commands_roster::roster_player_history,
             commands_board::board_get,
             commands_board::board_save,
+            commands_comp::comp_seed_synthetic,
+            commands_comp::comp_catalog,
+            commands_comp::comp_list,
+            commands_comp::comp_create,
+            commands_comp::comp_get,
+            commands_comp::comp_set_slot,
+            commands_comp::comp_publish,
+            commands_comp::comp_copy,
+            commands_comp::comp_swap_agent,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");

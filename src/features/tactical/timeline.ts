@@ -76,3 +76,100 @@ export function sceneAt(timeline: Timeline, t: number): Map<string, Point> {
 export function clampTime(t: number, durationMs: number): number {
   return Math.min(durationMs, Math.max(0, Math.round(t)));
 }
+
+/* ---------- T11 rest: stages, speed, sync points, trim ---------- */
+
+export interface Stage {
+  name: string;
+  startMs: number;
+  endMs: number;
+}
+
+/** Stages must be named, ordered, non-overlapping and inside the timeline. */
+export function validateStages(stages: Stage[], durationMs: number): string | null {
+  let previousEnd = 0;
+  for (const s of stages) {
+    if (!s.name.trim()) return "every stage needs a name";
+    if (!Number.isInteger(s.startMs) || !Number.isInteger(s.endMs)) return "stage times must be whole milliseconds";
+    if (s.startMs < previousEnd) return "stages must not overlap";
+    if (s.endMs <= s.startMs) return "a stage must end after it starts";
+    if (s.endMs > durationMs) return "a stage ends after the timeline";
+    previousEnd = s.endMs;
+  }
+  return null;
+}
+
+/** Half-open: a stage covers [startMs, endMs). The exact end belongs to the next stage. */
+export function stageAt(stages: Stage[], t: number): Stage | null {
+  return stages.find((s) => t >= s.startMs && t < s.endMs) ?? null;
+}
+
+/** Time in ms to walk a straight path at `unitsPerSecond` (map fractions per second). */
+export function travelMs(from: Point, to: Point, unitsPerSecond: number): number {
+  if (!(unitsPerSecond > 0)) throw new Error("speed must be positive");
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  return Math.round((d / unitsPerSecond) * 1000);
+}
+
+/** Moves one keyframe's time, staying strictly between its neighbours. Returns null if impossible. */
+export function moveKeyTime(track: Track, index: number, newMs: number): Track | null {
+  const keys = track.keys;
+  const k = keys[index];
+  if (!k || !Number.isInteger(newMs) || newMs < 0) return null;
+  const prev = index > 0 ? keys[index - 1] : undefined;
+  const next = index < keys.length - 1 ? keys[index + 1] : undefined;
+  if (prev && newMs <= prev.atMs) return null;
+  if (next && newMs >= next.atMs) return null;
+  const out = keys.map((key, i) => (i === index ? { ...key, atMs: newMs } : key));
+  return { ...track, keys: out };
+}
+
+/**
+ * Sync point: this track's clock starts when another track reaches `atMs` on its own clock.
+ * Offsets are resolved through the chain. A cycle, or a missing target, is an error.
+ */
+export interface SyncedTrack extends Track {
+  sync?: { entityId: string; atMs: number };
+}
+
+export function resolveOffsets(tracks: SyncedTrack[]): Map<string, number> | string {
+  const byId = new Map(tracks.map((t) => [t.entityId, t] as const));
+  const offsets = new Map<string, number>();
+  const visiting = new Set<string>();
+  const resolve = (id: string): number | string => {
+    const cached = offsets.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return `sync cycle through ${id}`;
+    const track = byId.get(id);
+    if (!track) return `unknown item ${id}`;
+    if (!track.sync) {
+      offsets.set(id, 0);
+      return 0;
+    }
+    visiting.add(id);
+    const base = resolve(track.sync.entityId);
+    visiting.delete(id);
+    if (typeof base === "string") return base;
+    const value = base + track.sync.atMs;
+    offsets.set(id, value);
+    return value;
+  };
+  for (const t of tracks) {
+    const r = resolve(t.entityId);
+    if (typeof r === "string") return r;
+  }
+  return offsets;
+}
+
+/** Scene at time t with sync offsets applied: each track sees its own local clock. */
+export function sceneWithSync(tracks: SyncedTrack[], t: number): Map<string, Point> | string {
+  const offsets = resolveOffsets(tracks);
+  if (typeof offsets === "string") return offsets;
+  const out = new Map<string, Point>();
+  for (const track of tracks) {
+    const local = t - (offsets.get(track.entityId) ?? 0);
+    const p = positionAt(track, local);
+    if (p) out.set(track.entityId, p);
+  }
+  return out;
+}

@@ -16,8 +16,8 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 
 ## Commands that were run
 
-- `cargo test -p coach-core`: 29 passed (after board validation for lines, areas and timeline).
-- `npx vitest run`: 90 passed.
+- `cargo test -p coach-core`: 38 passed (after compositions).
+- `npx vitest run`: 98 passed.
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings`: clean.
 - `npm run build` (tsc strict + vite build): passes.
@@ -43,4 +43,6 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Still not built: a full pass on keyboard and screenshots at 1920×1080 and 125/150%, and polygon areas. Undo history is in memory and is not saved to disk.
 - Tests: 28 Rust tests cover the board store (create, revision, stale write, restart, unknown strategy, the FK delete guard, validation) and the upgrade from schema 2. 73 frontend tests cover board edits, history and inspector ordering.
 
-| T11 | partial | Editor / tactical/timeline | `src/features/tactical/timeline.ts`: pure scene-at-time, half-open intervals, holds across gaps, backward seeking equal to direct evaluation. Board keyframes saved and validated. Not yet: named stages, speed, sync points, cycle rejection, trim handles. |
+| T11 | partial | Editor / tactical/timeline | `timeline.ts`: scene-at-time (half-open, holds across gaps, backward seek equals direct evaluation), stages with overlap and range validation, speed-based travel time, trim by moving a key between its neighbours, sync points with offset resolution and cycle and missing-item rejection. 98 frontend tests including the section 5 boundary cases. Board keyframes are saved and validated. Not yet: stage and sync and trim UI, path-length playback at a fixed speed, and the Rust side for stages and sync. |
+
+| T09 | partial | Playbook / compositions | Core and screen for compositions, versions, copies and swaps. Synthetic catalog only. |

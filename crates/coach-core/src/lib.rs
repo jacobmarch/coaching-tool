@@ -3,6 +3,8 @@
 //! This crate has no Tauri dependency so its tests run without WebKit or a
 //! window. The Tauri shell in `src-tauri` depends on it and only adds commands.
 
+pub mod composition;
+mod composition_storage;
 pub mod error;
 pub mod ids;
 pub mod roster;
@@ -11,6 +13,7 @@ pub mod storage;
 pub mod strategy;
 pub mod tactical;
 
+pub use composition::{Composition, CompositionKind, Warning};
 pub use error::{CoreError, CoreResult, WireError};
 pub use ids::StrategyId;
 pub use roster::{Membership, Player, Role, RosterEntry, Season};

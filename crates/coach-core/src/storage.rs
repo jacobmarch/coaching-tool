@@ -82,6 +82,56 @@ pub const MIGRATIONS: &[Migration] = &[
         ) STRICT;
     "#,
     },
+    Migration {
+        version: 4,
+        sql: r#"
+        CREATE TABLE patch (
+            id    TEXT PRIMARY KEY NOT NULL,
+            label TEXT NOT NULL UNIQUE CHECK (length(label) > 0)
+        ) STRICT;
+        CREATE TABLE agent (
+            id   TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL UNIQUE CHECK (length(name) > 0),
+            role TEXT NOT NULL CHECK (role IN ('duelist', 'initiator', 'controller', 'sentinel'))
+        ) STRICT;
+        CREATE TABLE ability (
+            id       TEXT PRIMARY KEY NOT NULL,
+            agent_id TEXT NOT NULL REFERENCES agent (id) ON DELETE RESTRICT,
+            patch_id TEXT NOT NULL REFERENCES patch (id) ON DELETE RESTRICT,
+            slot     TEXT NOT NULL CHECK (slot IN ('C', 'Q', 'E', 'X')),
+            name     TEXT NOT NULL CHECK (length(name) > 0),
+            verified INTEGER NOT NULL CHECK (verified IN (0, 1)),
+            UNIQUE (agent_id, patch_id, slot)
+        ) STRICT;
+        CREATE TABLE composition (
+            id            TEXT PRIMARY KEY NOT NULL,
+            name          TEXT NOT NULL CHECK (length(name) > 0),
+            map           TEXT NOT NULL,
+            kind          TEXT NOT NULL CHECK (kind IN ('primary', 'alternate')),
+            patch_id      TEXT NOT NULL REFERENCES patch (id) ON DELETE RESTRICT,
+            source_id     TEXT REFERENCES composition (id) ON DELETE RESTRICT,
+            revision      INTEGER NOT NULL CHECK (revision >= 1),
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX composition_map_idx ON composition (map, kind);
+        CREATE TABLE composition_slot (
+            composition_id TEXT NOT NULL REFERENCES composition (id) ON DELETE CASCADE,
+            slot_no        INTEGER NOT NULL CHECK (slot_no BETWEEN 1 AND 5),
+            player_id      TEXT REFERENCES player (id) ON DELETE RESTRICT,
+            agent_id       TEXT REFERENCES agent (id) ON DELETE RESTRICT,
+            PRIMARY KEY (composition_id, slot_no)
+        ) STRICT;
+        -- Published versions are immutable snapshots. Rows here are never updated.
+        CREATE TABLE composition_version (
+            composition_id  TEXT NOT NULL REFERENCES composition (id) ON DELETE CASCADE,
+            version         INTEGER NOT NULL CHECK (version >= 1),
+            patch_id        TEXT NOT NULL REFERENCES patch (id) ON DELETE RESTRICT,
+            slots_json      TEXT NOT NULL,
+            published_at_ms INTEGER NOT NULL,
+            PRIMARY KEY (composition_id, version)
+        ) STRICT;
+    "#,
+    },
 ];
 
 impl Store {
