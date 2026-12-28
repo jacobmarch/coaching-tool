@@ -23,7 +23,8 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - `cargo build -p coaching-tool` then `xvfb-run -a ./target/debug/coaching-tool`: ran until the 25 s timeout, no crash.
 - Native journey under Xvfb with xdotool: created a strategy, typed notes, renamed, Ctrl+S, quit (SIGTERM), relaunch, data present, verified in SQLite.
 - `npx vitest run`: 28 passed (after tabs and parser were added).
-- `.github/workflows/ci.yml`: added but not yet run on GitHub. Its status is unverified until the first run.
+- GitHub Actions run 52377455270 (commit with the .ico fix): Ubuntu checks passed (typecheck, Vitest, build, fmt, clippy, coach-core tests, release build). Windows job passed: coach-core tests, `npm run tauri build` produced MSI and NSIS, uploaded as artifact `windows-installers` (about 7 MB). The first run failed on a missing .ico in bundle.icon; fixed in the next commit.
+- The installers were built by CI and have not been installed or run on a Windows machine.
 
 ## Unverified
 
