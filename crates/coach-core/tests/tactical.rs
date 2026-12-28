@@ -1,0 +1,155 @@
+use coach_core::tactical::validate_board_json;
+use coach_core::{CoreError, Side, Store, StrategyDraft, StrategyId};
+
+fn strategy(store: &mut Store) -> StrategyId {
+    store
+        .create_strategy(
+            StrategyDraft {
+                name: "B split".into(),
+                map: "Ascent".into(),
+                side: Side::Attack,
+                objective: String::new(),
+                note_markdown: String::new(),
+            },
+            1,
+        )
+        .unwrap()
+        .summary
+        .id
+}
+
+const ONE: &str = r##"{"schemaVersion":1,"markers":[{"id":"m1","label":"P1","color":"#fff","layer":0,"position":{"x":0.25,"y":0.5}}]}"##;
+
+#[test]
+fn board_is_created_then_updated_with_revisions() {
+    let mut store = Store::open_in_memory().unwrap();
+    let id = strategy(&mut store);
+    assert!(store.get_board(&id).unwrap().is_none());
+    let first = store.save_board(&id, 0, ONE, 10).unwrap();
+    assert_eq!(first.revision, 1);
+    let second = store.save_board(&id, 1, ONE, 20).unwrap();
+    assert_eq!(second.revision, 2);
+    assert_eq!(store.get_board(&id).unwrap().unwrap().revision, 2);
+}
+
+#[test]
+fn stale_board_save_is_rejected_and_keeps_the_newer_board() {
+    let mut store = Store::open_in_memory().unwrap();
+    let id = strategy(&mut store);
+    store.save_board(&id, 0, ONE, 10).unwrap();
+    let other = ONE.replace("P1", "Newer");
+    store.save_board(&id, 1, &other, 20).unwrap();
+    let err = store.save_board(&id, 1, ONE, 30).unwrap_err();
+    assert!(matches!(
+        err,
+        CoreError::StaleRevision {
+            expected: 1,
+            actual: 2
+        }
+    ));
+    assert!(
+        store
+            .get_board(&id)
+            .unwrap()
+            .unwrap()
+            .document_json
+            .contains("Newer")
+    );
+}
+
+#[test]
+fn board_survives_restart_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("w.sqlite3");
+    let id = {
+        let mut store = Store::open(&path).unwrap();
+        let id = strategy(&mut store);
+        store.save_board(&id, 0, ONE, 10).unwrap();
+        id
+    };
+    let reopened = Store::open(&path).unwrap();
+    let board = reopened.get_board(&id).unwrap().unwrap();
+    assert_eq!(board.revision, 1);
+    assert_eq!(board.document_json, ONE);
+}
+
+#[test]
+fn board_for_unknown_strategy_is_rejected() {
+    let mut store = Store::open_in_memory().unwrap();
+    let ghost = StrategyId::parse("str_00000000000000000000000000000000").unwrap();
+    assert!(matches!(
+        store.save_board(&ghost, 0, ONE, 1),
+        Err(CoreError::NotFound { entity: "strategy" })
+    ));
+}
+
+#[test]
+fn deleting_is_blocked_while_a_board_references_the_strategy() {
+    let mut store = Store::open_in_memory().unwrap();
+    let id = strategy(&mut store);
+    store.save_board(&id, 0, ONE, 10).unwrap();
+    // Foreign keys are on, so a raw delete of the strategy must fail while the board exists.
+    let raw = store_conn_for_test(&store);
+    let res = raw.execute("DELETE FROM strategy WHERE id = ?1", [id.as_str()]);
+    assert!(res.is_err());
+}
+
+fn store_conn_for_test(store: &Store) -> &rusqlite::Connection {
+    store.conn_for_tests()
+}
+
+#[test]
+fn validation_refuses_bad_boards() {
+    assert!(validate_board_json("not json").is_err());
+    assert!(validate_board_json(r#"{"markers":[]}"#).is_err());
+    assert!(
+        validate_board_json(r#"{"schemaVersion":2,"markers":[]}"#).is_err(),
+        "newer schema"
+    );
+    assert!(validate_board_json(r#"{"schemaVersion":0,"markers":[]}"#).is_err());
+    assert!(
+        validate_board_json(r#"{"schemaVersion":1,"markers":[{"position":{"x":1.5,"y":0.2}}]}"#)
+            .is_err()
+    );
+    assert!(
+        validate_board_json(r#"{"schemaVersion":1,"markers":[{"position":{"x":0.1}}]}"#).is_err()
+    );
+    let many = format!(
+        r#"{{"schemaVersion":1,"markers":[{}]}}"#,
+        vec![r#"{"position":{"x":0.1,"y":0.1}}"#; 501].join(",")
+    );
+    assert!(validate_board_json(&many).is_err());
+    assert!(validate_board_json(ONE).is_ok());
+}
+
+#[test]
+fn schema_two_install_upgrades_to_board_storage_without_losing_strategies() {
+    use coach_core::storage::{MIGRATIONS, migrate};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.sqlite3");
+    // Build a database exactly as an install at schema 2 would have it.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&conn, &MIGRATIONS[..2]).unwrap();
+        conn.execute(
+            "INSERT INTO strategy (id, name, map, side, objective, note_markdown, revision, created_at_ms, updated_at_ms)
+             VALUES ('str_0123456789abcdef0123456789abcdef', 'Kept', '', 'attack', '', 'note', 3, 1, 2)",
+            [],
+        )
+        .unwrap();
+    }
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.schema_version().unwrap(),
+        MIGRATIONS.last().unwrap().version
+    );
+    let id = StrategyId::parse("str_0123456789abcdef0123456789abcdef").unwrap();
+    assert_eq!(
+        store.get_strategy(&id).unwrap().summary.revision,
+        3,
+        "existing revisions are kept"
+    );
+    store.save_board(&id, 0, ONE, 5).unwrap();
+    assert_eq!(store.get_board(&id).unwrap().unwrap().revision, 1);
+}

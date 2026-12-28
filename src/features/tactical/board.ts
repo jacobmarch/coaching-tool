@@ -110,3 +110,29 @@ export function cancelDrag(h: History): History {
   if (!h.dragStart) return h;
   return { ...h, present: h.dragStart, dragStart: null };
 }
+
+/* ---------- ordering and precision ---------- */
+
+/** Rounds a point to a grid of `step` (fraction of the map). `step` of 0 means no snapping. */
+export function snapPoint(p: Point, step: number): Point {
+  if (step <= 0) return p;
+  return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
+}
+
+/** Sets the layer of selected markers to one above the current maximum. Keeps relative order. */
+export function bringToFront(doc: BoardDoc, ids: ReadonlySet<string>): BoardDoc {
+  const top = doc.markers.reduce((max, m) => Math.max(max, m.layer), 0);
+  let next = top;
+  return {
+    ...doc,
+    markers: doc.markers.map((m) => (ids.has(m.id) ? { ...m, layer: ++next } : m)),
+  };
+}
+
+/** Sets an exact position from the inspector. Values are clamped to the map. */
+export function setPosition(doc: BoardDoc, id: string, position: Point): BoardDoc {
+  return {
+    ...doc,
+    markers: doc.markers.map((m) => (m.id === id ? { ...m, position: roundPoint(clamp01(position)) } : m)),
+  };
+}

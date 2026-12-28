@@ -9,6 +9,7 @@ pub mod roster;
 mod roster_storage;
 pub mod storage;
 pub mod strategy;
+pub mod tactical;
 
 pub use error::{CoreError, CoreResult, WireError};
 pub use ids::StrategyId;

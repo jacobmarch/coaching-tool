@@ -11,7 +11,7 @@ function draftOf(s: Strategy): StrategyDraft {
   return { name: s.name, map: s.map, side: s.side, objective: s.objective, noteMarkdown: s.noteMarkdown };
 }
 
-export function StrategyEditor({ id }: { id: string }) {
+export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: (id: string) => void }) {
   const [loaded, setLoaded] = useState<Strategy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StrategyDraft | null>(null);
@@ -132,6 +132,7 @@ export function StrategyEditor({ id }: { id: string }) {
         <span role="status" aria-live="polite" className={styles.status} data-kind={status.kind}>
           {saveLabel(status)}
         </span>
+        <Button onClick={() => onOpenBoard?.(id)}>Open board</Button>
         {status.kind === "failed" && status.retryable && (
           <Button onClick={() => { dirtyRef.current = true; void flush(); }}>Retry save</Button>
         )}

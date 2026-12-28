@@ -115,3 +115,27 @@ describe("stored documents", () => {
     expect(parseBoard({ schemaVersion: 1 }).ok).toBe(false);
   });
 });
+
+import { bringToFront, setPosition, snapPoint } from "./board";
+
+describe("ordering and precision", () => {
+  it("snaps to a grid and leaves values alone when snapping is off", () => {
+    expect(snapPoint({ x: 0.26, y: 0.49 }, 0.25)).toEqual({ x: 0.25, y: 0.5 });
+    expect(snapPoint({ x: 0.26, y: 0.49 }, 0)).toEqual({ x: 0.26, y: 0.49 });
+  });
+
+  it("brings selected markers above all others, keeping their order", () => {
+    let doc = addMarker(emptyBoard(), m("a", 0.1, 0.1));
+    doc = addMarker(doc, m("b", 0.2, 0.2));
+    doc = addMarker(doc, m("c", 0.3, 0.3));
+    const out = bringToFront(doc, ids("a"));
+    const layer = (id: string) => out.markers.find((x) => x.id === id)?.layer ?? -1;
+    expect(layer("a")).toBeGreaterThan(layer("b"));
+    expect(layer("a")).toBeGreaterThan(layer("c"));
+  });
+
+  it("sets an exact position from the inspector, clamped to the map", () => {
+    const doc = setPosition(addMarker(emptyBoard(), m("a", 0.1, 0.1)), "a", { x: 2, y: 0.333333333 });
+    expect(doc.markers[0]?.position).toEqual({ x: 1, y: 0.333333 });
+  });
+});

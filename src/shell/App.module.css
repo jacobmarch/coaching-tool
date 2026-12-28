@@ -162,3 +162,7 @@
   background: var(--sidebar);
   outline: 1px solid var(--accent);
 }
+
+.tabBar > button {
+  white-space: nowrap;
+}

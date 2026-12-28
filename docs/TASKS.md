@@ -16,7 +16,7 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 
 ## Commands that were run
 
-- `cargo test -p coach-core`: 21 passed (after roster migration 2).
+- `cargo test -p coach-core`: 28 passed (after board migration 3).
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings`: clean.
 - `npm run build` (tsc strict + vite build): passes.
@@ -36,4 +36,7 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 ## Tactical board prototype (T10, partial)
 - `src/features/tactical/board.ts`: versioned document (schema 1, refuses newer schemas as read-only), marker commands, bounded history (100 steps), one undo step per drag, cancelled drags leave no history, redo cleared on divergent edits. 12 tests.
 - `src/features/tactical/BoardView.tsx`: SVG board on a generic placeholder grid (no licensed map art). Click to place, drag to move, Delete, Ctrl+Z / Ctrl+Shift+Z, Escape cancels a drag. Verified in the native window (placement and drag).
-- Not built yet: persistence to SQLite, layers UI, areas, lines, arrows, the inspector, multi-select marquee, copy and paste, snapping, and the per-strategy link. Board state survives tab switches in memory only and is lost on restart.
+- Board persistence: migration 3 (`tactical_document`, one board per strategy, revisioned, stale writes rejected). Validation refuses newer schemas, bad coordinates and more than 500 markers. `src/features/tactical/BoardView.tsx` opens per strategy from the editor's "Open board" button. Saves 750 ms after the last edit and on leaving the tab. Verified in the native window: markers survived a restart (DB row, revision 1). A board from a newer app opens read-only.
+- Inspector for the selected marker (label, exact X and Y), Bring to front, snapping to 2.5% grid (Shift disables it). 
+- Still not built: lines, arrows and areas, a layers panel with visibility, multi-select marquee, copy and paste, the board's own undo history is not persisted, and a full pass on keyboard and screenshots at 1920×1080 and 125/150%.
+- Tests: 28 Rust tests cover the board store (create, revision, stale write, restart, unknown strategy, the FK delete guard, validation) and the upgrade from schema 2. 73 frontend tests cover board edits, history and inspector ordering.

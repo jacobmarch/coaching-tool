@@ -2,6 +2,7 @@
 //! registers the narrow command set. Domain logic lives in the `coach-core` crate.
 
 mod commands;
+mod commands_board;
 mod commands_roster;
 mod worker;
 
@@ -51,6 +52,8 @@ pub fn run() {
             commands_roster::roster_end_membership,
             commands_roster::roster_season_roster,
             commands_roster::roster_player_history,
+            commands_board::board_get,
+            commands_board::board_save,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");

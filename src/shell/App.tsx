@@ -14,7 +14,8 @@ const SESSION_KEY = "coach.session.v1";
 /** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
 const FILM_ROOM_TAB = "film_room";
 const ROSTER_TAB = "roster";
-const BOARD_TAB = "board";
+/** Board tabs use the id `board:<strategy id>`. */
+const BOARD_PREFIX = "board:";
 
 interface SavedSession {
   openIds: string[];
@@ -127,7 +128,7 @@ export function App() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === BOARD_TAB ? "Board" : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -209,7 +210,6 @@ export function App() {
           </Button>
           <Button onClick={() => dispatch({ type: "open", id: FILM_ROOM_TAB })}>Film Room</Button>
           <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
-          <Button onClick={() => dispatch({ type: "open", id: BOARD_TAB })}>Board</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
@@ -237,11 +237,11 @@ export function App() {
             <FilmRoom />
           ) : tabs.activeId === ROSTER_TAB ? (
             <RosterScreen />
-          ) : tabs.activeId === BOARD_TAB ? (
-            <BoardView />
+          ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (
+            <BoardView key={tabs.activeId} strategyId={tabs.activeId.slice(BOARD_PREFIX.length)} />
           ) : tabs.activeId ? (
             // Only the active document is mounted. Its editor flushes pending edits on unmount.
-            <StrategyEditor key={tabs.activeId} id={tabs.activeId} />
+            <StrategyEditor key={tabs.activeId} id={tabs.activeId} onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })} />
           ) : (
             <p className={styles.muted}>Open a strategy from the playbook, or press Ctrl+N to create one.</p>
           )}

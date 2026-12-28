@@ -70,6 +70,18 @@ pub const MIGRATIONS: &[Migration] = &[
             ON membership (season_id, player_id) WHERE end_on IS NULL;
     "#,
     },
+    Migration {
+        version: 3,
+        sql: r#"
+        CREATE TABLE tactical_document (
+            strategy_id    TEXT PRIMARY KEY NOT NULL REFERENCES strategy (id) ON DELETE RESTRICT,
+            schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
+            document_json  TEXT NOT NULL CHECK (length(document_json) <= 2000000),
+            revision       INTEGER NOT NULL CHECK (revision >= 1),
+            updated_at_ms  INTEGER NOT NULL
+        ) STRICT;
+    "#,
+    },
 ];
 
 impl Store {
@@ -79,6 +91,11 @@ impl Store {
 
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {
         &mut self.conn
+    }
+
+    /// Read-only access for tests that check database rules directly.
+    pub fn conn_for_tests(&self) -> &Connection {
+        &self.conn
     }
 }
 
