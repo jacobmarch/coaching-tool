@@ -65,3 +65,68 @@ pub async fn strategy_save_draft(
         .await
         .map_err(|e| e.to_wire())
 }
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishedVersion {
+    pub id: String,
+    pub version_no: i64,
+    pub label: String,
+    pub published_at_ms: i64,
+}
+
+impl From<coach_core::versions::VersionSummary> for PublishedVersion {
+    fn from(v: coach_core::versions::VersionSummary) -> Self {
+        Self {
+            id: v.id,
+            version_no: v.version_no,
+            label: v.label,
+            published_at_ms: v.published_at_ms,
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn strategy_publish(
+    db: State<'_, DbWorker>,
+    id: String,
+    expected_revision: i64,
+    label: String,
+) -> CmdResult<PublishedVersion> {
+    let id = parse_id(&id)?;
+    let now = now_ms();
+    db.run(move |s| s.publish_version(&id, expected_revision, &label, now))
+        .await
+        .map(PublishedVersion::from)
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn strategy_versions(
+    db: State<'_, DbWorker>,
+    id: String,
+) -> CmdResult<Vec<PublishedVersion>> {
+    let id = parse_id(&id)?;
+    db.run(move |s| s.list_versions(&id))
+        .await
+        .map(|list| list.into_iter().map(PublishedVersion::from).collect())
+        .map_err(|e| e.to_wire())
+}
+
+/// Copies a published version into the draft. The version itself is kept.
+#[tauri::command]
+pub async fn strategy_restore_version(
+    db: State<'_, DbWorker>,
+    id: String,
+    version_id: String,
+    expected_revision: i64,
+) -> CmdResult<Strategy> {
+    let id = parse_id(&id)?;
+    let now = now_ms();
+    db.run(move |s| {
+        s.restore_version(&id, &version_id, expected_revision, now)?;
+        s.get_strategy(&id)
+    })
+    .await
+    .map_err(|e| e.to_wire())
+}

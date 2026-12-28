@@ -19,6 +19,7 @@ pub mod startup;
 pub mod storage;
 pub mod strategy;
 pub mod tactical;
+pub mod versions;
 
 pub use composition::{Composition, CompositionKind, Warning};
 pub use error::{CoreError, CoreResult, WireError};

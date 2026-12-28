@@ -211,6 +211,26 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE ability ADD COLUMN duration_text TEXT NOT NULL DEFAULT 'unknown' CHECK (length(duration_text) > 0);
         "#,
     },
+    Migration {
+        version: 8,
+        sql: r#"
+        CREATE TABLE strategy_version (
+            id              TEXT PRIMARY KEY NOT NULL,
+            strategy_id     TEXT NOT NULL REFERENCES strategy (id) ON DELETE RESTRICT,
+            version_no      INTEGER NOT NULL CHECK (version_no >= 1),
+            label           TEXT NOT NULL CHECK (length(label) <= 120),
+            snapshot_json   TEXT NOT NULL CHECK (length(snapshot_json) <= 3000000),
+            published_at_ms INTEGER NOT NULL,
+            UNIQUE (strategy_id, version_no)
+        ) STRICT;
+        -- Published versions never change. Only the database itself can remove one, and
+        -- nothing in the app does.
+        CREATE TRIGGER strategy_version_no_update BEFORE UPDATE ON strategy_version
+        BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
+        CREATE TRIGGER strategy_version_no_delete BEFORE DELETE ON strategy_version
+        BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
+        "#,
+    },
 ];
 
 impl Store {

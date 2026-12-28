@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { VersionsPanel } from "./VersionsPanel";
 import { strategyApi, isWireError } from "../../services/strategyApi";
 import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../../contracts/types";
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
@@ -25,6 +26,7 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
   const timerRef = useRef<number | undefined>(undefined);
 
   // Load the document. Responses for a previous id are ignored.
+  const [reloadTick, setReloadTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
     setLoaded(null);
@@ -48,7 +50,7 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadTick]);
 
   const flush = useCallback(async () => {
     // One write per document at a time. A save that finishes while edits continue loops again.
@@ -138,6 +140,12 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
         )}
       </header>
       {status.kind === "failed" && <p role="alert" className={styles.error}>{status.message}</p>}
+      <VersionsPanel
+        strategyId={id}
+        revision={status.revision}
+        canPublish={status.kind === "saved" && !dirtyRef.current}
+        onRestored={() => setReloadTick((t) => t + 1)}
+      />
 
       <label className={styles.field}>
         <span>Name</span>

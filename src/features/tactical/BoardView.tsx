@@ -422,7 +422,9 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   /** Applies a timeline change if it is valid; otherwise shows why it was refused and keeps the board. */
   const commitTimeline = (result: BoardDoc | string) => {
     if (typeof result === "string") {
-      setTimelineError(result);
+      // Engine messages name items by ID; show the coach's labels instead.
+      const named = doc.markers.reduce((text, m) => text.split(m.id).join(m.label || m.id), result);
+      setTimelineError(named);
       return;
     }
     setTimelineError(null);
