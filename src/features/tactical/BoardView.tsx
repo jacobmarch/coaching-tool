@@ -3,39 +3,51 @@ import { fittedRect, screenToImage, type Point } from "./geometry";
 import { boardApi } from "../../services/boardApi";
 import { isWireError } from "../../services/strategyApi";
 import {
+  addArea,
+  addLine,
   addMarker,
   beginDrag,
+  bringToFront,
   cancelDrag,
   commit,
-  deleteMarkers,
+  deleteEntities,
+  duplicateEntities,
   emptyBoard,
   endDrag,
-  moveMarkers,
+  idsInRect,
+  keyAtTime,
+  layersOf,
+  moveAtTime,
+  parseBoard,
+  pasteEntities,
+  pickEntities,
   redo,
   relabel,
-  bringToFront,
-  parseBoard,
   setPosition,
   snapPoint,
   startHistory,
+  toggleLayer,
   undo,
   updateDrag,
+  visibleEntities,
   type BoardDoc,
   type History,
   type Marker,
 } from "./board";
+import { clampTime, sceneAt } from "./timeline";
 
 const SAVE_IDLE_MS = 750;
 const SNAP_STEP = 0.025;
-
 const W = 960;
 const H = 540;
 const RADIUS = 14;
 
+export type Tool = "select" | "marker" | "line" | "arrow" | "area";
+
 type Action =
-  | { type: "commit"; next: (h: History) => History }
+  | { type: "commit"; fn: (doc: BoardDoc) => BoardDoc }
   | { type: "begin" }
-  | { type: "update"; delta: Point; ids: ReadonlySet<string> }
+  | { type: "update"; fn: (doc: BoardDoc) => BoardDoc }
   | { type: "end" }
   | { type: "cancel" }
   | { type: "undo" }
@@ -45,11 +57,11 @@ type Action =
 function reducer(h: History, a: Action): History {
   switch (a.type) {
     case "commit":
-      return a.next(h);
+      return commit(h, a.fn(h.present));
     case "begin":
       return beginDrag(h);
     case "update":
-      return h.dragStart ? updateDrag(h, moveMarkers(h.present, a.ids, a.delta)) : h;
+      return h.dragStart ? updateDrag(h, a.fn(h.present)) : h;
     case "end":
       return endDrag(h);
     case "cancel":
@@ -63,29 +75,41 @@ function reducer(h: History, a: Action): History {
   }
 }
 
-/**
- * Tactical board prototype. The map is a generic grid placeholder: no licensed map art is bundled.
- * Click empty space to place a marker. Drag markers to move them; Escape cancels a drag.
- */
+const TOOLS: { id: Tool; label: string; hint: string }[] = [
+  { id: "select", label: "Select", hint: "Click to select, Shift to add, drag empty space to select several." },
+  { id: "marker", label: "Marker", hint: "Click the board to place a marker." },
+  { id: "line", label: "Line", hint: "Drag to draw a line." },
+  { id: "arrow", label: "Arrow", hint: "Drag to draw an arrow." },
+  { id: "area", label: "Area", hint: "Drag from the centre to set an area's radius." },
+];
+
 export function BoardView({ strategyId }: { strategyId: string }) {
   const [history, dispatch] = useReducer(reducer, undefined, () => startHistory(emptyBoard()));
+  const [tool, setTool] = useState<Tool>("marker");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [playhead, setPlayhead] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [draft, setDraft] = useState<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point; b: Point } | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "readonly" | "failed">("loading");
   const [readonlyReason, setReadonlyReason] = useState("");
   const [saveText, setSaveText] = useState("Saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ last: Point; ids: Set<string> } | null>(null);
+  const drawRef = useRef<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point } | null>(null);
+  const clipRef = useRef<BoardDoc | null>(null);
   const nextId = useRef(1);
   const revisionRef = useRef(0);
   const dirtyRef = useRef(false);
   const savingRef = useRef(false);
   const timerRef = useRef<number | undefined>(undefined);
+  const saveRef = useRef<() => Promise<void>>(async () => {});
   const presentRef = useRef(history.present);
   presentRef.current = history.present;
   const writable = loadState === "ready";
-  const saveRef = useRef<() => Promise<void>>(async () => {});
   const doc = history.present;
+
+  const newId = () => `m${nextId.current++}`;
 
   // Load the stored board. A board from a newer app is shown read-only and never overwritten.
   useEffect(() => {
@@ -106,8 +130,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
           return;
         }
         dispatch({ type: "replace", doc: parsed.doc });
-        const maxN = parsed.doc.markers.reduce((max, m) => {
-          const n = Number(/^m(\d+)$/.exec(m.id)?.[1] ?? 0);
+        const maxN = [...parsed.doc.markers, ...parsed.doc.lines, ...parsed.doc.areas].reduce((max, e) => {
+          const n = Number(/^m(\d+)$/.exec(e.id)?.[1] ?? 0);
           return Math.max(max, n);
         }, 0);
         nextId.current = maxN + 1;
@@ -144,10 +168,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
       );
     } finally {
       savingRef.current = false;
-      // A failed save waits for the next edit or a manual retry instead of looping forever.
     }
   };
-
   saveRef.current = save;
 
   // Called after every user edit. Schedules one save after a short idle period.
@@ -169,148 +191,377 @@ export function BoardView({ strategyId }: { strategyId: string }) {
       if (dirtyRef.current) void saveRef.current();
     };
   }, []);
-  const rect = fittedRect({ width: W, height: H }, W / H);
 
+  // Playback: advance the playhead from elapsed time, stop at the end.
+  useEffect(() => {
+    if (!playing) return;
+    let last = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const dt = now - last;
+      last = now;
+      setPlayhead((t) => {
+        const next = t + dt;
+        if (next >= doc.timeline.durationMs) {
+          setPlaying(false);
+          return doc.timeline.durationMs;
+        }
+        return Math.round(next);
+      });
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, doc.timeline.durationMs]);
+
+  const scene = sceneAt(doc.timeline, playhead);
+  const displayAt = (id: string, base: Point): Point => scene.get(id) ?? base;
+
+  const rect = fittedRect({ width: W, height: H }, W / H);
+  const toScreen = (p: Point) => ({ x: rect.x + p.x * rect.width, y: rect.y + p.y * rect.height });
   const toImage = (e: ReactPointerEvent | PointerEvent): Point => {
     const box = svgRef.current?.getBoundingClientRect();
     const sx = box ? ((e.clientX - box.left) / box.width) * W : 0;
     const sy = box ? ((e.clientY - box.top) / box.height) * H : 0;
     return screenToImage({ x: sx, y: sy }, { container: { width: W, height: H }, imageAspect: W / H, zoom: 1, panX: 0, panY: 0 });
   };
+  const pointer = (e: ReactPointerEvent | PointerEvent, snap: boolean) => {
+    const p = toImage(e);
+    return snap && !e.shiftKey ? snapPoint(p, SNAP_STEP) : p;
+  };
+  const inside = (p: Point) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+
+  const select = (ids: Set<string>) => setSelected(ids);
 
   const onBackgroundDown = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (!writable) return;
-    if (e.target !== e.currentTarget && !(e.target as SVGElement).dataset.bg) return;
-    const p = snapPoint(toImage(e), e.shiftKey ? 0 : SNAP_STEP);
-    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
-    const id = `m${nextId.current++}`;
-    const marker: Marker = { id, label: `P${nextId.current - 1}`, color: "#67a8ff", layer: 0, position: p };
-    dispatch({ type: "commit", next: (h) => commit(h, addMarker(h.present, marker)) });
-    scheduleSave();
-    setSelected(new Set([id]));
+    if (!writable || !(e.target as SVGElement).dataset.bg) return;
+    const p = pointer(e, true);
+    if (!inside(p)) return;
+    if (tool === "marker") {
+      const id = newId();
+      const marker: Marker = { id, label: `P${doc.markers.length + 1}`, color: "#67a8ff", layer: 0, position: p };
+      dispatch({ type: "commit", fn: (d) => addMarker(d, marker) });
+      scheduleSave();
+      select(new Set([id]));
+      return;
+    }
+    if (tool === "select") {
+      drawRef.current = { kind: "marquee", a: p };
+      setDraft({ kind: "marquee", a: p, b: p });
+      if (!e.shiftKey) select(new Set());
+      svgRef.current?.setPointerCapture(e.pointerId);
+      return;
+    }
+    drawRef.current = { kind: tool, a: p };
+    setDraft({ kind: tool, a: p, b: p });
+    svgRef.current?.setPointerCapture(e.pointerId);
   };
 
-  const onMarkerDown = (e: ReactPointerEvent<SVGGElement>, id: string) => {
+  const onEntityDown = (e: ReactPointerEvent<SVGGElement>, id: string) => {
     e.stopPropagation();
     if (!writable) return;
-    const ids = selected.has(id) ? new Set(selected) : new Set([id]);
-    setSelected(ids);
-    dragRef.current = { last: toImage(e), ids: new Set(ids) };
+    const ids = e.shiftKey ? new Set([...selected, id]) : selected.has(id) ? new Set(selected) : new Set([id]);
+    select(ids);
+    dragRef.current = { last: pointer(e, false), ids: new Set(ids) };
     (e.currentTarget as SVGGElement).setPointerCapture(e.pointerId);
     dispatch({ type: "begin" });
   };
 
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
-    const p = e.shiftKey ? toImage(e) : snapPoint(toImage(e), 0);
-    const delta = { x: p.x - drag.last.x, y: p.y - drag.last.y };
-    drag.last = p;
-    dispatch({ type: "update", delta, ids: drag.ids });
+    if (drag) {
+      const p = pointer(e, true);
+      const delta = { x: p.x - drag.last.x, y: p.y - drag.last.y };
+      drag.last = p;
+      const t = playhead;
+      dispatch({ type: "update", fn: (d) => moveAtTime(d, drag.ids, delta, t) });
+      return;
+    }
+    const draw = drawRef.current;
+    if (draw) {
+      const p = pointer(e, true);
+      setDraft({ kind: draw.kind, a: draw.a, b: p });
+    }
   };
 
-  const onUp = () => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    dispatch({ type: "end" });
+  const onUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      dispatch({ type: "end" });
+      scheduleSave();
+      return;
+    }
+    const draw = drawRef.current;
+    if (!draw) return;
+    drawRef.current = null;
+    setDraft(null);
+    const b = pointer(e, true);
+    if (draw.kind === "marquee") {
+      const hit = idsInRect(doc, draw.a, b);
+      select(new Set([...(e.shiftKey ? selected : []), ...hit]));
+      return;
+    }
+    const length = Math.hypot(b.x - draw.a.x, b.y - draw.a.y);
+    if (draw.kind === "area") {
+      if (length < 0.005) return;
+      const id = newId();
+      dispatch({ type: "commit", fn: (d) => addArea(d, { id, label: "Area", color: "#ffb74d", layer: 0, center: draw.a, radius: length }) });
+      select(new Set([id]));
+    } else {
+      if (length < 0.01) return;
+      const id = newId();
+      dispatch({ type: "commit", fn: (d) => addLine(d, { id, color: "#e8eaed", layer: 0, from: draw.a, to: b, arrow: draw.kind === "arrow" }) });
+      select(new Set([id]));
+    }
     scheduleSave();
   };
 
-  // Escape cancels a drag in progress. Delete removes the selection as one undoable edit.
+  const cancelAll = () => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      dispatch({ type: "cancel" });
+    }
+    drawRef.current = null;
+    setDraft(null);
+  };
+
+  const deleteSelection = () => {
+    if (selected.size === 0) return;
+    const ids = new Set(selected);
+    dispatch({ type: "commit", fn: (d) => deleteEntities(d, ids) });
+    select(new Set());
+    scheduleSave();
+  };
+
+  // Keyboard: delete, undo/redo, copy/paste, duplicate, keyframes, play.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dragRef.current) {
-        dragRef.current = null;
-        dispatch({ type: "cancel" });
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selected.size > 0 && !dragRef.current) {
-        const ids = new Set(selected);
-        dispatch({ type: "commit", next: (h) => commit(h, deleteMarkers(h.present, ids)) });
-        setSelected(new Set());
-        scheduleSave();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      const mod = e.ctrlKey || e.metaKey;
+      const target = e.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (e.key === "Escape") {
+        cancelAll();
+        setTool("select");
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (!dragRef.current) deleteSelection();
+      } else if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? "redo" : "undo" });
         scheduleSave();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
         dispatch({ type: "redo" });
         scheduleSave();
+      } else if (mod && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        clipRef.current = pickEntities(presentRef.current, selected);
+      } else if (mod && e.key.toLowerCase() === "v" && clipRef.current) {
+        e.preventDefault();
+        const clip = clipRef.current;
+        const id = () => newId();
+        let picked = new Set<string>();
+        dispatch({
+          type: "commit",
+          fn: (d) => {
+            const out = pasteEntities(d, clip, id);
+            picked = out.selection;
+            return out.doc;
+          },
+        });
+        select(picked);
+        scheduleSave();
+      } else if (mod && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        const ids = new Set(selected);
+        let picked = new Set<string>();
+        dispatch({
+          type: "commit",
+          fn: (d) => {
+            const out = duplicateEntities(d, ids, newId);
+            picked = out.selection;
+            return out.doc;
+          },
+        });
+        select(picked);
+        scheduleSave();
+      } else if (e.key === " " && !mod) {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      } else if (!mod && "vmlaq".includes(e.key.toLowerCase()) && e.key.length === 1) {
+        const map: Record<string, Tool> = { v: "select", m: "marker", l: "line", a: "arrow", q: "area" };
+        setTool(map[e.key.toLowerCase()] ?? "select");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected]);
+    // Handlers read refs and the current selection, which is passed through the dependency list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, playhead, doc]);
 
-  const toScreen = (p: Point) => ({ x: rect.x + p.x * rect.width, y: rect.y + p.y * rect.height });
-  const sorted = [...doc.markers].sort((a, b) => a.layer - b.layer);
+  const keyNow = () => {
+    if (selected.size === 0) return;
+    const ids = new Set([...selected].filter((id) => doc.markers.some((m) => m.id === id)));
+    if (ids.size === 0) return;
+    const t = playhead;
+    dispatch({ type: "commit", fn: (d) => keyAtTime(d, ids, t, sceneAt(d.timeline, t)) });
+    scheduleSave();
+  };
+
+  const selectedArray = [...selected];
+  const single = selectedArray.length === 1 ? selectedArray[0] : undefined;
+  const singleEntity = single ? visibleEntities(doc).find((e) => e.item.id === single) : undefined;
+  const layers = layersOf(doc);
+  const hidden = new Set(doc.hiddenLayers);
 
   return (
     <section aria-label="Tactical board" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "#a0a7b4" }}>
-        <span aria-live="polite" data-testid="board-save">{saveText}</span>
-        {saveError && <span role="alert" style={{ color: "#ff8a80" }}>{saveError}</span>}
-        <span>Click the board to place a marker. Drag to move. Delete removes the selection. Ctrl+Z undoes a drag as one step. Escape cancels a drag.</span>
+      <div role="toolbar" aria-label="Board tools" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+        {TOOLS.map((t) => (
+          <button key={t.id} type="button" aria-pressed={tool === t.id} title={t.hint} onClick={() => setTool(t.id)}>{t.label}</button>
+        ))}
         <button type="button" onClick={() => { dispatch({ type: "undo" }); scheduleSave(); }} disabled={history.past.length === 0 || !!history.dragStart}>Undo</button>
         <button type="button" onClick={() => { dispatch({ type: "redo" }); scheduleSave(); }} disabled={history.future.length === 0 || !!history.dragStart}>Redo</button>
+        <span aria-live="polite" data-testid="board-save" style={{ color: "#a0a7b4" }}>{saveText}</span>
+        {saveError && <span role="alert" style={{ color: "#ff8a80" }}>{saveError}</span>}
       </div>
+      <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>{TOOLS.find((t) => t.id === tool)?.hint} Ctrl+C, Ctrl+V and Ctrl+D copy. Space plays. Snapping is 2.5%; hold Shift for free placement.</p>
+
       {loadState === "loading" && <p style={{ color: "#a0a7b4" }}>Opening board…</p>}
       {loadState === "failed" && <p role="alert" style={{ color: "#ff8a80" }}>{readonlyReason}</p>}
-      {loadState === "readonly" && (
-        <p role="alert" style={{ color: "#ffd180" }}>
-          This board is read-only here: {readonlyReason}. Nothing will be overwritten.
-        </p>
-      )}
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${W} ${H}`}
-        width="100%"
-        style={{ maxWidth: W, background: "#171a20", border: "1px solid #303641", borderRadius: 8, touchAction: "none" }}
-        role="img"
-        aria-label={`Board with ${doc.markers.length} markers. Placeholder map, no licensed art.`}
-        onPointerDown={onBackgroundDown}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerCancel={() => { dragRef.current = null; dispatch({ type: "cancel" }); }}
-      >
-        <rect data-bg="1" x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill="#20242c" stroke="#303641" />
-        {[0.25, 0.5, 0.75].map((f) => (
-          <g key={f} stroke="#303641" strokeDasharray="4 6" pointerEvents="none">
-            <line x1={rect.x + f * rect.width} x2={rect.x + f * rect.width} y1={rect.y} y2={rect.y + rect.height} />
-            <line y1={rect.y + f * rect.height} y2={rect.y + f * rect.height} x1={rect.x} x2={rect.x + rect.width} />
-          </g>
-        ))}
-        {sorted.map((m) => {
-          const s = toScreen(m.position);
-          const isSel = selected.has(m.id);
-          return (
-            <g key={m.id} transform={`translate(${s.x} ${s.y})`} style={{ cursor: "grab" }} onPointerDown={(e) => onMarkerDown(e, m.id)} role="button" aria-label={`${m.label}, ${m.position.x.toFixed(3)}, ${m.position.y.toFixed(3)}`} tabIndex={0}>
-              <circle r={RADIUS} fill={m.color} stroke={isSel ? "#ffffff" : "#0b0d10"} strokeWidth={isSel ? 3 : 1.5} />
-              <text y={RADIUS + 14} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{m.label}</text>
+      {loadState === "readonly" && <p role="alert" style={{ color: "#ffd180" }}>This board is read-only here: {readonlyReason}. Nothing will be overwritten.</p>}
+
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${W} ${H}`}
+          width="100%"
+          style={{ maxWidth: W, flex: "1 1 640px", background: "#171a20", border: "1px solid #303641", borderRadius: 8, touchAction: "none" }}
+          role="img"
+          aria-label={`Board with ${doc.markers.length} markers, ${doc.lines.length} lines and ${doc.areas.length} areas. Placeholder map, no licensed art.`}
+          onPointerDown={onBackgroundDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={cancelAll}
+        >
+          <defs>
+            <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="#e8eaed" />
+            </marker>
+          </defs>
+          <rect data-bg="1" x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill="#20242c" stroke="#303641" />
+          {[0.25, 0.5, 0.75].map((f) => (
+            <g key={f} stroke="#303641" strokeDasharray="4 6" pointerEvents="none">
+              <line x1={rect.x + f * rect.width} x2={rect.x + f * rect.width} y1={rect.y} y2={rect.y + rect.height} />
+              <line y1={rect.y + f * rect.height} y2={rect.y + f * rect.height} x1={rect.x} x2={rect.x + rect.width} />
             </g>
-          );
-        })}
-      </svg>
-      {selected.size === 1 && (() => {
-        const id = [...selected][0] ?? "";
-        const m = doc.markers.find((x) => x.id === id);
-        if (!m || !writable) return null;
-        return (
-          <fieldset style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", border: "1px solid #303641", borderRadius: 8, padding: 8 }}>
-            <legend style={{ fontSize: 12, color: "#a0a7b4" }}>Inspector</legend>
-            <label style={{ display: "flex", gap: 4, alignItems: "center" }}>Label
-              <input value={m.label} maxLength={16} onChange={(e) => { dispatch({ type: "commit", next: (h) => commit(h, relabel(h.present, id, e.target.value)) }); scheduleSave(); }} />
-            </label>
-            <label style={{ display: "flex", gap: 4, alignItems: "center" }}>X
-              <input type="number" step="0.001" min={0} max={1} value={m.position.x.toFixed(3)} onChange={(e) => { dispatch({ type: "commit", next: (h) => commit(h, setPosition(h.present, id, { x: Number(e.target.value), y: m.position.y })) }); scheduleSave(); }} style={{ width: 90 }} />
-            </label>
-            <label style={{ display: "flex", gap: 4, alignItems: "center" }}>Y
-              <input type="number" step="0.001" min={0} max={1} value={m.position.y.toFixed(3)} onChange={(e) => { dispatch({ type: "commit", next: (h) => commit(h, setPosition(h.present, id, { x: m.position.x, y: Number(e.target.value) })) }); scheduleSave(); }} style={{ width: 90 }} />
-            </label>
-            <button type="button" onClick={() => { dispatch({ type: "commit", next: (h) => commit(h, bringToFront(h.present, new Set([id]))) }); scheduleSave(); }}>Bring to front</button>
+          ))}
+          {visibleEntities(doc).map((ent) => {
+            const isSel = selected.has(ent.item.id);
+            if (ent.kind === "line") {
+              const a = toScreen(ent.item.from);
+              const b = toScreen(ent.item.to);
+              return (
+                <g key={ent.item.id} onPointerDown={(e) => onEntityDown(e, ent.item.id)} style={{ cursor: "move" }}>
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={isSel ? "#ffffff" : ent.item.color} strokeWidth={isSel ? 4 : 2.5} markerEnd={ent.item.arrow ? "url(#arrowhead)" : undefined} />
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14} />
+                </g>
+              );
+            }
+            if (ent.kind === "area") {
+              const c = toScreen(ent.item.center);
+              return (
+                <g key={ent.item.id} onPointerDown={(e) => onEntityDown(e, ent.item.id)} style={{ cursor: "move" }}>
+                  <circle cx={c.x} cy={c.y} r={ent.item.radius * rect.width} fill={ent.item.color} fillOpacity={0.22} stroke={isSel ? "#ffffff" : ent.item.color} strokeWidth={isSel ? 3 : 1.5} />
+                  <text x={c.x} y={c.y + 4} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{ent.item.label}</text>
+                </g>
+              );
+            }
+            const m = ent.item;
+            const s = toScreen(displayAt(m.id, m.position));
+            return (
+              <g key={m.id} transform={`translate(${s.x} ${s.y})`} style={{ cursor: "grab" }} onPointerDown={(e) => onEntityDown(e, m.id)} role="button" aria-label={`${m.label}, ${displayAt(m.id, m.position).x.toFixed(3)}, ${displayAt(m.id, m.position).y.toFixed(3)}`} tabIndex={0}>
+                <circle r={RADIUS} fill={m.color} stroke={isSel ? "#ffffff" : "#0b0d10"} strokeWidth={isSel ? 3 : 1.5} />
+                <text y={RADIUS + 14} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{m.label}</text>
+              </g>
+            );
+          })}
+          {draft && draft.kind === "marquee" && (() => {
+            const a = toScreen(draft.a);
+            const b = toScreen(draft.b);
+            return <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} fill="rgba(103,168,255,0.12)" stroke="#67a8ff" strokeDasharray="4 3" pointerEvents="none" />;
+          })()}
+          {draft && draft.kind !== "marquee" && draft.kind !== "area" && (() => {
+            const a = toScreen(draft.a);
+            const b = toScreen(draft.b);
+            return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#67a8ff" strokeWidth={2} strokeDasharray="5 4" markerEnd={draft.kind === "arrow" ? "url(#arrowhead)" : undefined} pointerEvents="none" />;
+          })()}
+          {draft && draft.kind === "area" && (() => {
+            const c = toScreen(draft.a);
+            const r = Math.hypot(draft.b.x - draft.a.x, draft.b.y - draft.a.y) * rect.width;
+            return <circle cx={c.x} cy={c.y} r={r} fill="none" stroke="#ffb74d" strokeDasharray="5 4" pointerEvents="none" />;
+          })()}
+        </svg>
+
+        <aside aria-label="Layers and inspector" style={{ width: 240, display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
+          <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 8 }}>
+            <legend style={{ color: "#a0a7b4" }}>Layers</legend>
+            {layers.length === 0 && <span style={{ color: "#a0a7b4" }}>No items yet.</span>}
+            {layers.map((l) => (
+              <label key={l} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input type="checkbox" checked={!hidden.has(l)} onChange={() => { dispatch({ type: "commit", fn: (d) => toggleLayer(d, l) }); scheduleSave(); }} />
+                Layer {l}
+              </label>
+            ))}
           </fieldset>
-        );
-      })()}
-      <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>{doc.markers.length} markers. Positions are stored as fractions of the map (0 to 1). Placement and drags snap to a 2.5% grid. Hold Shift for free placement.</p>
+
+          <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 8 }}>
+            <legend style={{ color: "#a0a7b4" }}>Timeline</legend>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" onClick={() => setPlaying((p) => !p)} aria-pressed={playing}>{playing ? "Pause" : "Play"}</button>
+              <button type="button" onClick={() => { setPlaying(false); setPlayhead(0); }}>Restart</button>
+              <button type="button" onClick={keyNow} disabled={!writable || selectedArray.length === 0}>Key selected here</button>
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", marginTop: 6 }}>
+              Time {(playhead / 1000).toFixed(2)} s
+              <input
+                type="range"
+                min={0}
+                max={doc.timeline.durationMs}
+                step={10}
+                value={playhead}
+                aria-label="Playhead"
+                onChange={(e) => { setPlaying(false); setPlayhead(clampTime(Number(e.target.value), doc.timeline.durationMs)); }}
+              />
+            </label>
+            <span style={{ color: "#a0a7b4", fontSize: 12 }}>{doc.timeline.tracks.length} keyed items. Dragging a keyed marker writes a key at the playhead.</span>
+          </fieldset>
+          <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 8 }}>
+            <legend style={{ color: "#a0a7b4" }}>Inspector</legend>
+            {selectedArray.length === 0 && <span style={{ color: "#a0a7b4" }}>Select one item to edit it. {selectedArray.length} selected.</span>}
+            {selectedArray.length > 1 && <span style={{ color: "#a0a7b4" }}>{selectedArray.length} items selected.</span>}
+            {singleEntity?.kind === "marker" && writable && (() => {
+              const m = singleEntity.item;
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label>Label <input value={m.label} maxLength={16} onChange={(e) => { dispatch({ type: "commit", fn: (d) => relabel(d, m.id, e.target.value) }); scheduleSave(); }} style={{ width: 120 }} /></label>
+                  <label>X <input type="number" step="0.001" min={0} max={1} value={m.position.x.toFixed(3)} onChange={(e) => { dispatch({ type: "commit", fn: (d) => setPosition(d, m.id, { x: Number(e.target.value), y: m.position.y }) }); scheduleSave(); }} style={{ width: 90 }} /></label>
+                  <label>Y <input type="number" step="0.001" min={0} max={1} value={m.position.y.toFixed(3)} onChange={(e) => { dispatch({ type: "commit", fn: (d) => setPosition(d, m.id, { x: m.position.x, y: Number(e.target.value) }) }); scheduleSave(); }} style={{ width: 90 }} /></label>
+                </div>
+              );
+            })()}
+            {singleEntity?.kind === "area" && writable && (
+              <label>Radius (fraction of map width)
+                <input type="number" step="0.005" min={0.005} max={0.5} value={singleEntity.item.radius.toFixed(3)} onChange={(e) => { const r = Number(e.target.value); dispatch({ type: "commit", fn: (d) => ({ ...d, areas: d.areas.map((a) => (a.id === singleEntity.item.id ? { ...a, radius: Math.min(0.5, Math.max(0.005, r)) } : a)) }) }); scheduleSave(); }} style={{ width: 90 }} />
+              </label>
+            )}
+            {selectedArray.length > 0 && writable && (
+              <button type="button" style={{ marginTop: 6 }} onClick={() => { dispatch({ type: "commit", fn: (d) => bringToFront(d, selected) }); scheduleSave(); }}>Bring to front</button>
+            )}
+          </fieldset>
+
+        </aside>
+      </div>
+      <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>{doc.markers.length} markers, {doc.lines.length} lines, {doc.areas.length} areas. Positions are fractions of the map (0 to 1).</p>
     </section>
   );
 }

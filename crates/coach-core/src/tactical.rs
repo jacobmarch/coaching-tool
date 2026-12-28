@@ -8,7 +8,9 @@ use crate::ids::StrategyId;
 use crate::storage::Store;
 
 pub const BOARD_SCHEMA_VERSION: i64 = 1;
-pub const MAX_MARKERS: usize = 500;
+pub const MAX_ENTITIES: usize = 1_000;
+pub const MAX_KEYS: usize = 10_000;
+pub const MAX_DURATION_MS: i64 = 3_600_000;
 pub const MAX_DOCUMENT_BYTES: usize = 2_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,18 +40,111 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
         .get("markers")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| invalid("document", "markers are missing"))?;
-    if markers.len() > MAX_MARKERS {
-        return Err(invalid("document", "too many markers on one board"));
+    let lines = optional_array(&value, "lines")?;
+    let areas = optional_array(&value, "areas")?;
+    if markers.len() + lines.len() + areas.len() > MAX_ENTITIES {
+        return Err(invalid("document", "too many items on one board"));
     }
     for m in markers {
-        let x = m.pointer("/position/x").and_then(serde_json::Value::as_f64);
-        let y = m.pointer("/position/y").and_then(serde_json::Value::as_f64);
-        match (x, y) {
-            (Some(x), Some(y)) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => {}
-            _ => return Err(invalid("document", "a marker is outside the map")),
+        check_point(m.get("position"))?;
+    }
+    for l in lines {
+        check_point(l.get("from"))?;
+        check_point(l.get("to"))?;
+    }
+    for a in areas {
+        check_point(a.get("center"))?;
+        let r = a.get("radius").and_then(serde_json::Value::as_f64);
+        match r {
+            Some(r) if r > 0.0 && r <= 0.5 => {}
+            _ => {
+                return Err(invalid(
+                    "document",
+                    "an area radius must be between 0 and 0.5",
+                ));
+            }
         }
     }
+    if let Some(timeline) = value.get("timeline") {
+        check_timeline(timeline)?;
+    }
     Ok(value)
+}
+
+fn optional_array<'a>(
+    value: &'a serde_json::Value,
+    key: &'static str,
+) -> CoreResult<&'a [serde_json::Value]> {
+    match value.get(key) {
+        None => Ok(&[]),
+        Some(v) => v
+            .as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| invalid("document", "a list in the board is malformed")),
+    }
+}
+
+fn check_point(p: Option<&serde_json::Value>) -> CoreResult<()> {
+    let x = p
+        .and_then(|p| p.get("x"))
+        .and_then(serde_json::Value::as_f64);
+    let y = p
+        .and_then(|p| p.get("y"))
+        .and_then(serde_json::Value::as_f64);
+    match (x, y) {
+        (Some(x), Some(y)) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => Ok(()),
+        _ => Err(invalid("document", "an item is outside the map")),
+    }
+}
+
+/// Timeline keys are whole milliseconds, strictly increasing per track, inside the duration.
+fn check_timeline(timeline: &serde_json::Value) -> CoreResult<()> {
+    let duration = timeline
+        .get("durationMs")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| invalid("document", "the timeline duration is missing"))?;
+    if !(0..=MAX_DURATION_MS).contains(&duration) {
+        return Err(invalid("document", "the timeline duration is out of range"));
+    }
+    let tracks = timeline
+        .get("tracks")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| invalid("document", "timeline tracks are missing"))?;
+    let mut total_keys = 0usize;
+    for track in tracks {
+        if track
+            .get("entityId")
+            .and_then(serde_json::Value::as_str)
+            .is_none()
+        {
+            return Err(invalid("document", "a track has no item"));
+        }
+        let keys = track
+            .get("keys")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| invalid("document", "a track has no keys"))?;
+        total_keys += keys.len();
+        let mut previous: Option<i64> = None;
+        for k in keys {
+            let at = k.get("atMs").and_then(serde_json::Value::as_i64);
+            match at {
+                Some(t) if (0..=duration).contains(&t) && previous.is_none_or(|p| t > p) => {
+                    previous = Some(t)
+                }
+                _ => {
+                    return Err(invalid(
+                        "document",
+                        "keyframes must be in order inside the timeline",
+                    ));
+                }
+            }
+            check_point(k.get("position"))?;
+        }
+    }
+    if total_keys > MAX_KEYS {
+        return Err(invalid("document", "too many keyframes on one board"));
+    }
+    Ok(())
 }
 
 fn invalid(field: &'static str, reason: &str) -> CoreError {

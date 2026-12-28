@@ -16,7 +16,8 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 
 ## Commands that were run
 
-- `cargo test -p coach-core`: 28 passed (after board migration 3).
+- `cargo test -p coach-core`: 29 passed (after board validation for lines, areas and timeline).
+- `npx vitest run`: 90 passed.
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings`: clean.
 - `npm run build` (tsc strict + vite build): passes.
@@ -38,5 +39,8 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - `src/features/tactical/BoardView.tsx`: SVG board on a generic placeholder grid (no licensed map art). Click to place, drag to move, Delete, Ctrl+Z / Ctrl+Shift+Z, Escape cancels a drag. Verified in the native window (placement and drag).
 - Board persistence: migration 3 (`tactical_document`, one board per strategy, revisioned, stale writes rejected). Validation refuses newer schemas, bad coordinates and more than 500 markers. `src/features/tactical/BoardView.tsx` opens per strategy from the editor's "Open board" button. Saves 750 ms after the last edit and on leaving the tab. Verified in the native window: markers survived a restart (DB row, revision 1). A board from a newer app opens read-only.
 - Inspector for the selected marker (label, exact X and Y), Bring to front, snapping to 2.5% grid (Shift disables it). 
-- Still not built: lines, arrows and areas, a layers panel with visibility, multi-select marquee, copy and paste, the board's own undo history is not persisted, and a full pass on keyboard and screenshots at 1920×1080 and 125/150%.
+- Lines, arrows and circular areas with a radius inspector. Layers panel that hides and shows layers. Marquee and Shift multi-select. Ctrl+C, Ctrl+V and Ctrl+D. Tool keys V, M, L, A, Q. Validation covers every new part.
+- Still not built: a full pass on keyboard and screenshots at 1920×1080 and 125/150%, and polygon areas. Undo history is in memory and is not saved to disk.
 - Tests: 28 Rust tests cover the board store (create, revision, stale write, restart, unknown strategy, the FK delete guard, validation) and the upgrade from schema 2. 73 frontend tests cover board edits, history and inspector ordering.
+
+| T11 | partial | Editor / tactical/timeline | `src/features/tactical/timeline.ts`: pure scene-at-time, half-open intervals, holds across gaps, backward seeking equal to direct evaluation. Board keyframes saved and validated. Not yet: named stages, speed, sync points, cycle rejection, trim handles. |

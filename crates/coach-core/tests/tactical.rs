@@ -116,7 +116,7 @@ fn validation_refuses_bad_boards() {
     );
     let many = format!(
         r#"{{"schemaVersion":1,"markers":[{}]}}"#,
-        vec![r#"{"position":{"x":0.1,"y":0.1}}"#; 501].join(",")
+        vec![r#"{"position":{"x":0.1,"y":0.1}}"#; 1001].join(",")
     );
     assert!(validate_board_json(&many).is_err());
     assert!(validate_board_json(ONE).is_ok());
@@ -152,4 +152,31 @@ fn schema_two_install_upgrades_to_board_storage_without_losing_strategies() {
     );
     store.save_board(&id, 0, ONE, 5).unwrap();
     assert_eq!(store.get_board(&id).unwrap().unwrap().revision, 1);
+}
+
+#[test]
+fn validation_checks_lines_areas_and_timeline() {
+    let ok = r##"{"schemaVersion":1,"markers":[],"lines":[{"from":{"x":0.1,"y":0.1},"to":{"x":0.9,"y":0.9}}],"areas":[{"center":{"x":0.5,"y":0.5},"radius":0.1}],"timeline":{"durationMs":10000,"tracks":[{"entityId":"m1","keys":[{"atMs":0,"position":{"x":0.1,"y":0.1}},{"atMs":2000,"position":{"x":0.2,"y":0.2}}]}]}}"##;
+    assert!(validate_board_json(ok).is_ok());
+    assert!(
+        validate_board_json(&ok.replace("\"x\":0.9", "\"x\":1.9")).is_err(),
+        "line end off the map"
+    );
+    assert!(
+        validate_board_json(&ok.replace("\"radius\":0.1", "\"radius\":0")).is_err(),
+        "zero radius"
+    );
+    assert!(
+        validate_board_json(&ok.replace("\"atMs\":2000", "\"atMs\":0")).is_err(),
+        "keys not increasing"
+    );
+    assert!(
+        validate_board_json(&ok.replace("\"atMs\":2000", "\"atMs\":20000")).is_err(),
+        "key past the end"
+    );
+    assert!(
+        validate_board_json(&ok.replace("\"atMs\":2000", "\"atMs\":2.5")).is_err(),
+        "fractional time"
+    );
+    assert!(validate_board_json(&ok.replace("\"durationMs\":10000", "\"durationMs\":-1")).is_err());
 }
