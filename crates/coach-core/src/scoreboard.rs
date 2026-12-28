@@ -417,3 +417,8 @@ pub fn match_players(
         })
         .collect()
 }
+
+/// The downloadable CSV template: the header names the import recognizes, with no rows. A blank
+/// cell is unavailable, and a typed 0 is a known zero. Percentages need a % sign.
+pub const TEMPLATE_CSV: &str =
+    "Player,Kills,Deaths,Assists,Rounds,Damage,ACS,KAST rounds,First kills,First deaths,KAST\n";

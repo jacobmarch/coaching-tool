@@ -53,3 +53,22 @@ fn now_ms() -> i64 {
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
 }
+
+/// Undoes one batch. Rows changed since by a later batch or a manual edit are kept.
+/// Returns (restored, kept).
+#[tauri::command]
+pub async fn scoreboard_undo(
+    db: State<'_, DbWorker>,
+    batch_id: String,
+) -> Result<(usize, usize), WireError> {
+    let now = now_ms();
+    db.run(move |s| s.undo_scoreboard_batch(&batch_id, now))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+/// The CSV template to download: the recognized headers and no rows.
+#[tauri::command]
+pub fn scoreboard_template() -> &'static str {
+    coach_core::scoreboard::TEMPLATE_CSV
+}

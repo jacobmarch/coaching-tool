@@ -334,6 +334,30 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     },
+    Migration {
+        version: 15,
+        sql: r#"
+        -- The row as it was before each batch wrote it, so undoing a batch restores exactly that.
+        -- written_revision is the revision the batch left behind; a later edit changes it and the
+        -- undo leaves that row alone.
+        CREATE TABLE scoreboard_change (
+            batch_id TEXT NOT NULL REFERENCES scoreboard_batch(id),
+            map_id TEXT NOT NULL,
+            player_id TEXT NOT NULL,
+            was_new INTEGER NOT NULL CHECK (was_new IN (0, 1)),
+            prior_kills INTEGER, prior_deaths INTEGER, prior_assists INTEGER,
+            prior_rounds_played INTEGER, prior_damage INTEGER, prior_combat_score INTEGER,
+            prior_kast_rounds INTEGER, prior_first_kills INTEGER, prior_first_deaths INTEGER,
+            prior_kast_fraction REAL,
+            prior_source TEXT,
+            prior_batch_id TEXT,
+            prior_manual INTEGER,
+            prior_revision INTEGER,
+            written_revision INTEGER NOT NULL,
+            PRIMARY KEY (batch_id, player_id)
+        );
+        "#,
+    },
 ];
 
 impl Store {

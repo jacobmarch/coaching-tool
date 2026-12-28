@@ -47,6 +47,19 @@ const FIELD_NAMES: [&str; 10] = [
 ];
 
 impl Stats {
+    const EMPTY: Stats = Stats {
+        kills: None,
+        deaths: None,
+        assists: None,
+        rounds_played: None,
+        damage: None,
+        combat_score: None,
+        kast_rounds: None,
+        first_kills: None,
+        first_deaths: None,
+        kast_fraction: None,
+    };
+
     fn of(l: &ScoreLine) -> Self {
         Self {
             kills: l.kills,
@@ -347,6 +360,27 @@ impl Store {
                 Some(c) => c.merged_with(&incoming),
                 None => incoming,
             };
+            let prior = tx
+                .query_row(
+                    "SELECT source, batch_id, manual, revision FROM player_map_stat WHERE map_id = ?1 AND player_id = ?2",
+                    params![map_id, player_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)),
+                )
+                .optional()?;
+            let before = cur.unwrap_or(Stats::EMPTY);
+            tx.execute(
+                "INSERT INTO scoreboard_change (batch_id, map_id, player_id, was_new,
+                    prior_kills, prior_deaths, prior_assists, prior_rounds_played, prior_damage, prior_combat_score,
+                    prior_kast_rounds, prior_first_kills, prior_first_deaths, prior_kast_fraction,
+                    prior_source, prior_batch_id, prior_manual, prior_revision, written_revision)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                params![batch_id, map_id, player_id, i64::from(is_new),
+                    before.kills, before.deaths, before.assists, before.rounds_played, before.damage, before.combat_score,
+                    before.kast_rounds, before.first_kills, before.first_deaths, before.kast_fraction,
+                    prior.as_ref().map(|p| p.0.clone()), prior.as_ref().and_then(|p| p.1.clone()),
+                    prior.as_ref().map(|p| p.2), prior.as_ref().map(|p| p.3),
+                    if is_new { 1 } else { (prior.as_ref().map(|p| p.3).unwrap_or(0)) + 1 }],
+            )?;
             if is_new {
                 tx.execute(
                     "INSERT INTO player_map_stat (map_id, player_id, kills, deaths, assists, rounds_played, damage, combat_score,
@@ -417,4 +451,120 @@ impl Store {
             )
             .optional()?)
     }
+
+    /// Undoes a batch. A row still exactly as this batch left it is restored to its prior state, or
+    /// removed if the batch created it. A row changed since, by a later batch or a manual edit, is
+    /// left alone and counted as kept, so later work is never destroyed. Returns (restored, kept).
+    pub fn undo_scoreboard_batch(
+        &mut self,
+        batch_id: &str,
+        now_ms: i64,
+    ) -> CoreResult<(usize, usize)> {
+        let tx = self.conn_mut().transaction()?;
+        let undone: Option<Option<i64>> = tx
+            .query_row(
+                "SELECT undone_at_ms FROM scoreboard_batch WHERE id = ?1",
+                params![batch_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match undone {
+            None => return Err(CoreError::NotFound { entity: "batch" }),
+            Some(Some(_)) => {
+                return Err(CoreError::Validation {
+                    field: "batch",
+                    reason: "this batch was already undone".into(),
+                });
+            }
+            Some(None) => {}
+        }
+        let changes: Vec<ChangeRow> = {
+            let mut stmt = tx.prepare(
+                "SELECT map_id, player_id, was_new, written_revision,
+                    prior_kills, prior_deaths, prior_assists, prior_rounds_played, prior_damage, prior_combat_score,
+                    prior_kast_rounds, prior_first_kills, prior_first_deaths, prior_kast_fraction,
+                    prior_source, prior_batch_id, prior_manual, prior_revision
+                 FROM scoreboard_change WHERE batch_id = ?1",
+            )?;
+            stmt.query_map(params![batch_id], |r| {
+                Ok(ChangeRow {
+                    map_id: r.get(0)?,
+                    player_id: r.get(1)?,
+                    was_new: r.get::<_, i64>(2)? == 1,
+                    written_revision: r.get(3)?,
+                    prior: Stats {
+                        kills: r.get(4)?,
+                        deaths: r.get(5)?,
+                        assists: r.get(6)?,
+                        rounds_played: r.get(7)?,
+                        damage: r.get(8)?,
+                        combat_score: r.get(9)?,
+                        kast_rounds: r.get(10)?,
+                        first_kills: r.get(11)?,
+                        first_deaths: r.get(12)?,
+                        kast_fraction: r.get(13)?,
+                    },
+                    prior_source: r.get(14)?,
+                    prior_batch_id: r.get(15)?,
+                    prior_manual: r.get::<_, Option<i64>>(16)?.unwrap_or(0),
+                    prior_revision: r.get::<_, Option<i64>>(17)?.unwrap_or(1),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
+        let (mut restored, mut kept) = (0usize, 0usize);
+        for c in changes {
+            let current: Option<(i64, Option<String>)> = tx
+                .query_row(
+                    "SELECT revision, batch_id FROM player_map_stat WHERE map_id = ?1 AND player_id = ?2",
+                    params![c.map_id, c.player_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let untouched = matches!(&current, Some((rev, b)) if *rev == c.written_revision && b.as_deref() == Some(batch_id));
+            if !untouched {
+                kept += 1;
+                continue;
+            }
+            if c.was_new {
+                tx.execute(
+                    "DELETE FROM player_map_stat WHERE map_id = ?1 AND player_id = ?2",
+                    params![c.map_id, c.player_id],
+                )?;
+            } else {
+                let p = c.prior;
+                tx.execute(
+                    "UPDATE player_map_stat SET kills = ?3, deaths = ?4, assists = ?5, rounds_played = ?6, damage = ?7, combat_score = ?8,
+                        kast_rounds = ?9, first_kills = ?10, first_deaths = ?11, kast_fraction = ?12, source = ?13, batch_id = ?14,
+                        manual = ?15, revision = ?16, updated_at_ms = ?17
+                     WHERE map_id = ?1 AND player_id = ?2",
+                    params![
+                        c.map_id, c.player_id, p.kills, p.deaths, p.assists, p.rounds_played, p.damage, p.combat_score,
+                        p.kast_rounds, p.first_kills, p.first_deaths, p.kast_fraction,
+                        c.prior_source, c.prior_batch_id, c.prior_manual, c.prior_revision + 1, now_ms
+                    ],
+                )?;
+            }
+            restored += 1;
+        }
+        tx.execute(
+            "UPDATE scoreboard_batch SET undone_at_ms = ?2 WHERE id = ?1",
+            params![batch_id, now_ms],
+        )?;
+        tx.commit()?;
+        Ok((restored, kept))
+    }
+}
+
+/// One row of a batch's change log, as the batch left it and as it was before.
+struct ChangeRow {
+    map_id: String,
+    player_id: String,
+    was_new: bool,
+    written_revision: i64,
+    prior: Stats,
+    prior_source: Option<String>,
+    prior_batch_id: Option<String>,
+    prior_manual: i64,
+    prior_revision: i64,
 }
