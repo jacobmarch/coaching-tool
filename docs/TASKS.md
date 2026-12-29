@@ -139,3 +139,9 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Commands: `cargo test -p coach-core` (152 passing, including `analytics`, `film`, `observations`); `npx vitest run` (136 passing); `npx tsc --noEmit`; `npm run build`; `cargo clippy --workspace --all-targets -- -D warnings`.
 - Unverified: real YouTube playback in the packaged app and seeking through the widget API (no network to youtube.com here); Windows installed-app behaviour.
 - Deferred: observation reconciliation; reported ADR and KAST columns (the table stores raw damage only, so the source-reported ADR fallback in section 7 is not used yet); attempt-side jump to its clip in the playbook UI; analytics screens (T20).
+
+## Checks on the final commit (T17 to T19)
+
+- CI run 52414968401 on the lint-fix commit: Ubuntu checks passed, and the Windows package job passed (MSI and NSIS built; not installed on a Windows machine).
+- Native window under Xvfb: Film Room added a synthetic video, a map segment and a typed-time marker (90000 ms); the player showed the silent-failure message; data survived a quit and relaunch. Notes: create with Markdown preview, archive and restore checked.
+- Not checked in the native window in this pass: round detail fields, note promotion, playback and seeking (youtube.com is refused by this session's network), observation form submission.
