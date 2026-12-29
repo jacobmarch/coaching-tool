@@ -141,10 +141,8 @@ pub fn read_scoreboard_png(engine: &dyn OcrEngine, png: &[u8]) -> CoreResult<Ocr
         let mut cells = Vec::new();
         for (col, (text, conf)) in row.iter().enumerate() {
             let mut reason = None;
-            if let Some(c) = conf {
-                if *c < LOW_CONFIDENCE {
-                    reason = Some(format!("low confidence ({:.0}%)", c * 100.0));
-                }
+            if let Some(c) = conf.filter(|c| *c < LOW_CONFIDENCE) {
+                reason = Some(format!("low confidence ({:.0}%)", c * 100.0));
             }
             // Digits mixed with letters, such as "1O" or "l2", are the usual misreads in numbers.
             // Header row (line 0) and the first column (player names) are exempt.
