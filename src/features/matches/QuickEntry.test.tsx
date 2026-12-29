@@ -58,6 +58,8 @@ const session: SessionRow = {
   kind: "scrim",
   playedOn: "2026-12-28",
   maps: [["map_1", 1, "Ascent"]],
+  roundsWon: 0,
+  roundsLost: 0,
 };
 
 function reply(over: Partial<MapReply["state"]> = {}, extra: Partial<MapReply> = {}): MapReply {

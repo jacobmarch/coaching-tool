@@ -19,6 +19,9 @@ pub struct SessionRow {
     pub kind: SessionKind,
     pub played_on: String,
     pub maps: Vec<(String, i64, String)>,
+    /// Rounds won and lost across all maps of the session. Unknown rounds are not counted.
+    pub rounds_won: i64,
+    pub rounds_lost: i64,
 }
 
 impl Store {
@@ -166,8 +169,24 @@ impl Store {
         let mut maps_stmt = self.conn().prepare(
             "SELECT id, map_no, map_name FROM match_map WHERE session_id = ?1 ORDER BY map_no",
         )?;
+        let mut totals_stmt = self.conn().prepare(
+            "SELECT m.session_id, \
+                    SUM(CASE WHEN r.outcome = 'win' THEN 1 ELSE 0 END), \
+                    SUM(CASE WHEN r.outcome = 'loss' THEN 1 ELSE 0 END) \
+             FROM match_round r JOIN match_map m ON m.id = r.map_id \
+             GROUP BY m.session_id",
+        )?;
+        let totals: std::collections::HashMap<String, (i64, i64)> = totals_stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    (r.get::<_, i64>(1)?, r.get::<_, i64>(2)?),
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
         let mut out = Vec::with_capacity(heads.len());
         for (id, name, opponent, kind, played_on) in heads {
+            let (rounds_won, rounds_lost) = totals.get(&id).copied().unwrap_or((0, 0));
             let maps = maps_stmt
                 .query_map(params![id], |r| {
                     Ok((
@@ -184,6 +203,8 @@ impl Store {
                 kind,
                 played_on,
                 maps,
+                rounds_won,
+                rounds_lost,
             });
         }
         Ok(out)

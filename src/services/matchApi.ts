@@ -72,6 +72,9 @@ export interface SessionRow {
   kind: SessionKind;
   playedOn: string;
   maps: [string, number, string][];
+  /** Rounds won and lost across the session's maps. */
+  roundsWon: number;
+  roundsLost: number;
 }
 
 export const matchApi = {

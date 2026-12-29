@@ -237,6 +237,7 @@ export function QuickEntry({
                     <span style={{ fontWeight: 600 }}>{s.name} <span style={{ fontWeight: 400, color: "#a0a7b4" }}>vs {s.opponent || "unknown"}</span></span>
                     <span style={{ fontSize: 12, color: "#a0a7b4" }}>
                       {formatDate(s.playedOn)} · {s.kind} · {s.maps.length} {s.maps.length === 1 ? "map" : "maps"}
+                      {s.roundsWon + s.roundsLost > 0 && ` · rounds ${s.roundsWon}–${s.roundsLost}`}
                     </span>
                   </button>
                 </li>
