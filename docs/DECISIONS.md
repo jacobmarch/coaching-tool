@@ -144,3 +144,7 @@ Note reads use `prepare_cached` for the per-note queries. Matching all 10,000 no
 ## Synthetic scale seed refuses non-empty databases (2026-12-29)
 
 `examples/synthetic_scale.rs seed` refuses to write when the database already has strategies, so synthetic rows never mix into a real workspace. It writes synthetic names only.
+
+## Screenshot reading uses Windows text recognition, not Tesseract (2026-12-29)
+
+The first Windows run on the synthetic scoreboard (`src-tauri/tests/fixtures/scoreboard_synthetic.png`) read every data cell exactly (18 of 18). It dropped two short header words ("A" and "ACS"), so the header had four cells instead of six. The import parser rejects a row whose cell count differs from the header, so the preview shows the rows as problems and nothing is committed silently. Tesseract is not needed for this case: it would add a native library and a traineddata file to the installer, and Windows text recognition is already on the PC with no network use. Revisit Tesseract if header words keep dropping on real screenshots. Results go only into the paste preview; nothing is saved automatically.

@@ -87,6 +87,9 @@ mod tests {
         "Charlie\t7\t10\t5\t176\t10",
     ];
 
+    /// Counts cells that match the expected table, row by row. The header row is reported
+    /// separately: Windows OCR can drop short header words, and the import then shows a row
+    /// problem (a cell count that differs from the header), so nothing is committed silently.
     #[test]
     fn reads_synthetic_scoreboard_image() {
         let png = include_bytes!("../tests/fixtures/scoreboard_synthetic.png");
@@ -94,24 +97,35 @@ mod tests {
             read_scoreboard_png(&WindowsOcr, png).expect("Windows OCR should read the fixture");
         println!("OCR text:\n{}", import.text);
         let got: Vec<&str> = import.text.lines().collect();
-        let mut total = 0;
-        let mut correct = 0;
+        let mut data_total = 0;
+        let mut data_correct = 0;
+        let mut header_total = 0;
+        let mut header_correct = 0;
         for (row, expected) in EXPECTED.iter().enumerate() {
             let want: Vec<&str> = expected.split('\t').collect();
             let have: Vec<&str> = got
                 .get(row)
                 .map_or_else(Vec::new, |l| l.split('\t').collect());
+            let mut correct = 0;
             for (col, w) in want.iter().enumerate() {
-                total += 1;
                 if have.get(col) == Some(w) {
                     correct += 1;
                 }
             }
+            if row == 0 {
+                header_total += want.len();
+                header_correct += correct;
+            } else {
+                data_total += want.len();
+                data_correct += correct;
+            }
         }
-        println!("cell accuracy: {correct} of {total} cells");
-        assert!(
-            correct * 100 >= total * 95,
-            "only {correct} of {total} cells were read correctly"
+        println!(
+            "data cells: {data_correct} of {data_total}; header cells: {header_correct} of {header_total}"
+        );
+        assert_eq!(
+            data_correct, data_total,
+            "every data cell must be read exactly"
         );
     }
 }
