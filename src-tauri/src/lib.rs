@@ -16,6 +16,8 @@ mod commands_observations;
 mod commands_practice;
 mod commands_roster;
 mod commands_scoreboard;
+mod commands_search;
+mod commands_settings;
 mod commands_startup;
 mod worker;
 
@@ -88,6 +90,8 @@ pub fn run() {
             commands_export::export_strategy_pdf,
             commands_export::export_write_png,
             commands_export::export_save_copy,
+            commands_search::search_global,
+            commands_settings::app_info,
             commands_export::strategy_import_json,
             commands_development::rubric_info,
             commands_development::player_profile,

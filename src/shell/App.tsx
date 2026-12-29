@@ -11,6 +11,10 @@ import { ProfileScreen } from "../features/development/ProfileScreen";
 import { PracticeScreen } from "../features/practice/PracticeScreen";
 import { ReconciliationScreen } from "../features/observations/ReconciliationScreen";
 import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
+import { STRATEGIES_CHANGED_EVENT } from "./strategyEvents";
+import { KIND_LABELS, searchApi, type SearchHit } from "../services/searchApi";
+import { HomeScreen, type HomeTarget } from "../features/home/HomeScreen";
+import { SettingsScreen } from "../features/settings/SettingsScreen";
 import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
@@ -33,6 +37,8 @@ const PROFILES_TAB = "profiles";
 const RECONCILE_TAB = "reconcile";
 const BACKUP_TAB = "backup";
 const PRACTICE_TAB = "practice";
+const HOME_TAB = "home";
+const SETTINGS_TAB = "settings";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
 
@@ -85,6 +91,7 @@ function Workspace() {
   const [listError, setListError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [paletteIndex, setPaletteIndex] = useState(0);
 
   const refresh = async () => {
@@ -95,6 +102,12 @@ function Workspace() {
       setListError(isWireError(e) ? e.message : "Could not load strategies.");
     }
   };
+
+  useEffect(() => {
+    const onChanged = () => void refresh();
+    window.addEventListener(STRATEGIES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(STRATEGIES_CHANGED_EVENT, onChanged);
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -124,6 +137,31 @@ function Workspace() {
     }
   };
 
+  // Search as the coach types. Each change cancels the pending request, so a late reply never
+  // replaces the results for a newer query.
+  useEffect(() => {
+    const q = paletteQuery.trim();
+    if (q === "") {
+      setSearchHits([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchApi
+        .global(q)
+        .then((hits) => {
+          if (!cancelled) setSearchHits(hits);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchHits([]);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [paletteQuery]);
+
   // Scoped shortcuts. Ctrl+N creates, Ctrl+B toggles the sidebar, Ctrl+W closes the active tab.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -151,18 +189,37 @@ function Workspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const paletteItems = filterPalette(
-    (strategies ?? []).map((s) => ({ id: s.id, title: s.name, detail: `${s.map || "No map"} · ${s.side}` })),
-    paletteQuery,
-  );
-
-  const openFromPalette = (id: string) => {
+  // Palette entries. An empty query lists strategies; a query searches every kind on the server.
+  interface PaletteEntry {
+    key: string;
+    title: string;
+    detail: string;
+    open: () => void;
+  }
+  const openTabFromPalette = (id: string) => {
     dispatch({ type: "open", id });
     setPaletteOpen(false);
   };
+  const openHit = (hit: SearchHit) => {
+    const target =
+      hit.kind === "strategy" ? hit.id : hit.kind === "player" ? PROFILES_TAB : hit.kind === "practice" ? PRACTICE_TAB : MATCHES_TAB;
+    openTabFromPalette(target);
+  };
+  const paletteItems: PaletteEntry[] =
+    paletteQuery.trim() === ""
+      ? filterPalette(
+          (strategies ?? []).map((s) => ({ id: s.id, title: s.name, detail: `${s.map || "No map"} · ${s.side}` })),
+          "",
+        ).map((item) => ({ key: `strategy-${item.id}`, title: item.title, detail: item.detail, open: () => openTabFromPalette(item.id) }))
+      : searchHits.map((hit) => ({
+          key: `${hit.kind}-${hit.id}`,
+          title: hit.title,
+          detail: hit.detail && hit.detail !== KIND_LABELS[hit.kind] ? `${KIND_LABELS[hit.kind]} · ${hit.detail}` : KIND_LABELS[hit.kind],
+          open: () => openHit(hit),
+        }));
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === PROFILES_TAB ? "Profiles" : id === RECONCILE_TAB ? "Needs review" : id === BACKUP_TAB ? "Backup" : id === PRACTICE_TAB ? "Practice" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === PROFILES_TAB ? "Profiles" : id === RECONCILE_TAB ? "Needs review" : id === BACKUP_TAB ? "Backup" : id === PRACTICE_TAB ? "Practice" : id === HOME_TAB ? "Home" : id === SETTINGS_TAB ? "Settings" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -204,7 +261,7 @@ function Workspace() {
               if (e.key === "Escape") setPaletteOpen(false);
               if (e.key === "ArrowDown") setPaletteIndex((i) => moveHighlight(i, 1, paletteItems.length));
               if (e.key === "ArrowUp") setPaletteIndex((i) => moveHighlight(i, -1, paletteItems.length));
-              if (e.key === "Enter" && paletteItems[paletteIndex]) openFromPalette(paletteItems[paletteIndex].id);
+              if (e.key === "Enter" && paletteItems[paletteIndex]) paletteItems[paletteIndex]?.open();
             }}
           >
             <input
@@ -220,20 +277,20 @@ function Workspace() {
             <ul role="listbox" aria-label="Matches">
               {paletteItems.map((item, i) => (
                 <li
-                  key={item.id}
+                  key={item.key}
                   role="option"
                   aria-selected={i === paletteIndex}
                   className={styles.paletteItem}
                   data-highlight={i === paletteIndex ? "true" : undefined}
                   onMouseEnter={() => setPaletteIndex(i)}
-                  onClick={() => openFromPalette(item.id)}
+                  onClick={() => item.open()}
                 >
                   <span>{item.title}</span>
                   <span className={styles.itemMeta}>{item.detail}</span>
                 </li>
               ))}
             </ul>
-            {paletteItems.length === 0 && <p className={styles.muted}>No strategies match.</p>}
+            {paletteItems.length === 0 && <p className={styles.muted}>Nothing matches.</p>}
           </div>
         </div>
       )}
@@ -249,7 +306,9 @@ function Workspace() {
           <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
           <Button onClick={() => dispatch({ type: "open", id: ANALYTICS_TAB })}>Analytics</Button>
           <Button onClick={() => dispatch({ type: "open", id: PROFILES_TAB })}>Profiles</Button>
+          <Button onClick={() => dispatch({ type: "open", id: HOME_TAB })}>Home</Button>
           <Button onClick={() => dispatch({ type: "open", id: PRACTICE_TAB })}>Practice</Button>
+          <Button onClick={() => dispatch({ type: "open", id: SETTINGS_TAB })}>Settings</Button>
           <Button onClick={() => dispatch({ type: "open", id: RECONCILE_TAB })}>Needs review</Button>
           <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
           {tabs.openIds.map((id) => (
@@ -294,6 +353,17 @@ function Workspace() {
             <ProfileScreen />
           ) : tabs.activeId === PRACTICE_TAB ? (
             <PracticeScreen />
+          ) : tabs.activeId === HOME_TAB ? (
+            <HomeScreen
+              onCreateStrategy={() => void createStrategy()}
+              onOpen={(target: HomeTarget) => {
+                if (target.kind === "strategy") dispatch({ type: "open", id: target.id });
+                else if (target.kind === "practice") dispatch({ type: "open", id: PRACTICE_TAB });
+                else dispatch({ type: "open", id: PROFILES_TAB });
+              }}
+            />
+          ) : tabs.activeId === SETTINGS_TAB ? (
+            <SettingsScreen />
           ) : tabs.activeId === RECONCILE_TAB ? (
             <ReconciliationScreen />
           ) : tabs.activeId === BACKUP_TAB ? (

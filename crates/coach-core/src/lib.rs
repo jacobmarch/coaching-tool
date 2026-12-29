@@ -27,6 +27,7 @@ mod roster_storage;
 pub mod round_detail;
 pub mod scoreboard;
 pub mod scoreboard_store;
+pub mod search;
 pub mod startup;
 pub mod storage;
 pub mod strategy;

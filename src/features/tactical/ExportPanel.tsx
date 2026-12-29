@@ -7,6 +7,7 @@ import { Button } from "../../ui/Button";
 import { exportApi, type ExportedFile } from "../../services/exportApi";
 import type { BoardDoc } from "./board";
 import { svgToPngBytes } from "./png";
+import { notifyStrategiesChanged } from "../../shell/strategyEvents";
 import { boardSvg, svgDataUrl } from "./sheet";
 
 function messageOf(e: unknown): string {
@@ -74,6 +75,7 @@ export function ExportPanel({
       const s = await exportApi.importJson(importText);
       setImportNote(`Imported as "${s.name}"${s.boardImported ? ` with its board (${s.abilities} abilities)` : ""}. Open it from the Playbook list.`);
       setImportText("");
+      notifyStrategiesChanged();
     } catch (e) {
       setImportNote(messageOf(e));
     }
