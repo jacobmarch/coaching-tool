@@ -58,4 +58,5 @@ export const filmApi = {
   markersForPlayer: (playerId: string) => invoke<Marker[]>("film_markers_for_player", { playerId }),
   saveMarker: (input: MarkerInput) => invoke<Marker>("film_marker_save", { input }),
   deleteMarker: (id: string) => invoke<void>("film_marker_delete", { id }),
+  markerObservationCount: (markerId: string) => invoke<number>("film_marker_observation_count", { markerId }),
 };
