@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { fittedRect, screenToImage, type Point } from "./geometry";
-import { addPicture, calibrationFromTwoPoints, mapAspect, removePicture, withBackground, withCalibration, type BoardBackground, type BoardCalibration, type BoardPicture } from "./board";
+import { addPicture, calibrationFromTwoPoints, mapAspect, removePicture, setPicture, withBackground, withCalibration, type BoardBackground, type BoardCalibration, type BoardPicture } from "./board";
+import { PictureFields } from "./PictureFields";
 import { MapPictureControls } from "./MapPictureControls";
 import { Button } from "../../ui/Button";
 import { boardApi } from "../../services/boardApi";
@@ -126,11 +127,16 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const [scaleProblem, setScaleProblem] = useState<string | null>(null);
   const [placing, setPlacing] = useState<{ sha: string; widthPx: number; heightPx: number } | null>(null);
   const [pictureUrls, setPictureUrls] = useState<Record<string, string>>({});
+  const [selectedPicture, setSelectedPicture] = useState<string | null>(null);
+  // Hashes of pictures the board uses whose files could not be read, shown instead of a blank map.
+  const [missingPictures, setMissingPictures] = useState<string[]>([]);
   const [readonlyReason, setReadonlyReason] = useState("");
   const [saveText, setSaveText] = useState("Saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ last: Point; ids: Set<string> } | null>(null);
+  // A picture drag moves it or resizes it from its corner. Start and origin make each step absolute.
+  const pictureDragRef = useRef<{ id: string; mode: "move" | "resize"; start: Point; origin: BoardPicture } | null>(null);
   const drawRef = useRef<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point } | null>(null);
   const clipRef = useRef<BoardDoc | null>(null);
   const nextId = useRef(1);
@@ -271,7 +277,11 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
   const inside = (p: Point) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
 
-  const select = (ids: Set<string>) => setSelected(ids);
+  // Selecting marks or entities always clears a picture selection, and the reverse.
+  const select = (ids: Set<string>) => {
+    setSelected(ids);
+    setSelectedPicture(null);
+  };
 
   // Loads each lineup picture once, as a data URL, the first time the board shows it.
   useEffect(() => {
@@ -283,7 +293,9 @@ export function BoardView({ strategyId }: { strategyId: string }) {
         .then((url) => {
           if (!cancelled) setPictureUrls((urls) => ({ ...urls, [sha]: url }));
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!cancelled) setMissingPictures((list) => (list.includes(sha) ? list : [...list, sha]));
+        });
     }
     return () => {
       cancelled = true;
@@ -372,6 +384,16 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     svgRef.current?.setPointerCapture(e.pointerId);
   };
 
+  const onPictureDown = (e: ReactPointerEvent<SVGElement>, pic: BoardPicture, mode: "move" | "resize") => {
+    e.stopPropagation();
+    if (!writable || placing) return;
+    select(new Set());
+    setSelectedPicture(pic.id);
+    pictureDragRef.current = { id: pic.id, mode, start: pointer(e, false), origin: pic };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dispatch({ type: "begin" });
+  };
+
   const onEntityDown = (e: ReactPointerEvent<SVGGElement>, id: string) => {
     e.stopPropagation();
     if (!writable) return;
@@ -383,6 +405,20 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const pdrag = pictureDragRef.current;
+    if (pdrag) {
+      // Hold Shift to place by exact fractions; otherwise positions and widths snap to the 2.5% grid.
+      const raw = pointer(e, false);
+      const dx = raw.x - pdrag.start.x;
+      const dy = raw.y - pdrag.start.y;
+      const snap = (v: number) => (e.shiftKey ? v : Math.round(v / SNAP_STEP) * SNAP_STEP);
+      const patch =
+        pdrag.mode === "move"
+          ? { position: { x: snap(pdrag.origin.position.x + dx), y: snap(pdrag.origin.position.y + dy) } }
+          : { width: snap(pdrag.origin.width + dx) };
+      dispatch({ type: "update", fn: (d) => setPicture(d, pdrag.id, patch) });
+      return;
+    }
     const drag = dragRef.current;
     if (drag) {
       const p = pointer(e, true);
@@ -400,6 +436,12 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const onUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (pictureDragRef.current) {
+      pictureDragRef.current = null;
+      dispatch({ type: "end" });
+      scheduleSave();
+      return;
+    }
     if (dragRef.current) {
       dragRef.current = null;
       dispatch({ type: "end" });
@@ -432,6 +474,10 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const cancelAll = () => {
+    if (pictureDragRef.current) {
+      pictureDragRef.current = null;
+      dispatch({ type: "cancel" });
+    }
     if (dragRef.current) {
       dragRef.current = null;
       dispatch({ type: "cancel" });
@@ -458,7 +504,27 @@ export function BoardView({ strategyId }: { strategyId: string }) {
         cancelAll();
         setTool("select");
       } else if (e.key === "Delete" || e.key === "Backspace") {
-        if (!dragRef.current) deleteSelection();
+        if (selectedPicture) {
+          if (writable) {
+            commitPictureRemoval(selectedPicture);
+            setSelectedPicture(null);
+          }
+        } else if (!dragRef.current) deleteSelection();
+      } else if (selectedPicture && writable && !mod && e.key.startsWith("Arrow")) {
+        // Arrow keys nudge the selected picture: 0.5% of the board, or 2.5% with Shift.
+        e.preventDefault();
+        const step = e.shiftKey ? 0.025 : 0.005;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        const id = selectedPicture;
+        dispatch({
+          type: "commit",
+          fn: (d) => {
+            const pic = d.pictures.find((x) => x.id === id);
+            return pic ? setPicture(d, id, { position: { x: pic.position.x + dx, y: pic.position.y + dy } }) : d;
+          },
+        });
+        scheduleSave();
       } else if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? "redo" : "undo" });
@@ -511,7 +577,7 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     return () => window.removeEventListener("keydown", onKey);
     // Handlers read refs and the current selection, which is passed through the dependency list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, playhead, doc]);
+  }, [selected, selectedPicture, writable, playhead, doc]);
 
   const keyNow = () => {
     if (selected.size === 0) return;
@@ -581,6 +647,11 @@ export function BoardView({ strategyId }: { strategyId: string }) {
         onImageUrl={setPictureUrl}
         onPlace={(img) => setPlacing({ sha: img.sha256, widthPx: img.width, heightPx: img.height })}
       />
+      {missingPictures.length > 0 && (
+        <p role="alert" style={{ margin: "0 0 8px", color: "#ff8a80", fontSize: 13 }}>
+          {missingPictures.length === 1 ? "A picture" : `${missingPictures.length} pictures`} on this board could not be read: the file is missing from the app&apos;s files. The board keeps the reference, so nothing is lost, but the picture is not drawn.
+        </p>
+      )}
       {placing && (
         <p role="status" style={{ margin: "0 0 8px", color: "#a0a7b4", fontSize: 13 }}>
           Click the board to place the picture; its top-left corner goes where you click.{" "}
@@ -591,12 +662,27 @@ export function BoardView({ strategyId }: { strategyId: string }) {
         <ul aria-label="Pictures on the board" style={{ margin: "0 0 8px", paddingLeft: 18, fontSize: 13, color: "#a0a7b4" }}>
           {doc.pictures.map((pic, i) => (
             <li key={pic.id}>
-              Picture {i + 1} ({pic.widthPx}×{pic.heightPx}){" "}
-              {writable && (
-                <Button onClick={() => commitPictureRemoval(pic.id)}>Remove</Button>
+              <Button aria-pressed={selectedPicture === pic.id} onClick={() => { select(new Set()); setSelectedPicture(pic.id); }}>
+                Picture {i + 1} ({pic.widthPx}×{pic.heightPx})
+              </Button>{" "}
+              {writable && <Button onClick={() => commitPictureRemoval(pic.id)}>Remove</Button>}
+              {writable && selectedPicture === pic.id && (
+                <PictureFields
+                  key={`${pic.id}:${pic.position.x}:${pic.position.y}:${pic.width}`}
+                  pic={pic}
+                  onCommit={(change) => {
+                    dispatch({ type: "commit", fn: (d) => setPicture(d, pic.id, change) });
+                    scheduleSave();
+                  }}
+                />
               )}
             </li>
           ))}
+          {writable && selectedPicture === null && (
+            <li style={{ listStyle: "none", marginLeft: -18 }}>
+              Select a picture to edit it. Drag it to move, drag its blue corner to resize, or use the arrow keys (Shift for larger steps). Delete removes the selected picture.
+            </li>
+          )}
         </ul>
       )}
       <div aria-label="Map scale" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#a0a7b4" }}>
@@ -673,19 +759,42 @@ export function BoardView({ strategyId }: { strategyId: string }) {
           {doc.pictures.map((pic) => {
             const url = pictureUrls[pic.assetSha256];
             if (!url) return null;
+            const x = rect.x + pic.position.x * rect.width;
+            const y = rect.y + pic.position.y * rect.height;
             const w = pic.width * rect.width;
+            const h = w * (pic.heightPx / pic.widthPx);
+            const isSel = selectedPicture === pic.id;
             return (
-              <image
-                key={pic.id}
-                data-testid="lineup-picture"
-                href={url}
-                x={rect.x + pic.position.x * rect.width}
-                y={rect.y + pic.position.y * rect.height}
-                width={w}
-                height={w * (pic.heightPx / pic.widthPx)}
-                preserveAspectRatio="none"
-                pointerEvents="none"
-              />
+              <g key={pic.id}>
+                <image
+                  data-testid="lineup-picture"
+                  href={url}
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  preserveAspectRatio="none"
+                  pointerEvents={writable ? "visiblePainted" : "none"}
+                  style={{ cursor: writable ? "move" : undefined }}
+                  onPointerDown={(e) => onPictureDown(e, pic, "move")}
+                />
+                {isSel && (
+                  <rect x={x} y={y} width={w} height={h} fill="none" stroke="#67a8ff" strokeWidth={2} strokeDasharray="6 4" pointerEvents="none" />
+                )}
+                {isSel && writable && (
+                  <rect
+                    data-testid="picture-handle"
+                    x={x + w - 7}
+                    y={y + h - 7}
+                    width={14}
+                    height={14}
+                    fill="#67a8ff"
+                    stroke="#0b0d10"
+                    style={{ cursor: "nwse-resize" }}
+                    onPointerDown={(e) => onPictureDown(e, pic, "resize")}
+                  />
+                )}
+              </g>
             );
           })}
           {[0.25, 0.5, 0.75].map((f) => (

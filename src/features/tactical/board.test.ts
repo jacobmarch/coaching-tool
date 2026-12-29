@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   HISTORY_LIMIT,
+  MIN_PICTURE_WIDTH,
+  maxPictureWidth,
+  setPicture,
+  type BoardDoc,
   addArea,
   addLine,
   addMarker,
@@ -211,5 +215,56 @@ describe("copy and paste", () => {
     expect(out.doc.markers.map((x) => x.id)).toEqual(["a", "p1"]);
     expect([...out.selection]).toEqual(["p1"]);
     expect(out.doc.markers[1]?.position.x).toBeCloseTo(0.53);
+  });
+});
+
+describe("lineup picture moves and resizes", () => {
+  const picture = {
+    id: "p1",
+    assetSha256: "c".repeat(64),
+    widthPx: 80,
+    heightPx: 40,
+    position: { x: 0.2, y: 0.2 },
+    width: 0.25,
+  };
+  const withPicture = (): BoardDoc => ({ ...emptyBoard(), pictures: [picture] });
+  const aspect16x9 = 16 / 9;
+
+  it("moves a picture and keeps it on the board", () => {
+    const moved = setPicture(withPicture(), "p1", { position: { x: 0.5, y: 0.4 } });
+    expect(moved.pictures[0]?.position).toEqual({ x: 0.5, y: 0.4 });
+    const pushedOff = setPicture(withPicture(), "p1", { position: { x: 0.95, y: 1.4 } });
+    const p = pushedOff.pictures[0];
+    expect(p?.position.x).toBeCloseTo(1 - 0.25, 9);
+    expect(p?.position.y).toBeCloseTo(1 - 0.25 * aspect16x9 * 0.5, 9);
+  });
+
+  it("resizes a picture and keeps its shape", () => {
+    const resized = setPicture(withPicture(), "p1", { width: 0.5 });
+    const p = resized.pictures[0];
+    expect(p?.width).toBe(0.5);
+    // Its top-left corner stays put; only the size changes.
+    expect(p?.position).toEqual({ x: 0.2, y: 0.2 });
+  });
+
+  it("will not shrink below the minimum or grow past the board", () => {
+    expect(setPicture(withPicture(), "p1", { width: 0 }).pictures[0]?.width).toBe(MIN_PICTURE_WIDTH);
+    expect(setPicture(withPicture(), "p1", { width: 3 }).pictures[0]?.width).toBeLessThanOrEqual(1);
+  });
+
+  it("stops a tall picture from running off the bottom of the board", () => {
+    const tall = { ...picture, widthPx: 40, heightPx: 80 };
+    const doc = { ...emptyBoard(), pictures: [tall] };
+    const width = maxPictureWidth(doc, tall);
+    expect(width * aspect16x9 * 2).toBeLessThanOrEqual(1 + 1e-9);
+    expect(setPicture(doc, "p1", { width: 1 }).pictures[0]?.width).toBeCloseTo(width, 9);
+  });
+
+  it("ignores unknown IDs, non-finite values and no-op changes", () => {
+    const doc = withPicture();
+    expect(setPicture(doc, "missing", { width: 0.5 })).toBe(doc);
+    expect(setPicture(doc, "p1", { width: Number.NaN }).pictures[0]?.width).toBe(0.25);
+    expect(setPicture(doc, "p1", { position: { x: Number.NaN, y: 0.2 } }).pictures[0]?.position.x).toBe(0.2);
+    expect(setPicture(doc, "p1", { width: 0.25, position: { x: 0.2, y: 0.2 } })).toBe(doc);
   });
 });
