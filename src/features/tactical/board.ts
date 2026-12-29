@@ -45,6 +45,17 @@ export interface BoardBackground {
   heightPx: number;
 }
 
+/** A lineup picture placed on the board. Position is its top-left corner, a fraction of the map. */
+export interface BoardPicture {
+  id: string;
+  assetSha256: string;
+  widthPx: number;
+  heightPx: number;
+  position: { x: number; y: number };
+  /** Width as a fraction of the map. Height follows the picture's own shape. */
+  width: number;
+}
+
 export type ScaleConfidence = "high" | "medium" | "low" | "unknown";
 
 /** Map calibration (D006). A null scale means the map shows no world distances. */
@@ -69,6 +80,7 @@ export interface BoardDoc {
   areas: Area[];
   /** The map picture, or null for the plain placeholder map. Its aspect ratio sets the board's shape. */
   background: BoardBackground | null;
+  pictures: BoardPicture[];
   /** Layers the coach has hidden. Hidden entities are kept, just not drawn or selectable. */
   hiddenLayers: number[];
   timeline: Timeline;
@@ -85,6 +97,7 @@ export const emptyBoard = (): BoardDoc => ({
   lines: [],
   areas: [],
   background: null,
+  pictures: [],
   hiddenLayers: [],
   timeline: { durationMs: DEFAULT_DURATION_MS, tracks: [] },
 });
@@ -135,6 +148,31 @@ export function withBackground(doc: BoardDoc, background: BoardBackground | null
 }
 
 /** Reads a stored document. A newer schema is refused rather than guessed at (read-only in the UI). */
+function isPicture(raw: unknown): boolean {
+  if (typeof raw !== "object" || raw === null) return false;
+  const p = raw as Partial<BoardPicture>;
+  return (
+    typeof p.id === "string" &&
+    typeof p.assetSha256 === "string" &&
+    typeof p.widthPx === "number" &&
+    typeof p.heightPx === "number" &&
+    typeof p.width === "number" &&
+    typeof p.position === "object" &&
+    p.position !== null &&
+    typeof p.position.x === "number" &&
+    typeof p.position.y === "number"
+  );
+}
+
+export function addPicture(doc: BoardDoc, pic: BoardPicture): BoardDoc {
+  if (doc.pictures.some((x) => x.id === pic.id)) return doc;
+  return { ...doc, pictures: [...doc.pictures, pic] };
+}
+
+export function removePicture(doc: BoardDoc, id: string): BoardDoc {
+  return { ...doc, pictures: doc.pictures.filter((x) => x.id !== id) };
+}
+
 function parseCalibration(raw: unknown): BoardCalibration | null {
   if (typeof raw !== "object" || raw === null) return null;
   const c = raw as Partial<BoardCalibration>;
@@ -177,6 +215,9 @@ export function parseBoard(raw: unknown): { ok: true; doc: BoardDoc } | { ok: fa
       lines: Array.isArray(r.lines) ? r.lines : [],
       areas: Array.isArray(r.areas) ? r.areas : [],
       background: parseBackground((r as { background?: unknown }).background),
+      pictures: Array.isArray((r as { pictures?: unknown }).pictures)
+        ? ((r as { pictures: unknown[] }).pictures.filter(isPicture) as BoardPicture[])
+        : [],
       calibration: parseCalibration((r as { calibration?: unknown }).calibration),
       hiddenLayers: Array.isArray(r.hiddenLayers) ? r.hiddenLayers : [],
       timeline: r.timeline && Array.isArray(r.timeline.tracks)

@@ -113,3 +113,32 @@ fn pictures_are_read_only_for_their_own_strategy() {
             .is_err()
     );
 }
+
+#[test]
+fn a_lineup_picture_must_be_attached_and_well_formed() {
+    let dir = tempfile::tempdir().unwrap();
+    let assets = dir.path().join("assets");
+    let mut store = Store::open_in_memory().unwrap();
+    let id = strategy(&mut store);
+    let sha = sha256_hex(&png(7));
+    let doc = |sha: &str, width: &str| {
+        format!(
+            r#"{{"schemaVersion":1,"markers":[],"pictures":[{{"id":"p1","assetSha256":"{sha}","widthPx":80,"heightPx":40,"position":{{"x":0.2,"y":0.3}},"width":{width}}}]}}"#
+        )
+    };
+    assert!(validate_board_json(&doc(&sha, "0.2")).is_ok());
+    assert!(validate_board_json(&doc(&sha, "0")).is_err(), "zero width");
+    assert!(
+        validate_board_json(&doc(&sha, "1.5")).is_err(),
+        "wider than the map"
+    );
+    assert!(
+        store.save_board(&id, 0, &doc(&sha, "0.2"), 5).is_err(),
+        "unattached picture refused"
+    );
+
+    store
+        .attach_image(&assets, &id, "lineup.png", &png(7), 6)
+        .unwrap();
+    assert!(store.save_board(&id, 0, &doc(&sha, "0.2"), 7).is_ok());
+}

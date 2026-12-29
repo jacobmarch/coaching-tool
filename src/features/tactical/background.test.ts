@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calibrationFromTwoPoints, emptyBoard, mapAspect, parseBoard, withBackground } from "./board";
+import { addPicture, calibrationFromTwoPoints, emptyBoard, mapAspect, parseBoard, removePicture, withBackground } from "./board";
 
 const sha = "a".repeat(64);
 
@@ -38,5 +38,21 @@ describe("map picture background", () => {
     expect(calibrationFromTwoPoints({ x: 0.5, y: 0.5 }, { x: 0.5001, y: 0.5 }, 10, bg).ok).toBe(false);
     expect(calibrationFromTwoPoints({ x: 0, y: 0 }, { x: 1, y: 0 }, 0, bg).ok).toBe(false);
     expect(calibrationFromTwoPoints({ x: 0, y: 0 }, { x: 1, y: 0 }, Number.NaN, bg).ok).toBe(false);
+  });
+});
+
+describe("lineup pictures on the board", () => {
+  const pic = { id: "p1", assetSha256: "b".repeat(64), widthPx: 80, heightPx: 40, position: { x: 0.2, y: 0.3 }, width: 0.2 };
+
+  it("adds and removes pictures by id, and ignores a duplicate id", () => {
+    const with1 = addPicture(emptyBoard(), pic);
+    expect(with1.pictures).toHaveLength(1);
+    expect(addPicture(with1, pic).pictures).toHaveLength(1);
+    expect(removePicture(with1, "p1").pictures).toHaveLength(0);
+  });
+
+  it("reads saved pictures and drops malformed ones", () => {
+    const parsed = parseBoard({ schemaVersion: 1, markers: [], pictures: [pic, { id: 3 }] });
+    expect(parsed.ok && parsed.doc.pictures).toEqual([pic]);
   });
 });

@@ -13,12 +13,15 @@ export function MapPictureControls({
   writable,
   onChange,
   onImageUrl,
+  onPlace,
 }: {
   strategyId: string;
   background: BoardBackground | null;
   writable: boolean;
   onChange: (bg: BoardBackground | null) => void;
   onImageUrl: (url: string | null) => void;
+  /** Starts placing the chosen picture on the board, by clicking where it should go. */
+  onPlace: (img: AssetInfo) => void;
 }) {
   const [images, setImages] = useState<AssetInfo[]>([]);
   const [choice, setChoice] = useState("");
@@ -75,6 +78,15 @@ export function MapPictureControls({
             ))}
           </select>
           <Button disabled={!choice} onClick={use}>Use as map picture</Button>
+          <Button
+            disabled={!choice}
+            onClick={() => {
+              const picked = images.find((img) => img.sha256 === choice);
+              if (picked) onPlace(picked);
+            }}
+          >
+            Place on board
+          </Button>
         </>
       )}
       {writable && background && <Button onClick={() => onChange(null)}>Remove map picture</Button>}

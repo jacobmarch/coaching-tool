@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { fittedRect, screenToImage, type Point } from "./geometry";
-import { calibrationFromTwoPoints, mapAspect, withBackground, withCalibration, type BoardBackground, type BoardCalibration } from "./board";
+import { addPicture, calibrationFromTwoPoints, mapAspect, removePicture, withBackground, withCalibration, type BoardBackground, type BoardCalibration, type BoardPicture } from "./board";
 import { MapPictureControls } from "./MapPictureControls";
 import { Button } from "../../ui/Button";
 import { boardApi } from "../../services/boardApi";
@@ -123,6 +123,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const [scale, setScale] = useState<{ mode: "off" } | { mode: "pick"; points: Point[] } | { mode: "distance"; p1: Point; p2: Point }>({ mode: "off" });
   const [scaleMetres, setScaleMetres] = useState("");
   const [scaleProblem, setScaleProblem] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<{ sha: string; widthPx: number; heightPx: number } | null>(null);
+  const [pictureUrls, setPictureUrls] = useState<Record<string, string>>({});
   const [readonlyReason, setReadonlyReason] = useState("");
   const [saveText, setSaveText] = useState("Saved");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -268,8 +270,31 @@ export function BoardView({ strategyId }: { strategyId: string }) {
 
   const select = (ids: Set<string>) => setSelected(ids);
 
+  // Loads each lineup picture once, as a data URL, the first time the board shows it.
+  useEffect(() => {
+    const missing = [...new Set(doc.pictures.map((p) => p.assetSha256))].filter((sha) => !pictureUrls[sha]);
+    let cancelled = false;
+    for (const sha of missing) {
+      strategyApi
+        .imageData(strategyId, sha)
+        .then((url) => {
+          if (!cancelled) setPictureUrls((urls) => ({ ...urls, [sha]: url }));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+    };
+    // Only the set of pictures matters here, not the rest of the document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strategyId, doc.pictures.map((p) => p.assetSha256).join(",")]);
+
   const commitCalibration = (cal: BoardCalibration | null) => {
     dispatch({ type: "commit", fn: (d) => withCalibration(d, cal) });
+    scheduleSave();
+  };
+  const commitPictureRemoval = (id: string) => {
+    dispatch({ type: "commit", fn: (d) => removePicture(d, id) });
     scheduleSave();
   };
   const applyScale = () => {
@@ -289,6 +314,20 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     if (!writable || !(e.target as SVGElement).dataset.bg) return;
     const p = pointer(e, true);
     if (!inside(p)) return;
+    if (placing) {
+      const pic: BoardPicture = {
+        id: newId(),
+        assetSha256: placing.sha,
+        widthPx: placing.widthPx,
+        heightPx: placing.heightPx,
+        position: { x: p.x, y: p.y },
+        width: 0.2,
+      };
+      dispatch({ type: "commit", fn: (d) => addPicture(d, pic) });
+      scheduleSave();
+      setPlacing(null);
+      return;
+    }
     if (scale.mode === "pick") {
       const points = [...scale.points, p];
       const [first, second] = points;
@@ -537,7 +576,26 @@ export function BoardView({ strategyId }: { strategyId: string }) {
           scheduleSave();
         }}
         onImageUrl={setPictureUrl}
+        onPlace={(img) => setPlacing({ sha: img.sha256, widthPx: img.width, heightPx: img.height })}
       />
+      {placing && (
+        <p role="status" style={{ margin: "0 0 8px", color: "#a0a7b4", fontSize: 13 }}>
+          Click the board to place the picture; its top-left corner goes where you click.{" "}
+          <Button onClick={() => setPlacing(null)}>Cancel</Button>
+        </p>
+      )}
+      {doc.pictures.length > 0 && (
+        <ul aria-label="Pictures on the board" style={{ margin: "0 0 8px", paddingLeft: 18, fontSize: 13, color: "#a0a7b4" }}>
+          {doc.pictures.map((pic, i) => (
+            <li key={pic.id}>
+              Picture {i + 1} ({pic.widthPx}×{pic.heightPx}){" "}
+              {writable && (
+                <Button onClick={() => commitPictureRemoval(pic.id)}>Remove</Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <div aria-label="Map scale" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#a0a7b4" }}>
         {scale.mode === "off" && (
           <>
@@ -609,6 +667,24 @@ export function BoardView({ strategyId }: { strategyId: string }) {
               pointerEvents="none"
             />
           )}
+          {doc.pictures.map((pic) => {
+            const url = pictureUrls[pic.assetSha256];
+            if (!url) return null;
+            const w = pic.width * rect.width;
+            return (
+              <image
+                key={pic.id}
+                data-testid="lineup-picture"
+                href={url}
+                x={rect.x + pic.position.x * rect.width}
+                y={rect.y + pic.position.y * rect.height}
+                width={w}
+                height={w * (pic.heightPx / pic.widthPx)}
+                preserveAspectRatio="none"
+                pointerEvents="none"
+              />
+            );
+          })}
           {[0.25, 0.5, 0.75].map((f) => (
             <g key={f} stroke="#303641" strokeDasharray="4 6" pointerEvents="none">
               <line x1={rect.x + f * rect.width} x2={rect.x + f * rect.width} y1={rect.y} y2={rect.y + rect.height} />
