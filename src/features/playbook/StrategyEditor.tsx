@@ -9,6 +9,8 @@ import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
 import { Button } from "../../ui/Button";
 import styles from "./StrategyEditor.module.css";
+import { StrategyUsage } from "./StrategyUsage";
+import type { ClipTarget } from "../../shell/clipJump";
 
 const AUTOSAVE_IDLE_MS = 750;
 
@@ -20,10 +22,14 @@ export function StrategyEditor({
   id,
   onOpenBoard,
   onDuplicated,
+  onOpenClip,
+  onOpenPractice,
 }: {
   id: string;
   onOpenBoard?: (id: string) => void;
   onDuplicated?: (copyId: string) => void;
+  onOpenClip?: ((target: ClipTarget) => void) | undefined;
+  onOpenPractice?: ((planId: string) => void) | undefined;
 }) {
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
   const duplicate = async () => {
@@ -227,6 +233,9 @@ export function StrategyEditor({
         onRestored={() => setReloadTick((t) => t + 1)}
       />
       <AttemptsPanelWithVersions strategyId={id} />
+      {onOpenClip && onOpenPractice && (
+        <StrategyUsage strategyId={id} onOpenClip={onOpenClip} onOpenPractice={onOpenPractice} />
+      )}
 
       <label className={styles.field}>
         <span>Name</span>

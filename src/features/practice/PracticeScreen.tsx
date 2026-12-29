@@ -54,7 +54,14 @@ function blankActivity(seq: number): ActivityRow {
   };
 }
 
-export function PracticeScreen({ onOpenStrategy }: { onOpenStrategy?: ((strategyId: string) => void) | undefined } = {}) {
+export function PracticeScreen({
+  onOpenStrategy,
+  initialPlanId,
+}: {
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  /** A plan a link asked for, opened when the screen mounts. */
+  initialPlanId?: string | null;
+} = {}) {
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PlanDetail | null>(null);
@@ -135,6 +142,13 @@ export function PracticeScreen({ onOpenStrategy }: { onOpenStrategy?: ((strategy
     setDebrief(d.debrief);
     setError(null);
   };
+
+  // Opens the plan a link asked for. Runs once per requested plan.
+  useEffect(() => {
+    if (initialPlanId) void open(initialPlanId);
+    // open reads only stable state setters, so it is safe to leave out of the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPlanId]);
 
   const open = async (id: string) => {
     try {

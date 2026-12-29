@@ -119,6 +119,8 @@ function Workspace() {
   const [navStack, setNavStack] = useState<string[]>([]);
   // Player whose profile a link asked for. The profile screen reads it when it mounts.
   const [profileTarget, setProfileTarget] = useState<string | null>(null);
+  // The practice plan a link asked for, so Back and links reopen the same plan.
+  const [planTarget, setPlanTarget] = useState<string | null>(null);
   // The video open in Film Room, kept here so Back restores it after a link.
   const [filmVideoId, setFilmVideoId] = useState<string | null>(null);
   // A clip opened from an attempt: the target to seek to, and the tab to return to.
@@ -130,6 +132,7 @@ function Workspace() {
       const detail = (e as CustomEvent<unknown>).detail;
       if (!isClipTarget(detail)) return;
       setReturnTab(activeTabId);
+      setNavStack((stack) => pushBack(stack, activeTabId));
       setClipTarget(detail);
       dispatch({ type: "open", id: FILM_ROOM_TAB });
     };
@@ -478,7 +481,7 @@ function Workspace() {
               onOpenFilm={() => openLinked(FILM_ROOM_TAB)}
             />
           ) : tabs.activeId === PRACTICE_TAB ? (
-            <PracticeScreen onOpenStrategy={(id) => openLinked(id)} />
+            <PracticeScreen onOpenStrategy={(id) => openLinked(id)} initialPlanId={planTarget} />
           ) : tabs.activeId === HOME_TAB ? (
             <HomeScreen
               onCreateStrategy={() => void createStrategy()}
@@ -502,6 +505,16 @@ function Workspace() {
               key={tabs.activeId}
               id={tabs.activeId}
               onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
+              onOpenClip={(target) => {
+                setNavStack((stack) => pushBack(stack, tabs.activeId));
+                setFilmVideoId(target.videoId);
+                setClipTarget(target);
+                dispatch({ type: "open", id: FILM_ROOM_TAB });
+              }}
+              onOpenPractice={(planId) => {
+                setPlanTarget(planId);
+                openLinked(PRACTICE_TAB);
+              }}
               onDuplicated={(copyId) => {
                 dispatch({ type: "open", id: copyId });
                 notifyStrategiesChanged();

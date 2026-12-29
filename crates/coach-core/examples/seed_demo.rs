@@ -133,7 +133,7 @@ fn main() {
         )
         .unwrap();
 
-    store
+    let plan = store
         .create_plan(
             &PlanInput {
                 title: "Thursday A site drills".into(),
@@ -143,6 +143,40 @@ fn main() {
             },
             now,
         )
+        .unwrap();
+    store
+        .save_activities(
+            &plan.id,
+            plan.revision,
+            &[coach_core::practice::ActivityInput {
+                title: "Alpha A site push, five reps".into(),
+                duration_min: 30,
+                kind: "drill".into(),
+                strategy_id: Some(sid.as_str().to_owned()),
+                marker_id: Some(marker.id.clone()),
+                note: "Watch the late rotate from the clip".into(),
+                player_ids: vec![alpha.id.clone()],
+                done: false,
+            }],
+            now,
+        )
+        .unwrap();
+    let objective = store
+        .create_objective(
+            &alpha.id,
+            &coach_core::development::ObjectiveInput {
+                title: "Hold the A corridor".into(),
+                baseline: "Late rotates in 3 of 4 rounds".into(),
+                target: "Rotate on the first call".into(),
+                measure: "late rotates per map".into(),
+                due_on: None,
+                drill: "Five reps of the A push".into(),
+            },
+            now,
+        )
+        .unwrap();
+    store
+        .link_objective_clip(&objective.id, &marker.id)
         .unwrap();
     println!("seeded {path}");
 }
