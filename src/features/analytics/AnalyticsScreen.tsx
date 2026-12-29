@@ -7,9 +7,11 @@ import {
   analyticsApi,
   formatRate,
   formatRatio,
+  groupLabel,
   type AnalyticsFilter,
   type AnalyticsSummary,
   type Bucket,
+  type GroupRef,
   type WinLossReport,
 } from "../../services/analyticsApi";
 
@@ -68,15 +70,24 @@ export function AnalyticsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const showRecords = async (label: string, bucket: Bucket) => {
+  const showRecords = async (label: string, bucket: Bucket, group?: GroupRef) => {
     try {
-      setDrill({ label, ids: await analyticsApi.drill(filter(), bucket) });
+      setDrill({ label, ids: await analyticsApi.drill(filter(), bucket, group) });
     } catch (e) {
       setError(errorText(e));
     }
   };
 
-  const winRow = (label: string, r: WinLossReport, bucket: Bucket | null) => (
+  const showRateRecords = async (label: string, playerId: string | null) => {
+    try {
+      setDrill({ label, ids: await analyticsApi.rateRecords({ ...filter(), playerId }) });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  /** A group row. Its wins and losses drill into the same records as the group's figures. */
+  const winRow = (label: string, r: WinLossReport, group: GroupRef | null) => (
     <tr key={label}>
       <td style={cell}>{label}</td>
       <td style={cell}>{formatRatio(r.rawWinRate)}</td>
@@ -85,11 +96,18 @@ export function AnalyticsScreen() {
       <td style={cell}>{formatRatio(r.friendlyHeroShareOfWins)}</td>
       <td style={cell}>{r.executionMistakes}</td>
       <td style={cell}>{r.unfinished} unfinished, {r.unreviewed} unreviewed</td>
-      <td style={cell}>{bucket && <Button onClick={() => showRecords(`${label}: ${bucket}`, bucket)}>Records</Button>}</td>
+      <td style={cell}>
+        {group && (
+          <span style={{ display: "inline-flex", gap: 4 }}>
+            <Button onClick={() => showRecords(`${label}: wins`, "rawWins", group)}>Wins</Button>
+            <Button onClick={() => showRecords(`${label}: losses`, "rawLosses", group)}>Losses</Button>
+          </span>
+        )}
+      </td>
     </tr>
   );
 
-  const winTable = (rows: [string, WinLossReport, Bucket | null][]) => (
+  const winTable = (rows: [string, WinLossReport, GroupRef | null][]) => (
     <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
       <thead>
         <tr style={muted}>
@@ -103,7 +121,7 @@ export function AnalyticsScreen() {
           <th style={cell}>Drill</th>
         </tr>
       </thead>
-      <tbody>{rows.map(([l, r, b]) => winRow(l, r, b))}</tbody>
+      <tbody>{rows.map(([l, r, g]) => winRow(l, r, g))}</tbody>
     </table>
   );
 
@@ -178,7 +196,7 @@ export function AnalyticsScreen() {
             {summary.winLoss.wins} wins, {summary.winLoss.losses} losses from {summary.winLoss.completed} completed attempts.
           </p>
           {winTable([
-            ["All versions combined", summary.winLoss, "rawWins"],
+            ["All versions combined", summary.winLoss, null],
           ])}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Button onClick={() => showRecords("Raw wins", "rawWins")}>Raw wins</Button>
@@ -193,14 +211,30 @@ export function AnalyticsScreen() {
           {Object.keys(summary.byVersion).length === 0 ? (
             <p style={muted}>No attempts in this scope.</p>
           ) : (
-            winTable(Object.entries(summary.byVersion).map(([k, r]): [string, WinLossReport, Bucket | null] => [k || "Unversioned", r, null]))
+            winTable(Object.entries(summary.byVersion).map(([k, r]): [string, WinLossReport, GroupRef | null] => [k || "Unversioned", r, { dimension: "version", key: k }]))
           )}
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By map</h2>
           {Object.keys(summary.byMap).length === 0 ? (
             <p style={muted}>No attempts in this scope.</p>
           ) : (
-            winTable(Object.entries(summary.byMap).map(([k, r]): [string, WinLossReport, Bucket | null] => [k || "Unassigned", r, null]))
+            winTable(Object.entries(summary.byMap).map(([k, r]): [string, WinLossReport, GroupRef | null] => [k || "Unassigned", r, { dimension: "map", key: k }]))
+          )}
+
+          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By team</h2>
+          <p style={muted}>Grouped by the team each match was played for. Unassigned attempts have no match yet.</p>
+          {Object.keys(summary.byTeam).length === 0 ? (
+            <p style={muted}>No attempts in this scope.</p>
+          ) : (
+            winTable(Object.entries(summary.byTeam).map(([k, r]): [string, WinLossReport, GroupRef | null] => [groupLabel(k, summary.teamLabels, "Unassigned"), r, { dimension: "team", key: k }]))
+          )}
+
+          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By composition</h2>
+          <p style={muted}>Grouped by the composition frozen into each published version. Unversioned attempts are listed as unknown.</p>
+          {Object.keys(summary.byComposition).length === 0 ? (
+            <p style={muted}>No attempts in this scope.</p>
+          ) : (
+            winTable(Object.entries(summary.byComposition).map(([k, r]): [string, WinLossReport, GroupRef | null] => [groupLabel(k, summary.compositionLabels, "No composition"), r, { dimension: "composition", key: k }]))
           )}
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Player rates</h2>
@@ -222,6 +256,37 @@ export function AnalyticsScreen() {
             </tbody>
           </table>
 
+          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By player</h2>
+          <p style={muted}>Each player's own per-round rates. A dash means no eligible rounds.</p>
+          {summary.byPlayer.length === 0 ? (
+            <p style={muted}>No player stats in this scope.</p>
+          ) : (
+            <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+              <thead>
+                <tr style={muted}>
+                  <th style={cell}>Player</th>
+                  <th style={cell}>ADR</th>
+                  <th style={cell}>ACS</th>
+                  <th style={cell}>KAST</th>
+                  <th style={cell}>Drill</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.byPlayer.map((p) => (
+                  <tr key={p.playerId}>
+                    <td style={cell}>{p.displayName}</td>
+                    <td style={cell}>{formatRate(p.adr)}</td>
+                    <td style={cell}>{formatRate(p.acs)}</td>
+                    <td style={cell}>{formatRate(p.kast, 2)}</td>
+                    <td style={cell}>
+                      <Button onClick={() => showRateRecords(`${p.displayName}: stat rows`, p.playerId)}>Stat rows</Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Mistake tags</h2>
           {Object.keys(summary.mistakeTagCounts).length === 0 ? (
             <p style={muted}>No mistake tags on completed attempts.</p>
@@ -240,6 +305,7 @@ export function AnalyticsScreen() {
       {drill && (
         <div aria-label="Records behind this figure" style={{ border: "1px solid #303641", borderRadius: 8, padding: 12 }}>
           <strong style={{ fontSize: 13 }}>{drill.label}: {drill.ids.length} records</strong>
+          <p style={muted}>Attempt IDs for attempt figures. Map and player IDs (map:player) for player rates.</p>
           <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontFamily: "monospace", fontSize: 12 }}>
             {drill.ids.map((id) => <li key={id}>{id}</li>)}
           </ul>

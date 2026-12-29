@@ -95,3 +95,17 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 - Objectives keep an append-only history: every status change records its status, note and time. Reopening adds an event; it does not erase the earlier completion.
 - Linking a clip to an objective stores the marker ID only, the same way observations do.
 - The player-API choice for T17 is explained in D010 (Basis and Not used), as the coordinator asked.
+
+## D017: Dashboard groups use stored IDs and drill into the same records
+
+- Team and composition breakdowns group attempts by the team ID of the match and by the composition frozen in the attempt's published version. Names are looked up when the summary is built, so a rename changes the label only.
+- Version, map, team and composition rows each have Wins and Losses drill buttons. A group's drill is the whole-scope drill restricted to that group, so the group rows add up to the scope figure (tested).
+- An attempt with no team, or no composition in its version, sits under the empty key and is labelled "Unassigned" or "No composition". It is never dropped.
+- There is no composition filter. Player rates are scoped to maps, and a version already fixes its composition, so a composition filter would give attempt figures and rates different scopes.
+- Reason: section 7 asks that every figure name its scope and that nothing is dropped. Grouping by stored IDs keeps renames from splitting history.
+
+## D018: Player rates are per player and split by map name
+
+- The dashboard lists each player's ADR, ACS and KAST with their own coverage. A "Stat rows" button lists the `mapId:playerId` stat rows behind each rate.
+- Profile map splits group a player's stat rows by map name. Several recorded maps with the same name are combined, and a map with no damage recorded stays an em dash, not a zero.
+- Reason: the brief asks that every displayed rate trace to eligible records. Map names are the only map key the coach types, so they are the split key.

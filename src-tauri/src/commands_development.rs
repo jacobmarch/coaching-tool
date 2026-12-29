@@ -2,7 +2,7 @@
 //! from the analytics and are returned beside, never mixed into, the coach's own ratings.
 
 use coach_core::WireError;
-use coach_core::analytics::{AnalyticsFilter, RateReport, rate};
+use coach_core::analytics::{AnalyticsFilter, MapSplit, RateReport, rate};
 use coach_core::development::{
     ANCHORS, AssessmentInput, AssessmentRow, ObjectiveInput, ObjectiveRow, ROLES, criteria_for,
 };
@@ -58,6 +58,8 @@ pub struct PlayerProfile {
     pub adr: RateReport,
     pub acs: RateReport,
     pub kast: RateReport,
+    /// The same rates split by map name. Empty when the player has no recorded map stats.
+    pub map_splits: Vec<MapSplit>,
     pub observations: Vec<ObservationRow>,
     pub assessments: Vec<AssessmentRow>,
     pub objectives: Vec<ObjectiveRow>,
@@ -74,10 +76,12 @@ pub async fn player_profile(
             ..Default::default()
         };
         let rates = s.rate_facts(&filter)?;
+        let map_splits = s.player_map_splits(&filter)?;
         Ok(PlayerProfile {
             adr: rate(&rates.adr),
             acs: rate(&rates.acs),
             kast: rate(&rates.kast),
+            map_splits,
             observations: s.observations_for_player(&player_id)?,
             assessments: s.list_assessments(&player_id)?,
             objectives: s.list_objectives(&player_id)?,

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{named_params, params};
+use rusqlite::{ToSql, named_params, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
@@ -69,6 +69,12 @@ pub struct AttemptFact {
     /// True when the coach recorded any review field for the round.
     pub reviewed: bool,
     pub objective_achieved: Option<bool>,
+    /// The team the attempt's match was played for. None when there is no map or no team.
+    pub team_id: Option<String>,
+    pub team_name: Option<String>,
+    /// The composition frozen into the attempt's published version. None when the version had none.
+    pub composition_id: Option<String>,
+    pub composition_name: Option<String>,
 }
 
 impl AttemptFact {
@@ -110,6 +116,47 @@ pub fn drill(attempts: &[AttemptFact], bucket: Bucket) -> Vec<String> {
         .collect();
     ids.sort();
     ids
+}
+
+/// The grouping a dashboard row names. Its key is the stored ID, or the map name for maps; an
+/// unknown value is the empty key, as in `win_loss_by`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRef {
+    pub dimension: Dimension,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Dimension {
+    Version,
+    Map,
+    Team,
+    Composition,
+}
+
+impl GroupRef {
+    fn matches(&self, a: &AttemptFact) -> bool {
+        let value = match self.dimension {
+            Dimension::Version => a.version_id.as_deref(),
+            Dimension::Map => a.map_name.as_deref(),
+            Dimension::Team => a.team_id.as_deref(),
+            Dimension::Composition => a.composition_id.as_deref(),
+        };
+        value.unwrap_or("") == self.key
+    }
+}
+
+/// Attempt IDs in one group and one bucket. A group figure traces to the same records as the
+/// whole-scope figure, restricted to that group.
+pub fn drill_group(attempts: &[AttemptFact], group: &GroupRef, bucket: Bucket) -> Vec<String> {
+    let inside: Vec<AttemptFact> = attempts
+        .iter()
+        .filter(|a| group.matches(a))
+        .cloned()
+        .collect();
+    drill(&inside, bucket)
 }
 
 /// Win/loss figures for each group, such as each published version or each map name. Attempts with
@@ -486,9 +533,14 @@ impl Store {
             "{SCOPE_CTE}
             SELECT a.id, r.outcome, r.hero_ours, r.hero_theirs, r.execution,
                    r.opening_duel, r.communication, r.mistake_tags, a.objective_achieved,
-                   a.version_id, mm.map_name
+                   a.version_id, mm.map_name, ms.team_id, t.name,
+                   json_extract(sv.snapshot_json, '$.composition.id'),
+                   json_extract(sv.snapshot_json, '$.composition.name')
             FROM strategy_attempt a
             LEFT JOIN match_map mm ON mm.id = a.map_id
+            LEFT JOIN match_session ms ON ms.id = mm.session_id
+            LEFT JOIN team t ON t.id = ms.team_id
+            LEFT JOIN strategy_version sv ON sv.id = a.version_id
             LEFT JOIN scope sc ON sc.map_id = a.map_id
             LEFT JOIN match_round r ON r.map_id = a.map_id AND r.round_no = a.round_no
             WHERE a.kind = 'primary'
@@ -543,6 +595,10 @@ impl Store {
                     execution_mistake: execution.as_deref() == Some("mistake"),
                     reviewed,
                     objective_achieved: objective.map(|v| v == 1),
+                    team_id: row.get(11)?,
+                    team_name: row.get(12)?,
+                    composition_id: row.get(13)?,
+                    composition_name: row.get(14)?,
                 })
             },
         )?;
@@ -646,5 +702,188 @@ impl Store {
             }
         }
         Ok(counts)
+    }
+}
+
+/// One player's measured per-round rates over the scope. Each rate keeps its own coverage.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerRates {
+    pub player_id: String,
+    pub display_name: String,
+    pub adr: RateReport,
+    pub acs: RateReport,
+    pub kast: RateReport,
+}
+
+/// A player's rates on one map name. Several recorded maps with the same name are one split.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapSplit {
+    pub map_name: String,
+    pub adr: RateReport,
+    pub acs: RateReport,
+    pub kast: RateReport,
+}
+
+/// The filter's scope values, bound by name for the scope CTE.
+fn scope_binds(f: &AnalyticsFilter) -> Vec<(&'static str, Box<dyn ToSql>)> {
+    vec![
+        (":map_name", Box::new(f.map_name.clone())),
+        (":match_kind", Box::new(f.match_kind.clone())),
+        (":played_from", Box::new(f.played_from.clone())),
+        (":played_to", Box::new(f.played_to.clone())),
+        (":last_maps", Box::new(f.last_maps)),
+    ]
+}
+
+/// The per-map inputs for one stat row, read the same way for every rate query.
+type StatRow = (
+    Option<i64>,
+    Option<i64>,
+    Option<f64>,
+    Option<i64>,
+    Option<f64>,
+    Option<i64>,
+    Option<f64>,
+);
+
+fn stat_rate_facts(r: &StatRow) -> (RateFact, RateFact, RateFact) {
+    let &(rounds, damage, adr, score, acs, kast_rounds, kast) = r;
+    (
+        RateFact {
+            rounds_played: rounds,
+            raw_total: damage,
+            reported_rate: adr,
+        },
+        RateFact {
+            rounds_played: rounds,
+            raw_total: score,
+            reported_rate: acs,
+        },
+        RateFact {
+            rounds_played: rounds,
+            raw_total: kast_rounds,
+            reported_rate: kast,
+        },
+    )
+}
+
+fn read_stat_row(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<StatRow> {
+    Ok((
+        row.get(offset)?,
+        row.get(offset + 1)?,
+        row.get(offset + 2)?,
+        row.get(offset + 3)?,
+        row.get(offset + 4)?,
+        row.get(offset + 5)?,
+        row.get(offset + 6)?,
+    ))
+}
+
+impl Store {
+    /// Every player with a stat row in the scope, with that player's own rates.
+    pub fn player_rates(&self, f: &AnalyticsFilter) -> CoreResult<Vec<PlayerRates>> {
+        f.validate()?;
+        let sql = format!(
+            "{SCOPE_CTE}
+            SELECT DISTINCT p.player_id, pl.display_name
+            FROM player_map_stat p
+            JOIN scope sc ON sc.map_id = p.map_id
+            JOIN player pl ON pl.id = p.player_id
+            ORDER BY pl.display_name, p.player_id"
+        );
+        let binds = scope_binds(f);
+        let refs: Vec<(&str, &dyn ToSql)> = binds.iter().map(|(k, v)| (*k, v.as_ref())).collect();
+        let mut stmt = self.conn().prepare(&sql)?;
+        let players: Vec<(String, String)> = stmt
+            .query_map(refs.as_slice(), |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        drop(stmt);
+        let mut out = Vec::with_capacity(players.len());
+        for (player_id, display_name) in players {
+            let one = AnalyticsFilter {
+                player_id: Some(player_id.clone()),
+                ..f.clone()
+            };
+            let rates = self.rate_facts(&one)?;
+            out.push(PlayerRates {
+                player_id,
+                display_name,
+                adr: rate(&rates.adr),
+                acs: rate(&rates.acs),
+                kast: rate(&rates.kast),
+            });
+        }
+        Ok(out)
+    }
+
+    /// The `mapId:playerId` stat rows behind the scope's per-round rates, so each rate can be
+    /// traced to the records it used.
+    pub fn rate_record_ids(&self, f: &AnalyticsFilter) -> CoreResult<Vec<String>> {
+        f.validate()?;
+        let sql = format!(
+            "{SCOPE_CTE}
+            SELECT p.map_id || ':' || p.player_id
+            FROM player_map_stat p
+            JOIN scope sc ON sc.map_id = p.map_id
+            WHERE (:player IS NULL OR p.player_id = :player)
+            ORDER BY p.map_id, p.player_id"
+        );
+        let mut binds = scope_binds(f);
+        binds.push((":player", Box::new(f.player_id.clone())));
+        let refs: Vec<(&str, &dyn ToSql)> = binds.iter().map(|(k, v)| (*k, v.as_ref())).collect();
+        let mut stmt = self.conn().prepare(&sql)?;
+        let ids = stmt
+            .query_map(refs.as_slice(), |row| row.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
+    }
+
+    /// One player's rates split by map name, in map name order. The player ID is required.
+    pub fn player_map_splits(&self, f: &AnalyticsFilter) -> CoreResult<Vec<MapSplit>> {
+        f.validate()?;
+        let Some(player) = f.player_id.clone() else {
+            return Err(CoreError::Validation {
+                field: "playerId",
+                reason: "is required for map splits".into(),
+            });
+        };
+        let sql = format!(
+            "{SCOPE_CTE}
+            SELECT m.map_name, p.rounds_played, p.damage, p.reported_adr, p.combat_score,
+                   p.reported_acs, p.kast_rounds, p.kast_fraction
+            FROM player_map_stat p
+            JOIN scope sc ON sc.map_id = p.map_id
+            JOIN match_map m ON m.id = p.map_id
+            WHERE p.player_id = :player
+            ORDER BY m.map_name, p.map_id"
+        );
+        let mut binds = scope_binds(f);
+        binds.push((":player", Box::new(player)));
+        let refs: Vec<(&str, &dyn ToSql)> = binds.iter().map(|(k, v)| (*k, v.as_ref())).collect();
+        let mut stmt = self.conn().prepare(&sql)?;
+        let rows: Vec<(String, StatRow)> = stmt
+            .query_map(refs.as_slice(), |row| {
+                Ok((row.get::<_, String>(0)?, read_stat_row(row, 1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut groups: BTreeMap<String, MapRates> = BTreeMap::new();
+        for (name, stat) in &rows {
+            let (adr, acs, kast) = stat_rate_facts(stat);
+            let g = groups.entry(name.clone()).or_default();
+            g.adr.push(adr);
+            g.acs.push(acs);
+            g.kast.push(kast);
+        }
+        Ok(groups
+            .into_iter()
+            .map(|(map_name, g)| MapSplit {
+                map_name,
+                adr: rate(&g.adr),
+                acs: rate(&g.acs),
+                kast: rate(&g.kast),
+            })
+            .collect())
     }
 }

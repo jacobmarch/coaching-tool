@@ -68,6 +68,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands_analytics::analytics_summary,
             commands_analytics::analytics_drill,
+            commands_analytics::analytics_rate_records,
             commands_development::rubric_info,
             commands_development::player_profile,
             commands_development::assessment_create,

@@ -37,14 +37,44 @@ export interface RateReport {
   discrepancyMaps: number;
 }
 
+/** One player's own rates over the scope. Each rate keeps its coverage. */
+export interface PlayerRates {
+  playerId: string;
+  displayName: string;
+  adr: RateReport;
+  acs: RateReport;
+  kast: RateReport;
+}
+
+/** A player's rates on one map name. Several recorded maps with the same name are one split. */
+export interface MapSplit {
+  mapName: string;
+  adr: RateReport;
+  acs: RateReport;
+  kast: RateReport;
+}
+
 export interface AnalyticsSummary {
   winLoss: WinLossReport;
   byVersion: Record<string, WinLossReport>;
   byMap: Record<string, WinLossReport>;
+  byTeam: Record<string, WinLossReport>;
+  byComposition: Record<string, WinLossReport>;
+  teamLabels: Record<string, string>;
+  compositionLabels: Record<string, string>;
+  byPlayer: PlayerRates[];
   adr: RateReport;
   acs: RateReport;
   kast: RateReport;
   mistakeTagCounts: Record<string, number>;
+}
+
+export type Dimension = "version" | "map" | "team" | "composition";
+
+/** A dashboard row. `key` is the stored ID, the map name, or "" for an unknown value. */
+export interface GroupRef {
+  dimension: Dimension;
+  key: string;
 }
 
 export type Bucket =
@@ -70,8 +100,16 @@ export interface AnalyticsFilter {
 
 export const analyticsApi = {
   summary: (filter: AnalyticsFilter) => invoke<AnalyticsSummary>("analytics_summary", { filter }),
-  drill: (filter: AnalyticsFilter, bucket: Bucket) => invoke<string[]>("analytics_drill", { filter, bucket }),
+  drill: (filter: AnalyticsFilter, bucket: Bucket, group?: GroupRef) =>
+    invoke<string[]>("analytics_drill", { filter, bucket, group: group ?? null }),
+  rateRecords: (filter: AnalyticsFilter) => invoke<string[]>("analytics_rate_records", { filter }),
 };
+
+/** The label for a group key, or the key itself when no name was recorded. An empty key is unknown. */
+export function groupLabel(key: string, labels: Record<string, string>, unknown: string): string {
+  if (key === "") return unknown;
+  return labels[key] ?? key;
+}
 
 /** Value of a ratio, or null when nothing was eligible. */
 export function ratioValue(r: Ratio): number | null {

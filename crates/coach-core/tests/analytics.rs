@@ -28,6 +28,10 @@ fn fact(id: &str, outcome: Outcome, ours: Flag, theirs: Flag, mistake: bool) -> 
         execution_mistake: mistake,
         reviewed: true,
         objective_achieved: None,
+        team_id: None,
+        team_name: None,
+        composition_id: None,
+        composition_name: None,
     }
 }
 
@@ -86,6 +90,10 @@ fn unfinished_and_unreviewed_attempts_stay_out_of_rates() {
         execution_mistake: false,
         reviewed: false,
         objective_achieved: None,
+        team_id: None,
+        team_name: None,
+        composition_id: None,
+        composition_name: None,
     });
     facts[4].reviewed = false;
     let r = win_loss(&facts);

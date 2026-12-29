@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { RateReport } from "./analyticsApi";
+import type { MapSplit, RateReport } from "./analyticsApi";
 import type { ObservationRow } from "./observationApi";
 
 export interface Rating {
@@ -61,6 +61,7 @@ export interface PlayerProfile {
   adr: RateReport;
   acs: RateReport;
   kast: RateReport;
+  mapSplits: MapSplit[];
   observations: ObservationRow[];
   assessments: AssessmentRow[];
   objectives: ObjectiveRow[];

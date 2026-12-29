@@ -21,6 +21,7 @@ const fieldStyle = {
   borderRadius: 6,
 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
+const splitCell = { padding: "4px 8px", borderBottom: "1px solid #303641", textAlign: "left" as const };
 const section = { display: "flex", flexDirection: "column", gap: 8, border: "1px solid #303641", borderRadius: 8, padding: 12 } as const;
 
 function errorText(e: unknown): string {
@@ -103,6 +104,31 @@ export function ProfileScreen() {
               <li>ACS: {formatRate(profile.acs)}</li>
               <li>KAST: {formatRate(profile.kast, 2)}</li>
             </ul>
+            <h3 style={{ fontSize: 13, margin: "8px 0 0" }}>Map splits</h3>
+            {profile.mapSplits.length === 0 ? (
+              <p style={muted}>No map stats for this player yet.</p>
+            ) : (
+              <table style={{ borderCollapse: "collapse", fontSize: 13 }} aria-label="Map splits">
+                <thead>
+                  <tr style={muted}>
+                    <th style={splitCell}>Map</th>
+                    <th style={splitCell}>ADR</th>
+                    <th style={splitCell}>ACS</th>
+                    <th style={splitCell}>KAST</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profile.mapSplits.map((m) => (
+                    <tr key={m.mapName}>
+                      <td style={splitCell}>{m.mapName}</td>
+                      <td style={splitCell}>{formatRate(m.adr)}</td>
+                      <td style={splitCell}>{formatRate(m.acs)}</td>
+                      <td style={splitCell}>{formatRate(m.kast, 2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </section>
 
           <section style={section} aria-label="Observations">

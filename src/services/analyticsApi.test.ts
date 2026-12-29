@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRate, formatRatio, ratioValue } from "./analyticsApi";
+import { formatRate, formatRatio, groupLabel, ratioValue } from "./analyticsApi";
 
 describe("analytics display", () => {
   it("shows a ratio with its denominator", () => {
@@ -22,5 +22,14 @@ describe("analytics display", () => {
       estimated: false, reportedMaps: 0, mapsWithoutRounds: 0, mapsInvalid: 0, discrepancyMaps: 0,
     };
     expect(formatRate(r)).toBe("— (coverage 0 of 12 rounds)");
+  });
+});
+
+describe("dashboard group labels", () => {
+  it("shows the recorded name, the ID when no name is known, and the unknown text for an empty key", () => {
+    const labels = { t1: "Team One" };
+    expect(groupLabel("t1", labels, "Unassigned")).toBe("Team One");
+    expect(groupLabel("t9", labels, "Unassigned")).toBe("t9");
+    expect(groupLabel("", labels, "Unassigned")).toBe("Unassigned");
   });
 });
