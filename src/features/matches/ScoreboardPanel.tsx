@@ -73,13 +73,16 @@ export function ScoreboardPanel({
       if (!read) return;
       setText(read.text);
       await runPreview(overrides, read.text);
-      setMessage(
-        read.uncertain.length === 0
-          ? "Read the screenshot on this PC. Nothing is saved until you commit."
-          : `Read the screenshot on this PC. Check ${read.uncertain.length} uncertain cell${read.uncertain.length === 1 ? "" : "s"} in the preview before committing: ${read.uncertain
-              .map((u) => `row ${u.line + 1}, column ${u.column + 1} "${u.text}" (${u.reason})`)
-              .join("; ")}.`,
-      );
+      const parts = ["Read the screenshot on this PC. Nothing is saved until you commit."];
+      if (read.headerNotes.length > 0) parts.push(`Columns: ${read.headerNotes.join("; ")}.`);
+      if (read.uncertain.length > 0) {
+        parts.push(
+          `Check ${read.uncertain.length} uncertain cell${read.uncertain.length === 1 ? "" : "s"}: ${read.uncertain
+            .map((u) => `row ${u.line + 1}, column ${u.column + 1} "${u.text}" (${u.reason})`)
+            .join("; ")}.`,
+        );
+      }
+      setMessage(parts.join(" "));
     } catch (e: unknown) {
       setError(errText(e));
     }

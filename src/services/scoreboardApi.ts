@@ -84,6 +84,7 @@ export interface BatchRow {
 export interface ScreenshotRead {
   text: string;
   uncertain: { line: number; column: number; text: string; reason: string }[];
+  headerNotes: string[];
 }
 
 export const scoreboardApi = {
