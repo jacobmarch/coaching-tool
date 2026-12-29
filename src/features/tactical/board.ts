@@ -45,8 +45,25 @@ export interface BoardBackground {
   heightPx: number;
 }
 
+export type ScaleConfidence = "high" | "medium" | "low" | "unknown";
+
+/** Map calibration (D006). A null scale means the map shows no world distances. */
+export interface BoardCalibration {
+  mapId: string;
+  mapRevision: number;
+  floor: number;
+  imageWidthPx: number;
+  imageHeightPx: number;
+  scaleMetresPerPixel: number | null;
+  scaleSource: string;
+  scaleConfidence: ScaleConfidence;
+  /** Degrees from 0 (up the image), clockwise. The two-point scale does not measure it, so it is 0. */
+  facingDegrees: number;
+}
+
 export interface BoardDoc {
   schemaVersion: number;
+  calibration: BoardCalibration | null;
   markers: Marker[];
   lines: Line[];
   areas: Area[];
@@ -63,6 +80,7 @@ export type Entity = { kind: "marker"; item: Marker } | { kind: "line"; item: Li
 
 export const emptyBoard = (): BoardDoc => ({
   schemaVersion: BOARD_SCHEMA_VERSION,
+  calibration: null,
   markers: [],
   lines: [],
   areas: [],
@@ -77,11 +95,65 @@ export function mapAspect(doc: BoardDoc, placeholder = 16 / 9): number {
   return bg && bg.widthPx > 0 && bg.heightPx > 0 ? bg.widthPx / bg.heightPx : placeholder;
 }
 
+/**
+ * Metres per pixel from two picked points and the distance between them in metres. Points are
+ * fractions of the picture, so the pixel distance uses the picture's size.
+ */
+export function calibrationFromTwoPoints(
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  metres: number,
+  bg: BoardBackground,
+): { ok: true; calibration: BoardCalibration } | { ok: false; reason: string } {
+  if (!Number.isFinite(metres) || metres <= 0) return { ok: false, reason: "enter a distance above zero" };
+  const px = Math.hypot((p2.x - p1.x) * bg.widthPx, (p2.y - p1.y) * bg.heightPx);
+  if (px < 2) return { ok: false, reason: "the two points are too close together" };
+  const scale = metres / px;
+  if (scale > 100) return { ok: false, reason: "that distance is too large for these two points" };
+  return {
+    ok: true,
+    calibration: {
+      mapId: `picture-${bg.assetSha256.slice(0, 12)}`,
+      mapRevision: 1,
+      floor: 0,
+      imageWidthPx: bg.widthPx,
+      imageHeightPx: bg.heightPx,
+      scaleMetresPerPixel: Math.round(scale * 1e6) / 1e6,
+      scaleSource: "two points picked on the map",
+      scaleConfidence: "medium",
+      facingDegrees: 0,
+    },
+  };
+}
+
+export function withCalibration(doc: BoardDoc, calibration: BoardCalibration | null): BoardDoc {
+  return { ...doc, calibration };
+}
+
 export function withBackground(doc: BoardDoc, background: BoardBackground | null): BoardDoc {
   return { ...doc, background };
 }
 
 /** Reads a stored document. A newer schema is refused rather than guessed at (read-only in the UI). */
+function parseCalibration(raw: unknown): BoardCalibration | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const c = raw as Partial<BoardCalibration>;
+  if (typeof c.mapId !== "string" || typeof c.imageWidthPx !== "number" || typeof c.imageHeightPx !== "number") return null;
+  return {
+    mapId: c.mapId,
+    mapRevision: typeof c.mapRevision === "number" ? c.mapRevision : 1,
+    floor: typeof c.floor === "number" ? c.floor : 0,
+    imageWidthPx: c.imageWidthPx,
+    imageHeightPx: c.imageHeightPx,
+    scaleMetresPerPixel: typeof c.scaleMetresPerPixel === "number" ? c.scaleMetresPerPixel : null,
+    scaleSource: typeof c.scaleSource === "string" ? c.scaleSource : "",
+    scaleConfidence: (["high", "medium", "low", "unknown"] as const).includes(c.scaleConfidence as ScaleConfidence)
+      ? (c.scaleConfidence as ScaleConfidence)
+      : "unknown",
+    facingDegrees: typeof c.facingDegrees === "number" ? c.facingDegrees : 0,
+  };
+}
+
 function parseBackground(raw: unknown): BoardBackground | null {
   if (typeof raw !== "object" || raw === null) return null;
   const b = raw as Partial<BoardBackground>;
@@ -105,6 +177,7 @@ export function parseBoard(raw: unknown): { ok: true; doc: BoardDoc } | { ok: fa
       lines: Array.isArray(r.lines) ? r.lines : [],
       areas: Array.isArray(r.areas) ? r.areas : [],
       background: parseBackground((r as { background?: unknown }).background),
+      calibration: parseCalibration((r as { calibration?: unknown }).calibration),
       hiddenLayers: Array.isArray(r.hiddenLayers) ? r.hiddenLayers : [],
       timeline: r.timeline && Array.isArray(r.timeline.tracks)
         ? r.timeline

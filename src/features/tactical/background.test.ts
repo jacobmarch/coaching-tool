@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyBoard, mapAspect, parseBoard, withBackground } from "./board";
+import { calibrationFromTwoPoints, emptyBoard, mapAspect, parseBoard, withBackground } from "./board";
 
 const sha = "a".repeat(64);
 
@@ -23,5 +23,20 @@ describe("map picture background", () => {
   it("ignores a malformed background instead of drawing it", () => {
     const bad = parseBoard({ schemaVersion: 1, markers: [], background: { assetSha256: 7 } });
     expect(bad.ok && bad.doc.background).toBeNull();
+  });
+
+  it("sets metres per pixel from two points and a known distance", () => {
+    const bg = { assetSha256: sha, widthPx: 800, heightPx: 400 };
+    // Across the full width: 800 px. 40 m over 800 px is 0.05 m per pixel.
+    const r = calibrationFromTwoPoints({ x: 0, y: 0.5 }, { x: 1, y: 0.5 }, 40, bg);
+    expect(r.ok && r.calibration.scaleMetresPerPixel).toBeCloseTo(0.05);
+    expect(r.ok && r.calibration.scaleConfidence).toBe("medium");
+  });
+
+  it("refuses points that are too close, or a distance that is not positive", () => {
+    const bg = { assetSha256: sha, widthPx: 800, heightPx: 400 };
+    expect(calibrationFromTwoPoints({ x: 0.5, y: 0.5 }, { x: 0.5001, y: 0.5 }, 10, bg).ok).toBe(false);
+    expect(calibrationFromTwoPoints({ x: 0, y: 0 }, { x: 1, y: 0 }, 0, bg).ok).toBe(false);
+    expect(calibrationFromTwoPoints({ x: 0, y: 0 }, { x: 1, y: 0 }, Number.NaN, bg).ok).toBe(false);
   });
 });

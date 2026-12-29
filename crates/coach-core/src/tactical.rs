@@ -70,7 +70,7 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
             check_ability(ability)?;
         }
     }
-    if let Some(calibration) = value.get("calibration") {
+    if let Some(calibration) = value.get("calibration").filter(|v| !v.is_null()) {
         check_calibration(calibration)?;
     }
     if let Some(background) = value.get("background").filter(|v| !v.is_null()) {

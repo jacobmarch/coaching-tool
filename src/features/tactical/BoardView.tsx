@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { fittedRect, screenToImage, type Point } from "./geometry";
-import { mapAspect, withBackground, type BoardBackground } from "./board";
+import { calibrationFromTwoPoints, mapAspect, withBackground, withCalibration, type BoardBackground, type BoardCalibration } from "./board";
 import { MapPictureControls } from "./MapPictureControls";
+import { Button } from "../../ui/Button";
 import { boardApi } from "../../services/boardApi";
 import { isWireError } from "../../services/strategyApi";
 import {
@@ -119,6 +120,9 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const [draft, setDraft] = useState<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point; b: Point } | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "readonly" | "failed">("loading");
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
+  const [scale, setScale] = useState<{ mode: "off" } | { mode: "pick"; points: Point[] } | { mode: "distance"; p1: Point; p2: Point }>({ mode: "off" });
+  const [scaleMetres, setScaleMetres] = useState("");
+  const [scaleProblem, setScaleProblem] = useState<string | null>(null);
   const [readonlyReason, setReadonlyReason] = useState("");
   const [saveText, setSaveText] = useState("Saved");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -264,10 +268,34 @@ export function BoardView({ strategyId }: { strategyId: string }) {
 
   const select = (ids: Set<string>) => setSelected(ids);
 
+  const commitCalibration = (cal: BoardCalibration | null) => {
+    dispatch({ type: "commit", fn: (d) => withCalibration(d, cal) });
+    scheduleSave();
+  };
+  const applyScale = () => {
+    if (scale.mode !== "distance" || !doc.background) return;
+    const r = calibrationFromTwoPoints(scale.p1, scale.p2, Number(scaleMetres), doc.background);
+    if (!r.ok) {
+      setScaleProblem(r.reason);
+      return;
+    }
+    commitCalibration(r.calibration);
+    setScale({ mode: "off" });
+    setScaleMetres("");
+    setScaleProblem(null);
+  };
+
   const onBackgroundDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (!writable || !(e.target as SVGElement).dataset.bg) return;
     const p = pointer(e, true);
     if (!inside(p)) return;
+    if (scale.mode === "pick") {
+      const points = [...scale.points, p];
+      const [first, second] = points;
+      if (first && second) setScale({ mode: "distance", p1: first, p2: second });
+      else setScale({ mode: "pick", points });
+      return;
+    }
     if (tool === "ability") {
       const problem = checkAbilityInfo(abilityDraft);
       if (problem) {
@@ -510,6 +538,46 @@ export function BoardView({ strategyId }: { strategyId: string }) {
         }}
         onImageUrl={setPictureUrl}
       />
+      <div aria-label="Map scale" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#a0a7b4" }}>
+        {scale.mode === "off" && (
+          <>
+            <span>
+              {doc.calibration?.scaleMetresPerPixel
+                ? `Scale: ${doc.calibration.scaleMetresPerPixel.toFixed(3)} metres per pixel (${doc.calibration.scaleSource}).`
+                : "No scale set: distances are not shown."}
+            </span>
+            {writable && doc.background && (
+              <Button onClick={() => { setScale({ mode: "pick", points: [] }); setScaleProblem(null); }}>Set scale from two points</Button>
+            )}
+            {writable && doc.calibration && <Button onClick={() => commitCalibration(null)}>Clear scale</Button>}
+          </>
+        )}
+        {scale.mode === "pick" && (
+          <>
+            <span>Click two points on the map picture ({scale.points.length} of 2).</span>
+            <Button onClick={() => setScale({ mode: "off" })}>Cancel</Button>
+          </>
+        )}
+        {scale.mode === "distance" && (
+          <>
+            <label>
+              Distance between the two points, in metres{" "}
+              <input
+                type="number"
+                min={0}
+                step="any"
+                aria-label="Distance in metres"
+                value={scaleMetres}
+                onChange={(e) => setScaleMetres(e.target.value)}
+                style={{ width: 90 }}
+              />
+            </label>
+            <Button onClick={applyScale}>Set scale</Button>
+            <Button onClick={() => { setScale({ mode: "off" }); setScaleProblem(null); }}>Cancel</Button>
+          </>
+        )}
+        {scaleProblem && <span role="alert" style={{ color: "#ff8a80" }}>{scaleProblem}</span>}
+      </div>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
         <svg
           ref={svgRef}

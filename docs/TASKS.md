@@ -226,3 +226,9 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Not built: placing images on the board, map file import, fresh-profile restore run, journeys 2 and 4 run through the screens.
 - Windows CI on the latest commit is still to check.
 
+## Handoff: map background and two-point scale (2026-12-29)
+
+- Board document: optional `background` (attached picture's SHA-256 and pixel size). Save refuses a picture that is not attached to the strategy, so backups carry its bytes. Board shape follows the picture's aspect ratio. Native check: 160x80 picture drew at 2:1.
+- Two-point scale: two clicks on the picture, then a distance in metres, stored in `calibration` (D006 fields; `facingDegrees` is 0 because the scale tool does not measure facing). Native check: 10 m over 148 px saved as 0.067568 m per pixel.
+- Not done: lineup images placed on the board; picture bytes in the JSON export and import into another profile; publish check of the background; journeys 1, 2, 4; fresh-profile restore for journey 5; T23; T27.
+
