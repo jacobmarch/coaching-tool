@@ -304,8 +304,10 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
                 timing,
             );
             c.color("#1a1d22", false);
-            c.text(590.0, y, 8.0, false, &truncate(&line, 62));
-            y -= 11.0;
+            for part in wrap(&line, 54).iter().take(3) {
+                c.text(590.0, y, 8.0, false, part);
+                y -= 10.0;
+            }
             c.color("#5c6370", false);
             c.text(590.0, y, 7.5, false, &format!("{status}{estimate}"));
             y -= 14.0;
@@ -372,16 +374,6 @@ fn secs(v: Option<&Value>) -> String {
 
 fn secs_i(ms: i64) -> String {
     format!("{:.1}", ms as f64 / 1000.0)
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_owned()
-    } else {
-        let mut out: String = s.chars().take(max - 1).collect();
-        out.push('~');
-        out
-    }
 }
 
 /// Word wrap for the notes column. Long words are cut, so every line fits the column.
