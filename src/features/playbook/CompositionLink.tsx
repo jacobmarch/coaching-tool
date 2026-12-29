@@ -40,7 +40,7 @@ export function CompositionLink({
 
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
-      <label>Composition
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>Composition
         <Select aria-label="Linked composition" value={compositionId ?? ""} onChange={(e) => void change(e.target.value)} disabled={!map.trim()}>
           <option value="">None</option>
           {options.map(([id, name, kind]) => <option key={id} value={id}>{name} ({kind})</option>)}

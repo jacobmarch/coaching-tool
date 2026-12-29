@@ -80,7 +80,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
     <section aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
       <h2 style={{ fontSize: 15, margin: 0 }}>Attempts</h2>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-        <label>Show
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>Show
           <Select aria-label="Attempt scope" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
             <option value="version">One version</option>
             <option value="unassigned">Unassigned</option>
