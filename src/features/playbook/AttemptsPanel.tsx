@@ -4,6 +4,7 @@ import { isWireError } from "../../services/strategyApi";
 import { Button } from "../../ui/Button";
 import { AttemptClips } from "./AttemptClips";
 import { Select } from "../../ui/controls";
+import { Dialog } from "../../ui/dialog";
 
 type Version = { id: string; versionNo: number; label: string };
 type Scope = "version" | "unassigned" | "all";
@@ -15,8 +16,11 @@ const fromTri = (raw: string): boolean | null => (raw === "yes" ? true : raw ===
  * Calls made in rounds of this strategy. The default view is the chosen version; "all" combines
  * versions and is an explicit choice. An attempt without a version is kept as unassigned.
  */
+const attemptField = { display: "grid", gap: 4 } as const;
+
 export function AttemptsPanel({ strategyId, versions }: { strategyId: string; versions: Version[] }) {
   // With no published version yet, start on unassigned so spontaneous plays can still be logged and seen.
+  const [logging, setLogging] = useState(false);
   const [scope, setScope] = useState<Scope>(versions.length === 0 ? "unassigned" : "version");
   const [versionId, setVersionId] = useState<string>(versions[0]?.id ?? "");
   const [rows, setRows] = useState<AttemptRow[]>([]);
@@ -70,6 +74,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
       });
       setStage("");
       setFreeLabel("");
+      setLogging(false);
       await load();
     } catch (e: unknown) {
       setError(isWireError(e) ? e.message : "The attempt could not be saved.");
@@ -106,41 +111,69 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
           </li>
         ))}
       </ul>
-      <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 8, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-        <legend style={{ color: "#a0a7b4" }}>Log an attempt</legend>
-        <Select aria-label="Attempt kind" value={kind} onChange={(e) => setKind(e.target.value as AttemptKind)}>
-          <option value="primary">Primary call</option>
-          <option value="secondary">Secondary call</option>
-          <option value="aborted">Aborted</option>
-          <option value="repeat">Repeat</option>
-        </Select>
-        <input aria-label="Call order" type="number" min={1} value={order} onChange={(e) => setOrder(Math.max(1, Number(e.target.value) || 1))} style={{ width: 70 }} />
-        <input aria-label="Stage reached" placeholder="Stage reached" value={stage} onChange={(e) => setStage(e.target.value)} />
-        <Select aria-label="Execution outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as ExecutionOutcome | "")}>
-          <option value="">Execution: not set</option>
-          <option value="executed">Executed</option>
-          <option value="partial">Partial</option>
-          <option value="failed">Failed</option>
-          <option value="unknown">Unknown</option>
-        </Select>
-        <label>Objective
-          <Select aria-label="Objective achieved" value={objective} onChange={(e) => setObjective(e.target.value)}>
-            <option value="unknown">unknown</option><option value="yes">yes</option><option value="no">no</option>
-          </Select>
-        </label>
-        <label>Site taken
-          <Select aria-label="Site taken" value={site} onChange={(e) => setSite(e.target.value)}>
-            <option value="unknown">unknown</option><option value="yes">yes</option><option value="no">no</option>
-          </Select>
-        </label>
-        <Select aria-label="Logged against" value={logAs} onChange={(e) => setLogAs(e.target.value as "version" | "free" | "unassigned")}>
-          <option value="version" disabled={versions.length === 0}>Logged against the version</option>
-          <option value="free">Free label (spontaneous play)</option>
-          <option value="unassigned">Unassigned (link to a version later)</option>
-        </Select>
-        {logAs === "free" && <input aria-label="Free label" placeholder="What was run" value={freeLabel} onChange={(e) => setFreeLabel(e.target.value)} />}
-        <Button variant="primary" onClick={() => void add()} disabled={logAs === "version" && !versionId}>Add attempt</Button>
-      </fieldset>
+      <div>
+        <Button variant="primary" onClick={() => setLogging(true)}>Log an attempt</Button>
+      </div>
+      <Dialog open={logging} title="Log an attempt" onClose={() => setLogging(false)}>
+        <div style={{ display: "grid", gap: 10 }}>
+          <label style={attemptField}>
+            <span>Attempt kind</span>
+            <Select aria-label="Attempt kind" value={kind} onChange={(e) => setKind(e.target.value as AttemptKind)}>
+              <option value="primary">Primary call</option>
+              <option value="secondary">Secondary call</option>
+              <option value="aborted">Aborted</option>
+              <option value="repeat">Repeat</option>
+            </Select>
+          </label>
+          <label style={attemptField}>
+            <span>Call order</span>
+            <input aria-label="Call order" type="number" min={1} value={order} onChange={(e) => setOrder(Math.max(1, Number(e.target.value) || 1))} style={{ minHeight: 34, width: 96 }} />
+          </label>
+          <label style={attemptField}>
+            <span>Stage reached</span>
+            <input aria-label="Stage reached" placeholder="e.g. Mid, A site" value={stage} onChange={(e) => setStage(e.target.value)} />
+          </label>
+          <label style={attemptField}>
+            <span>Execution outcome</span>
+            <Select aria-label="Execution outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as ExecutionOutcome | "")}>
+              <option value="">Not set</option>
+              <option value="executed">Executed</option>
+              <option value="partial">Partial</option>
+              <option value="failed">Failed</option>
+              <option value="unknown">Unknown</option>
+            </Select>
+          </label>
+          <label style={attemptField}>
+            <span>Objective achieved</span>
+            <Select aria-label="Objective achieved" value={objective} onChange={(e) => setObjective(e.target.value)}>
+              <option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option>
+            </Select>
+          </label>
+          <label style={attemptField}>
+            <span>Site taken</span>
+            <Select aria-label="Site taken" value={site} onChange={(e) => setSite(e.target.value)}>
+              <option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option>
+            </Select>
+          </label>
+          <label style={attemptField}>
+            <span>Logged against</span>
+            <Select aria-label="Logged against" value={logAs} onChange={(e) => setLogAs(e.target.value as "version" | "free" | "unassigned")}>
+              <option value="version" disabled={versions.length === 0}>The version</option>
+              <option value="free">Free label (spontaneous play)</option>
+              <option value="unassigned">Unassigned (link to a version later)</option>
+            </Select>
+          </label>
+          {logAs === "free" && (
+            <label style={attemptField}>
+              <span>What was run</span>
+              <input aria-label="Free label" placeholder="e.g. spontaneous rush" value={freeLabel} onChange={(e) => setFreeLabel(e.target.value)} />
+            </label>
+          )}
+          <div>
+            <Button variant="primary" onClick={() => void add()} disabled={logAs === "version" && !versionId}>Add attempt</Button>
+          </div>
+        </div>
+      </Dialog>
     </section>
   );
 }

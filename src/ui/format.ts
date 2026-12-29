@@ -8,3 +8,8 @@ export function formatDate(iso: string): string {
     year: "numeric",
   });
 }
+
+/** The same format for a millisecond timestamp, shown as a date only. */
+export function formatMs(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}

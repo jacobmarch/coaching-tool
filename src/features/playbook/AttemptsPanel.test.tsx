@@ -23,6 +23,7 @@ describe("AttemptsPanel", () => {
   it("logs an attempt against the chosen version with unknown flags kept as null", async () => {
     render(<AttemptsPanel strategyId="str_x" versions={versions} />);
     await waitFor(() => expect(api.list).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Log an attempt" }));
     fireEvent.change(screen.getByLabelText("Stage reached"), { target: { value: "Mid" } });
     fireEvent.click(screen.getByRole("button", { name: "Add attempt" }));
     await waitFor(() => expect(api.add).toHaveBeenCalledTimes(1));
@@ -39,6 +40,7 @@ describe("AttemptsPanel", () => {
 
   it("logs a free-label attempt with no version", async () => {
     render(<AttemptsPanel strategyId="str_x" versions={versions} />);
+    fireEvent.click(screen.getByRole("button", { name: "Log an attempt" }));
     await pickOption("Logged against", "free");
     fireEvent.change(screen.getByLabelText("Free label"), { target: { value: "spontaneous" } });
     fireEvent.click(screen.getByRole("button", { name: "Add attempt" }));
@@ -68,6 +70,7 @@ describe("AttemptsPanel without versions", () => {
     vi.clearAllMocks();
     render(<AttemptsPanel strategyId="str_x" versions={[]} />);
     expect(await screen.findByText(/No version published yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Log an attempt" }));
     expect(api.list).toHaveBeenCalledWith("str_x", "unassigned", null);
     fireEvent.change(screen.getByLabelText("Free label"), { target: { value: "spontaneous" } });
     fireEvent.click(screen.getByRole("button", { name: "Add attempt" }));
