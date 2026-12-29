@@ -363,17 +363,20 @@ export function ScoreboardPanel({
             {preview.lines.length} player lines ready, {preview.problems.length} problems. Nothing is written until you commit.
           </div>
           {preview.unmappedHeaders.length > 0 && (
-            <div aria-label="Column mapping" style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 13 }}>
-              {preview.unmappedHeaders.map((h) => (
-                <label key={h}>
-                  {h}{" "}
-                  <Select aria-label={`Map column ${h}`} value={overrides[h] ?? ""} onChange={(e) => setMapping(h, e.target.value as Field | "")}>
-                    {FIELD_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </Select>
-                </label>
-              ))}
+            <div aria-label="Column mapping" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <span style={{ fontSize: 13, color: "#a0a7b4" }}>Choose a stat for each column the reader could not name.</span>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                {preview.unmappedHeaders.map((h) => (
+                  <label key={h} style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                    <span>Column “{h}”</span>
+                    <Select aria-label={`Map column ${h}`} value={overrides[h] ?? ""} onChange={(e) => setMapping(h, e.target.value as Field | "")}>
+                      {FIELD_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </Select>
+                  </label>
+                ))}
+              </div>
             </div>
           )}
           {preview.problems.length > 0 && (
