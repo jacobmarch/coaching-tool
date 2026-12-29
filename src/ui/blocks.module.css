@@ -75,3 +75,52 @@
   text-decoration: none;
   cursor: default;
 }
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 10vh;
+  z-index: 20;
+}
+.dialog {
+  width: min(480px, 92vw);
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.4);
+}
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dialogTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.dialogClose {
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  background: none;
+  border: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.dialogClose:hover {
+  color: var(--text);
+  background: var(--sidebar);
+}
+.dialogClose:focus-visible {
+  outline: 2px solid var(--accent);
+}

@@ -7,6 +7,7 @@ import { BacklinksPanel } from "../notes/BacklinksPanel";
 import { PageHeader } from "../../ui/blocks";
 import { MapAttempts } from "./MapAttempts";
 import type { ClipTarget } from "../../shell/clipJump";
+import { Dialog } from "../../ui/dialog";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -40,6 +41,7 @@ export function QuickEntry({
   const [newSession, setNewSession] = useState({ name: "", opponent: "", kind: "scrim" as SessionKind, playedOn: today() });
   const [newMap, setNewMap] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [creatingSession, setCreatingSession] = useState(false);
 
   const loadSessions = async () => {
     try {
@@ -67,6 +69,14 @@ export function QuickEntry({
     onSelectMap?.(id);
     await loadMap(id);
   };
+  // Show the session that owns the open map, so Back shows the same session as before.
+  useEffect(() => {
+    if (!mapId) return;
+    const owner = sessions.find((s) => s.maps.some(([m]) => m === mapId));
+    if (owner && owner.id !== sessionId) setSessionId(owner.id);
+    // Runs when the session list loads or the map changes; the session choice itself is not a trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions, mapId]);
   // Restore the map the coach had open before following a link away and back.
   useEffect(() => {
     if (initialMapId) void openMap(initialMapId);
@@ -172,12 +182,15 @@ export function QuickEntry({
 
   return (
     <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
-      <PageHeader title="Matches" subtitle="Record each round as it happens. Each map keeps its own score." />
+      <PageHeader
+        title="Matches"
+        subtitle="Record each round as it happens. Each map keeps its own score."
+        action={<Button variant="primary" onClick={() => setCreatingSession(true)}>New session</Button>}
+      />
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
 
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <form onSubmit={createSession} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6, width: 260 }}>
-          <strong>New session</strong>
+      <Dialog open={creatingSession} title="New session" onClose={() => setCreatingSession(false)}>
+        <form onSubmit={(e) => { void createSession(e).then(() => setCreatingSession(false)); }} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
           <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
           <select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
@@ -189,7 +202,9 @@ export function QuickEntry({
           <input aria-label="Date played" type="date" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
           <Button type="submit" disabled={!newSession.name.trim()}>Create session</Button>
         </form>
+      </Dialog>
 
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
           <strong>Sessions</strong>
           <select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>

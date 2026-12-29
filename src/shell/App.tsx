@@ -119,6 +119,8 @@ function Workspace() {
   const [navStack, setNavStack] = useState<string[]>([]);
   // Player whose profile a link asked for. The profile screen reads it when it mounts.
   const [profileTarget, setProfileTarget] = useState<string | null>(null);
+  // The note open in Notes, kept here so Back restores it after a link.
+  const [noteId, setNoteId] = useState<string | null>(null);
   // The match map open in Matches, kept here so Back restores it after a link.
   const [matchMapId, setMatchMapId] = useState<string | null>(null);
   // The practice plan a link asked for, so Back and links reopen the same plan.
@@ -485,7 +487,16 @@ function Workspace() {
               onSelectMap={setMatchMapId}
             />
           ) : tabs.activeId === NOTES_TAB ? (
-            <NotesScreen />
+            <NotesScreen
+              initialNoteId={noteId}
+              onSelectNote={setNoteId}
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenPlayer={(id) => openLinked(PROFILES_TAB, id)}
+              onOpenMatchMap={(id) => {
+                setMatchMapId(id);
+                openLinked(MATCHES_TAB);
+              }}
+            />
           ) : tabs.activeId === ANALYTICS_TAB ? (
             <AnalyticsScreen />
           ) : tabs.activeId === PROFILES_TAB ? (
