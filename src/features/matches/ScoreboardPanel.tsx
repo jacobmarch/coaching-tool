@@ -21,6 +21,9 @@ const FIELD_OPTIONS: { value: Field | ""; label: string }[] = [
 const pct = (v: number | null) => (v === null ? "unknown" : `${Math.round(v * 100)}%`);
 const num = (v: number | null) => (v === null ? "unknown" : String(v));
 
+/** A paste the import accepts: a header row, then one player per line. */
+const PASTE_EXAMPLE = "Player,K,D,A,ACS,Rounds\nAlpha,12,8,4,260,14\nBravo,7,11,2,180,14";
+
 /**
  * Scoreboard import for one map: paste or CSV, preview (writes nothing), map columns, match names
  * to the roster, optional imported score, commit with conflict review, stored totals and undo.
@@ -349,13 +352,37 @@ export function ScoreboardPanel({
         </div>
       )}
       <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span style={{ fontSize: 13, color: "#a0a7b4" }}>Paste a scoreboard (tab or comma separated, with a header row)</span>
+        <span style={{ fontSize: 13, color: "#a0a7b4" }}>
+          Paste one map's scoreboard here: a header row, then one row per player. Tab or comma separated.
+        </span>
         <textarea aria-label="Scoreboard text" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
+      <details style={{ fontSize: 13, color: "#a0a7b4" }}>
+        <summary style={{ cursor: "pointer" }}>What format does the paste need?</summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 0" }}>
+          <span>The first line names the columns. Each later line is one player. Example:</span>
+          <pre aria-label="Paste example" style={{ margin: 0, padding: 8, borderRadius: 6, background: "#1a1e26", color: "#e8eaed", overflowX: "auto" }}>
+            {PASTE_EXAMPLE}
+          </pre>
+          <span>
+            The player column can be Player or Name. Stat columns can be K or Kills, D or Deaths, A or Assists, ACS or Score,
+            Rounds, Damage or DMG, FK, FD, and KAST (with a % sign, such as 72%). A blank cell means unknown. A typed 0 means zero.
+            Columns with other names are kept in the paste but not imported; you can choose their stat in the preview.
+          </span>
+          <span>
+            Want a starting file? <button type="button" onClick={() => void downloadTemplate()}>Download the CSV template</button>
+          </span>
+        </div>
+      </details>
       <div>
         <Button variant="primary" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</Button>{" "}
         <Button onClick={() => void readScreenshot()}>Read a screenshot (PNG)</Button>
       </div>
+      <span style={{ fontSize: 12, color: "#a0a7b4" }}>
+        Screenshot: choose a PNG of the scoreboard, up to 8 MB and 8192 pixels on each side. Reading uses Windows text recognition,
+        so it works on Windows only. The text is put in the preview, where you check every cell before anything is saved.
+        Screenshot reading has been tested on synthetic test images only, so check each number against the screen.
+      </span>
 
       {preview && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
