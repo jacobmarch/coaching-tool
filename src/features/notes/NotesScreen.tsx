@@ -4,6 +4,7 @@ import { parseMarkdown, type Block, type Inline } from "./markdown";
 import { RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
 import { Select } from "../../ui/controls";
+import { Button } from "../../ui/Button";
 
 /** An opponent note with the sections the brief asks for. Plain text, filled in by the coach. */
 export const OPPONENT_TEMPLATE = `# Opponent
@@ -184,7 +185,10 @@ export function NotesScreen({
   return (
     <section aria-label="Notes" style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10, width: 320 }}>
-        <h1 style={{ fontSize: 18, margin: 0 }}>Notes and ideas</h1>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <h1 style={{ fontSize: 18, margin: 0 }}>Notes and ideas</h1>
+          <Button variant="primary" onClick={() => setCreatingNote(true)}>New note</Button>
+        </div>
         <input aria-label="Search notes" placeholder="Search title or text" value={query} onChange={(e) => setQuery(e.target.value)} />
         <input aria-label="Filter by tag" placeholder="Tag" value={tag} onChange={(e) => setTag(e.target.value)} />
         <label style={{ fontSize: 13 }}>

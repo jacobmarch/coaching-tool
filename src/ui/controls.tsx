@@ -7,13 +7,16 @@ import {
   isValidElement,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import styles from "./controls.module.css";
 
 const FLIP_SPACE = 280;
@@ -34,10 +37,37 @@ function readOptions(children: ReactNode): OptionItem[] {
   return out;
 }
 
-/** Whether a pop-up should open upward because there is not enough room below its trigger. */
-function shouldFlip(el: HTMLElement | null): boolean {
-  const r = el?.getBoundingClientRect();
-  return !!r && window.innerHeight - r.bottom < FLIP_SPACE && r.top > FLIP_SPACE;
+/**
+ * Places a pop-up in the page, below its trigger, or above it when there is not enough room.
+ * The pop-up is rendered in document.body so no scrolling container can clip it.
+ */
+function placePopup(trigger: HTMLElement | null, width?: number): CSSProperties {
+  const r = trigger?.getBoundingClientRect();
+  if (!r) return {};
+  const w = width ?? r.width;
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+  const flip = window.innerHeight - r.bottom < FLIP_SPACE && r.top > FLIP_SPACE;
+  const style: CSSProperties = { position: "fixed", left, width: w, zIndex: 60 };
+  if (flip) style.bottom = window.innerHeight - r.top + 4;
+  else style.top = r.bottom + 4;
+  return style;
+}
+
+/** Keeps a pop-up's position in step with its trigger while it is open. */
+function usePopupPosition(open: boolean, trigger: RefObject<HTMLElement | null>, width?: number) {
+  const [pos, setPos] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = () => setPos(placePopup(trigger.current, width));
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [open, trigger, width]);
+  return pos;
 }
 
 type CommonProps = {
@@ -63,14 +93,14 @@ export function Select({ value, onChange, children, disabled, id, className, sty
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [flip, setFlip] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
+  const pos = usePopupPosition(open, btnRef);
 
   const openList = () => {
     if (disabled) return;
-    setFlip(shouldFlip(btnRef.current));
     setActive(Math.max(0, selectedIndex));
     setOpen(true);
   };
@@ -86,17 +116,23 @@ export function Select({ value, onChange, children, disabled, id, className, sty
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!rootRef.current?.contains(t) && !listRef.current?.contains(t)) setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
+  // Scroll only the list so the active option stays visible; never the page.
   useEffect(() => {
-    if (!open) return;
-    const el = document.getElementById(`${listId}-${active}`);
-    el?.scrollIntoView?.({ block: "nearest" });
-  }, [open, active, listId]);
+    const list = listRef.current;
+    const el = list?.children[active] as HTMLElement | undefined;
+    if (!list || !el) return;
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+    }
+  }, [open, active]);
 
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
@@ -164,8 +200,8 @@ export function Select({ value, onChange, children, disabled, id, className, sty
         </span>
         <span aria-hidden className={styles.chevron} />
       </button>
-      {open && (
-        <ul id={listId} role="listbox" aria-label={rest["aria-label"]} className={`${styles.list} ${flip ? styles.up : ""}`}>
+      {open && createPortal(
+        <ul ref={listRef} id={listId} role="listbox" aria-label={rest["aria-label"]} className={styles.list} style={pos}>
           {options.map((o, i) => (
             <li
               key={`${o.value}-${i}`}
@@ -185,7 +221,8 @@ export function Select({ value, onChange, children, disabled, id, className, sty
               {o.label}
             </li>
           ))}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   );
@@ -208,15 +245,15 @@ export function DateField({ value, onChange, disabled, id, className, style, nam
   const parsed = fromIso(value);
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState<Date>(() => parsed ?? new Date());
-  const [flip, setFlip] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const calRef = useRef<HTMLDivElement>(null);
   const cursorDayRef = useRef<HTMLButtonElement>(null);
+  const pos = usePopupPosition(open, btnRef, 264);
 
   const openCal = () => {
     if (disabled) return;
     setCursor(fromIso(value) ?? new Date());
-    setFlip(shouldFlip(btnRef.current));
     setOpen(true);
   };
 
@@ -234,14 +271,15 @@ export function DateField({ value, onChange, disabled, id, className, style, nam
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!rootRef.current?.contains(t) && !calRef.current?.contains(t)) setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
   useEffect(() => {
-    if (open) cursorDayRef.current?.focus();
+    if (open) cursorDayRef.current?.focus({ preventScroll: true });
   }, [open, cursor]);
 
   const shift = (days: number) => setCursor((c) => new Date(c.getFullYear(), c.getMonth(), c.getDate() + days));
@@ -298,11 +336,13 @@ export function DateField({ value, onChange, disabled, id, className, style, nam
         </span>
         <span aria-hidden className={styles.calIcon} />
       </button>
-      {open && (
+      {open && createPortal(
         <div
+          ref={calRef}
           role="dialog"
           aria-label="Choose a date"
-          className={`${styles.calendar} ${flip ? styles.up : ""}`}
+          className={styles.calendar}
+          style={pos}
           onKeyDown={onCalKey}
         >
           <div className={styles.calHead}>
@@ -344,7 +384,8 @@ export function DateField({ value, onChange, disabled, id, className, style, nam
               <button type="button" className={styles.linkButton} onClick={() => { emit(""); close(true); }}>Clear</button>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

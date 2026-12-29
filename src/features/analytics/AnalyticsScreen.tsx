@@ -146,7 +146,7 @@ export function AnalyticsScreen() {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Strategy</span>
-          <Select value={strategyId} onChange={(e) => setStrategyId(e.target.value)} style={field}>
+          <Select value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
             <option value="">All strategies</option>
             {strategies.map((s) => (
               <option key={s.id} value={s.id}>{s.name}</option>
@@ -159,7 +159,7 @@ export function AnalyticsScreen() {
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Match kind</span>
-          <Select value={kind} onChange={(e) => setKind(e.target.value)} style={field}>
+          <Select value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="">All kinds</option>
             <option value="official">Official</option>
             <option value="scrim">Scrim</option>
@@ -177,7 +177,7 @@ export function AnalyticsScreen() {
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Last maps</span>
-          <Select value={lastMaps} onChange={(e) => setLastMaps(e.target.value)} style={field}>
+          <Select value={lastMaps} onChange={(e) => setLastMaps(e.target.value)}>
             <option value="">All</option>
             <option value="5">Last 5</option>
             <option value="10">Last 10</option>
