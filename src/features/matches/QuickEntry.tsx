@@ -8,6 +8,7 @@ import { PageHeader } from "../../ui/blocks";
 import { MapAttempts } from "./MapAttempts";
 import type { ClipTarget } from "../../shell/clipJump";
 import { Dialog } from "../../ui/dialog";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
 import { Select, DateField } from "../../ui/controls";
 import { formatDate } from "../../ui/format";
 
@@ -44,6 +45,11 @@ export function QuickEntry({
   const [newMap, setNewMap] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [editingSession, setEditingSession] = useState(false);
+  const [sessionDraft, setSessionDraft] = useState({ name: "", opponent: "", kind: "scrim" as SessionKind, playedOn: today() });
+  const [renamingMap, setRenamingMap] = useState(false);
+  const [mapDraft, setMapDraft] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
 
   const loadSessions = async () => {
     try {
@@ -181,6 +187,104 @@ export function QuickEntry({
 
   const st = reply?.state;
   const session = sessions.find((s) => s.maps.some(([id]) => id === mapId));
+  const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
+
+  const openEditSession = () => {
+    if (!selectedSession) return;
+    setSessionDraft({ name: selectedSession.name, opponent: selectedSession.opponent, kind: selectedSession.kind, playedOn: selectedSession.playedOn });
+    setEditingSession(true);
+  };
+
+  const saveSession = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedSession) return;
+    setEditingSession(false);
+    try {
+      await matchApi.updateSession({ sessionId: selectedSession.id, ...sessionDraft });
+      await loadSessions();
+    } catch (err: unknown) {
+      setError(msg(err, "Could not save the session."));
+    }
+  };
+
+  const askDeleteSession = async () => {
+    if (!selectedSession) return;
+    const s = selectedSession;
+    try {
+      const impact = await matchApi.sessionImpact(s.id);
+      setConfirmDelete({
+        title: `Delete ${s.name}?`,
+        lines: [
+          `${impact.maps} ${impact.maps === 1 ? "map" : "maps"}, ${impact.rounds} recorded ${impact.rounds === 1 ? "round" : "rounds"} and their detail will be removed.`,
+          `${impact.scoreboardRows} scoreboard ${impact.scoreboardRows === 1 ? "row" : "rows"} will be removed.`,
+          `${impact.attempts} strategy ${impact.attempts === 1 ? "attempt" : "attempts"} logged in those rounds will be removed.`,
+          `${impact.filmLinks} Film Room ${impact.filmLinks === 1 ? "clip keeps its video but loses" : "clips keep their videos but lose"} the link to these maps.`,
+          "This cannot be undone.",
+        ],
+        blocked: null,
+        confirmLabel: "Delete session",
+        run: async () => {
+          await matchApi.deleteSession(s.id);
+          if (mapId && s.maps.some(([m]) => m === mapId)) {
+            setMapId(null);
+            setReply(null);
+          }
+          setSessionId(null);
+          await loadSessions();
+        },
+      });
+    } catch (err: unknown) {
+      setError(msg(err, "Could not check this session."));
+    }
+  };
+
+  const openRenameMap = () => {
+    if (!reply) return;
+    setMapDraft(reply.state.mapName);
+    setRenamingMap(true);
+  };
+
+  const saveMapName = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!mapId) return;
+    setRenamingMap(false);
+    try {
+      await matchApi.updateMap(mapId, mapDraft);
+      await loadSessions();
+      await loadMap(mapId);
+    } catch (err: unknown) {
+      setError(msg(err, "Could not rename the map."));
+    }
+  };
+
+  const askDeleteMap = async () => {
+    if (!mapId || !reply) return;
+    const id = mapId;
+    const label = reply.state.mapName;
+    try {
+      const impact = await matchApi.mapImpact(id);
+      setConfirmDelete({
+        title: `Delete map ${label}?`,
+        lines: [
+          `${impact.rounds} recorded ${impact.rounds === 1 ? "round" : "rounds"} and their detail will be removed.`,
+          `${impact.scoreboardRows} scoreboard ${impact.scoreboardRows === 1 ? "row" : "rows"} will be removed.`,
+          `${impact.attempts} strategy ${impact.attempts === 1 ? "attempt" : "attempts"} logged in those rounds will be removed.`,
+          "Later maps in this session are renumbered. The session stays.",
+          "This cannot be undone.",
+        ],
+        blocked: null,
+        confirmLabel: "Delete map",
+        run: async () => {
+          await matchApi.deleteMap(id);
+          setMapId(null);
+          setReply(null);
+          await loadSessions();
+        },
+      });
+    } catch (err: unknown) {
+      setError(msg(err, "Could not check this map."));
+    }
+  };
 
   return (
     <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
@@ -190,6 +294,30 @@ export function QuickEntry({
         action={<Button variant="primary" onClick={() => setCreatingSession(true)}>New session</Button>}
       />
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
+
+      <Dialog open={editingSession} title="Edit session" onClose={() => setEditingSession(false)}>
+        <form onSubmit={(e) => void saveSession(e)} aria-label="Edit session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <input aria-label="Session name" placeholder="Name" value={sessionDraft.name} onChange={(e) => setSessionDraft({ ...sessionDraft, name: e.target.value })} />
+          <input aria-label="Opponent" placeholder="Opponent" value={sessionDraft.opponent} onChange={(e) => setSessionDraft({ ...sessionDraft, opponent: e.target.value })} />
+          <Select aria-label="Kind" value={sessionDraft.kind} onChange={(e) => setSessionDraft({ ...sessionDraft, kind: e.target.value as SessionKind })}>
+            <option value="scrim">Scrim</option>
+            <option value="official">Official</option>
+            <option value="ranked">Ranked</option>
+            <option value="other">Other</option>
+          </Select>
+          <DateField aria-label="Date played" value={sessionDraft.playedOn} onChange={(e) => setSessionDraft({ ...sessionDraft, playedOn: e.target.value })} />
+          <Button type="submit" variant="primary" disabled={!sessionDraft.name.trim() || !sessionDraft.playedOn}>Save session</Button>
+        </form>
+      </Dialog>
+
+      <Dialog open={renamingMap} title="Rename map" onClose={() => setRenamingMap(false)}>
+        <form onSubmit={(e) => void saveMapName(e)} aria-label="Rename map" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <input aria-label="Map name" placeholder="Map name" value={mapDraft} onChange={(e) => setMapDraft(e.target.value)} />
+          <Button type="submit" variant="primary" disabled={!mapDraft.trim()}>Save map name</Button>
+        </form>
+      </Dialog>
+
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={setError} />
 
       <Dialog open={creatingSession} title="New session" onClose={() => setCreatingSession(false)}>
         <form onSubmit={(e) => { void createSession(e).then(() => setCreatingSession(false)); }} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -244,6 +372,12 @@ export function QuickEntry({
               );
             })}
           </ul>
+          {selectedSession && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <Button onClick={openEditSession}>Edit session</Button>
+              <Button variant="danger" onClick={() => void askDeleteSession()}>Delete session</Button>
+            </div>
+          )}
           {sessionId && (
             <form onSubmit={addMap} style={{ display: "flex", gap: 6 }}>
               <input aria-label="Map name" placeholder="Map name" value={newMap} onChange={(e) => setNewMap(e.target.value)} />
@@ -262,6 +396,8 @@ export function QuickEntry({
         <div aria-label="Map" style={{ border: "1px solid #303641", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
             <h2 style={{ fontSize: 16, margin: 0 }}>{session?.name ?? "Session"} · {st.mapName}</h2>
+            <Button onClick={openRenameMap}>Rename map</Button>
+            <Button variant="danger" onClick={() => void askDeleteMap()}>Delete map</Button>
             <span aria-live="polite" style={{ fontSize: 28, fontWeight: 600 }}>{st.wins} – {st.losses}</span>
             <span style={{ color: "#a0a7b4" }}>Next round {st.nextRound}</span>
             {st.completed && st.wins === st.losses && st.wins + st.losses > 0 && (

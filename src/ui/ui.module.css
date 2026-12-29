@@ -24,3 +24,16 @@
 .secondary:hover:not(:disabled) {
   border-color: var(--accent);
 }
+.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: #0b1220;
+}
+.confirmBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

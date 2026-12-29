@@ -5,7 +5,10 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::error::{CoreError, CoreResult};
 use crate::ids::new_opaque_id;
-use crate::roster::{Membership, Player, Role, RosterEntry, Season, validate_date, validate_name};
+use crate::roster::{
+    Membership, Player, PlayerImpact, Role, RosterEntry, Season, SeasonImpact, TeamImpact,
+    validate_date, validate_name,
+};
 use crate::storage::Store;
 
 impl Store {
@@ -284,5 +287,246 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+/// Tables where a player is used by a coaching or match record. Deleting such a player would
+/// remove that data, so the player is kept while any row exists.
+const PLAYER_LINKED_TABLES: [&str; 7] = [
+    "observation_player",
+    "composition_slot",
+    "player_assessment",
+    "objective",
+    "practice_activity_player",
+    "practice_attendance",
+    "player_map_stat",
+];
+
+// Edit and delete for saved roster records. Each delete reports its impact first (`*_impact`),
+// and refuses when it would remove coaching or match data.
+impl Store {
+    fn count(&self, sql: &str, key: &str) -> CoreResult<i64> {
+        Ok(self.conn().query_row(sql, params![key], |r| r.get(0))?)
+    }
+
+    fn require_row(&self, table: &'static str, id: &str) -> CoreResult<()> {
+        let found: bool = self
+            .conn()
+            .query_row(
+                &format!("SELECT 1 FROM {table} WHERE id = ?1"),
+                params![id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if found {
+            Ok(())
+        } else {
+            Err(CoreError::NotFound { entity: table })
+        }
+    }
+
+    pub fn player_impact(&self, player_id: &str) -> CoreResult<PlayerImpact> {
+        self.require_row("player", player_id)?;
+        let places = self.count(
+            "SELECT COUNT(*) FROM membership WHERE player_id = ?1",
+            player_id,
+        )?;
+        let aliases = self.count(
+            "SELECT COUNT(*) FROM player_alias WHERE player_id = ?1",
+            player_id,
+        )?;
+        let mut linked_records = 0;
+        for table in PLAYER_LINKED_TABLES {
+            linked_records += self.count(
+                &format!("SELECT COUNT(*) FROM {table} WHERE player_id = ?1"),
+                player_id,
+            )?;
+        }
+        Ok(PlayerImpact {
+            places,
+            aliases,
+            linked_records,
+        })
+    }
+
+    /// Deletes a player who has no coaching or match records. Their roster places and saved
+    /// scoreboard names go with them; the caller shows those counts first.
+    pub fn delete_player(&mut self, player_id: &str) -> CoreResult<()> {
+        let impact = self.player_impact(player_id)?;
+        if impact.linked_records > 0 {
+            return Err(CoreError::Validation {
+                field: "playerId",
+                reason: format!(
+                    "{} saved records use this player (observations, assessments, objectives, compositions, practice or scoreboard rows). Keep the player, or remove those records first.",
+                    impact.linked_records
+                ),
+            });
+        }
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM membership WHERE player_id = ?1",
+            params![player_id],
+        )?;
+        tx.execute(
+            "DELETE FROM player_alias WHERE player_id = ?1",
+            params![player_id],
+        )?;
+        tx.execute("DELETE FROM player WHERE id = ?1", params![player_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Changes a roster place: role, start date and end date (None keeps the place open).
+    pub fn update_membership(
+        &mut self,
+        membership_id: &str,
+        role: Role,
+        start_on: &str,
+        end_on: Option<&str>,
+    ) -> CoreResult<()> {
+        let start_on = validate_date("startOn", start_on)?;
+        let end_on = end_on.map(|d| validate_date("endOn", d)).transpose()?;
+        if end_on.as_ref().is_some_and(|end| *end < start_on) {
+            return Err(CoreError::Validation {
+                field: "endOn",
+                reason: "cannot be before the start date".into(),
+            });
+        }
+        let tx = self.conn_mut().transaction()?;
+        let (season_id, player_id): (String, String) = tx
+            .query_row(
+                "SELECT season_id, player_id FROM membership WHERE id = ?1",
+                params![membership_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or(CoreError::NotFound {
+                entity: "membership",
+            })?;
+        if end_on.is_none() {
+            let other_open: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM membership WHERE season_id = ?1 AND player_id = ?2 AND end_on IS NULL AND id <> ?3",
+                    params![season_id, player_id, membership_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if other_open.is_some() {
+                return Err(CoreError::Validation {
+                    field: "endOn",
+                    reason: "this player already has an open place in the season".into(),
+                });
+            }
+        }
+        tx.execute(
+            "UPDATE membership SET role = ?2, start_on = ?3, end_on = ?4 WHERE id = ?1",
+            params![membership_id, role.as_db_str(), start_on, end_on],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Removes a roster place entered by mistake. Use `end_membership` to keep it in history.
+    pub fn delete_membership(&mut self, membership_id: &str) -> CoreResult<()> {
+        let changed = self.conn().execute(
+            "DELETE FROM membership WHERE id = ?1",
+            params![membership_id],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound {
+                entity: "membership",
+            });
+        }
+        Ok(())
+    }
+
+    pub fn rename_team(&mut self, team_id: &str, name: &str) -> CoreResult<()> {
+        let name = validate_name("teamName", name)?;
+        let changed = self.conn().execute(
+            "UPDATE team SET name = ?2 WHERE id = ?1",
+            params![team_id, name],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound { entity: "team" });
+        }
+        Ok(())
+    }
+
+    pub fn update_season(
+        &mut self,
+        season_id: &str,
+        name: &str,
+        starts_on: &str,
+    ) -> CoreResult<()> {
+        let name = validate_name("seasonName", name)?;
+        let starts_on = validate_date("startsOn", starts_on)?;
+        let changed = self.conn().execute(
+            "UPDATE season SET name = ?2, starts_on = ?3 WHERE id = ?1",
+            params![season_id, name, starts_on],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound { entity: "season" });
+        }
+        Ok(())
+    }
+
+    pub fn season_impact(&self, season_id: &str) -> CoreResult<SeasonImpact> {
+        self.require_row("season", season_id)?;
+        let places = self.count(
+            "SELECT COUNT(*) FROM membership WHERE season_id = ?1",
+            season_id,
+        )?;
+        Ok(SeasonImpact { places })
+    }
+
+    /// Deletes a season and its roster places. Players stay in the library.
+    pub fn delete_season(&mut self, season_id: &str) -> CoreResult<()> {
+        self.require_row("season", season_id)?;
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM membership WHERE season_id = ?1",
+            params![season_id],
+        )?;
+        tx.execute("DELETE FROM season WHERE id = ?1", params![season_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn team_impact(&self, team_id: &str) -> CoreResult<TeamImpact> {
+        self.require_row("team", team_id)?;
+        Ok(TeamImpact {
+            seasons: self.count("SELECT COUNT(*) FROM season WHERE team_id = ?1", team_id)?,
+            places: self.count(
+                "SELECT COUNT(*) FROM membership WHERE season_id IN (SELECT id FROM season WHERE team_id = ?1)",
+                team_id,
+            )?,
+            sessions: self.count("SELECT COUNT(*) FROM match_session WHERE team_id = ?1", team_id)?,
+            practice_plans: self.count("SELECT COUNT(*) FROM practice_plan WHERE team_id = ?1", team_id)?,
+        })
+    }
+
+    /// Deletes a team with its seasons and roster places. Refused while match sessions or
+    /// practice plans are tagged with the team, since those would lose their link.
+    pub fn delete_team(&mut self, team_id: &str) -> CoreResult<()> {
+        let impact = self.team_impact(team_id)?;
+        if impact.sessions > 0 || impact.practice_plans > 0 {
+            return Err(CoreError::Validation {
+                field: "teamId",
+                reason: format!(
+                    "{} match sessions and {} practice plans belong to this team. Keep the team, or move those first.",
+                    impact.sessions, impact.practice_plans
+                ),
+            });
+        }
+        let tx = self.conn_mut().transaction()?;
+        tx.execute(
+            "DELETE FROM membership WHERE season_id IN (SELECT id FROM season WHERE team_id = ?1)",
+            params![team_id],
+        )?;
+        tx.execute("DELETE FROM season WHERE team_id = ?1", params![team_id])?;
+        tx.execute("DELETE FROM team WHERE id = ?1", params![team_id])?;
+        tx.commit()?;
+        Ok(())
     }
 }

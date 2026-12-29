@@ -148,3 +148,114 @@ pub async fn roster_player_history(
         .await
         .map_err(|e| e.to_wire())
 }
+
+#[tauri::command]
+pub async fn roster_player_impact(
+    db: State<'_, DbWorker>,
+    player_id: String,
+) -> CmdResult<coach_core::PlayerImpact> {
+    db.run(move |s| s.player_impact(&player_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_delete_player(db: State<'_, DbWorker>, player_id: String) -> CmdResult<()> {
+    db.run(move |s| s.delete_player(&player_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateMemberInput {
+    pub membership_id: String,
+    pub role: Role,
+    pub start_on: String,
+    /// None keeps the place open.
+    pub end_on: Option<String>,
+}
+
+#[tauri::command]
+pub async fn roster_update_membership(
+    db: State<'_, DbWorker>,
+    input: UpdateMemberInput,
+) -> CmdResult<()> {
+    db.run(move |s| {
+        s.update_membership(
+            &input.membership_id,
+            input.role,
+            &input.start_on,
+            input.end_on.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_delete_membership(
+    db: State<'_, DbWorker>,
+    membership_id: String,
+) -> CmdResult<()> {
+    db.run(move |s| s.delete_membership(&membership_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_update_season(
+    db: State<'_, DbWorker>,
+    season_id: String,
+    name: String,
+    starts_on: String,
+) -> CmdResult<()> {
+    db.run(move |s| s.update_season(&season_id, &name, &starts_on))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_season_impact(
+    db: State<'_, DbWorker>,
+    season_id: String,
+) -> CmdResult<coach_core::SeasonImpact> {
+    db.run(move |s| s.season_impact(&season_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_delete_season(db: State<'_, DbWorker>, season_id: String) -> CmdResult<()> {
+    db.run(move |s| s.delete_season(&season_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_rename_team(
+    db: State<'_, DbWorker>,
+    team_id: String,
+    name: String,
+) -> CmdResult<()> {
+    db.run(move |s| s.rename_team(&team_id, &name))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_team_impact(
+    db: State<'_, DbWorker>,
+    team_id: String,
+) -> CmdResult<coach_core::TeamImpact> {
+    db.run(move |s| s.team_impact(&team_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn roster_delete_team(db: State<'_, DbWorker>, team_id: String) -> CmdResult<()> {
+    db.run(move |s| s.delete_team(&team_id))
+        .await
+        .map_err(|e| e.to_wire())
+}

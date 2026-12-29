@@ -18,7 +18,7 @@ pub mod film;
 pub mod ids;
 mod match_storage;
 pub use agent_import::{ImportReport, LineProblem, parse_lines};
-pub use match_storage::SessionRow;
+pub use match_storage::{MapImpact, SessionImpact, SessionRow};
 pub mod matches;
 pub mod notes;
 pub mod observations;
@@ -40,6 +40,8 @@ pub mod versions;
 pub use composition::{Composition, CompositionKind, Warning};
 pub use error::{CoreError, CoreResult, WireError};
 pub use ids::StrategyId;
-pub use roster::{Membership, Player, Role, RosterEntry, Season};
+pub use roster::{
+    Membership, Player, PlayerImpact, Role, RosterEntry, Season, SeasonImpact, TeamImpact,
+};
 pub use storage::Store;
 pub use strategy::{Side, Strategy, StrategyDraft, StrategySummary};
