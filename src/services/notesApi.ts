@@ -21,8 +21,8 @@ export interface Backlink {
 }
 
 export const notesApi = {
-  list: (query: string | null, tag: string | null, includeArchived = false) =>
-    invoke<NoteRow[]>("notes_list", { query, tag, includeArchived }),
+  list: (query: string | null, tag: string | null, includeArchived = false, limit?: number, offset = 0) =>
+    invoke<NoteRow[]>("notes_list", { query, tag, includeArchived, limit: limit ?? null, offset }),
   archive: (id: string) => invoke<NoteRow>("notes_archive", { id }),
   restore: (id: string) => invoke<NoteRow>("notes_restore", { id }),
   backlinks: (targetKind: "strategy" | "player" | "match_map", targetId: string) =>

@@ -19,6 +19,14 @@ function draftOf(s: Strategy): StrategyDraft {
   return { name: s.name, map: s.map, side: s.side, objective: s.objective, noteMarkdown: s.noteMarkdown };
 }
 
+type SectionKey = "versions" | "attempts" | "usage" | "images";
+const SECTIONS: [SectionKey, string][] = [
+  ["versions", "Versions"],
+  ["attempts", "Attempts"],
+  ["usage", "Used in"],
+  ["images", "Images"],
+];
+
 export function StrategyEditor({
   id,
   onOpenBoard,
@@ -32,6 +40,7 @@ export function StrategyEditor({
   onOpenClip?: ((target: ClipTarget) => void) | undefined;
   onOpenPractice?: ((planId: string) => void) | undefined;
 }) {
+  const [section, setSection] = useState<SectionKey>("versions");
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
   const duplicate = async () => {
     setDuplicateError(null);
@@ -219,25 +228,6 @@ export function StrategyEditor({
           Copied from another strategy at its revision {loaded.copiedFromRevision}. Changes here do not affect the original.
         </p>
       )}
-      <ImagesPanel strategyId={id} />
-      <CompositionLink
-        strategyId={id}
-        map={draft.map}
-        revision={status.revision}
-        compositionId={loaded.compositionId}
-        onChanged={() => setReloadTick((t) => t + 1)}
-      />
-      <VersionsPanel
-        strategyId={id}
-        revision={status.revision}
-        canPublish={status.kind === "saved" && !dirtyRef.current}
-        onRestored={() => setReloadTick((t) => t + 1)}
-      />
-      <AttemptsPanelWithVersions strategyId={id} />
-      {onOpenClip && onOpenPractice && (
-        <StrategyUsage strategyId={id} onOpenClip={onOpenClip} onOpenPractice={onOpenPractice} />
-      )}
-
       <label className={styles.field}>
         <span>Name</span>
         <input value={draft.name} onChange={(e) => update({ name: e.target.value })} aria-invalid={!!errors.name} />
@@ -264,6 +254,40 @@ export function StrategyEditor({
         <span>Notes (Markdown)</span>
         <textarea rows={14} value={draft.noteMarkdown} onChange={(e) => update({ noteMarkdown: e.target.value })} />
       </label>
+      <nav aria-label="Strategy sections" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+        {SECTIONS.map(([key, label]) => (
+          <Button
+            key={key}
+            variant={section === key ? "primary" : "secondary"}
+            aria-pressed={section === key}
+            onClick={() => setSection(key)}
+          >
+            {label}
+          </Button>
+        ))}
+      </nav>
+      {section === "versions" && (
+        <>
+          <CompositionLink
+            strategyId={id}
+            map={draft.map}
+            revision={status.revision}
+            compositionId={loaded.compositionId}
+            onChanged={() => setReloadTick((t) => t + 1)}
+          />
+          <VersionsPanel
+            strategyId={id}
+            revision={status.revision}
+            canPublish={status.kind === "saved" && !dirtyRef.current}
+            onRestored={() => setReloadTick((t) => t + 1)}
+          />
+        </>
+      )}
+      {section === "attempts" && <AttemptsPanelWithVersions strategyId={id} />}
+      {section === "usage" && onOpenClip && onOpenPractice && (
+        <StrategyUsage strategyId={id} onOpenClip={onOpenClip} onOpenPractice={onOpenPractice} />
+      )}
+      {section === "images" && <ImagesPanel strategyId={id} />}
     </form>
   );
 }

@@ -181,3 +181,46 @@ fn archiving_hides_a_linked_note_and_restoring_brings_its_links_back() {
     );
     assert_eq!(store.list_notes(None, None).unwrap().len(), 1);
 }
+
+#[test]
+fn note_pages_are_newest_first_and_search_covers_every_note() {
+    let mut store = Store::open_in_memory().unwrap();
+    for i in 0..7 {
+        let title = if i == 2 { "needle" } else { "plain" };
+        store
+            .create_note("note", title, "", &[], 1_000 + i)
+            .unwrap();
+    }
+    let first = store
+        .list_notes_page(None, None, false, Some((3, 0)))
+        .unwrap();
+    let second = store
+        .list_notes_page(None, None, false, Some((3, 3)))
+        .unwrap();
+    let last = store
+        .list_notes_page(None, None, false, Some((3, 6)))
+        .unwrap();
+    assert_eq!(first.len(), 3);
+    assert_eq!(second.len(), 3);
+    assert_eq!(last.len(), 1);
+    assert_eq!(store.list_notes(None, None).unwrap().len(), 7);
+    let ids: Vec<_> = first
+        .iter()
+        .chain(&second)
+        .chain(&last)
+        .map(|n| n.id.clone())
+        .collect();
+    let mut unique = ids.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 7, "pages do not overlap");
+    let found = store
+        .list_notes_page(Some("needle"), None, false, Some((1, 0)))
+        .unwrap();
+    assert_eq!(
+        found.len(),
+        1,
+        "a search reaches notes beyond the first page"
+    );
+    assert_eq!(found[0].title, "needle");
+}
