@@ -46,15 +46,17 @@ const SETTINGS_TAB = "settings";
  */
 const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: string }[] }[] = [
   {
-    title: "Start",
-    items: [{ id: HOME_TAB, label: "Home", hint: "Today and recent work" }],
-  },
-  {
-    title: "Record and review",
+    title: "Record",
     items: [
+      { id: HOME_TAB, label: "Home", hint: "Today and recent work" },
       { id: MATCHES_TAB, label: "Matches", hint: "Results, rounds and attempts" },
       { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs against notes" },
       { id: RECONCILE_TAB, label: "Needs review", hint: "Items to check before they count" },
+    ],
+  },
+  {
+    title: "Insights",
+    items: [
       { id: ANALYTICS_TAB, label: "Analytics", hint: "Trends across matches" },
       { id: PROFILES_TAB, label: "Profiles", hint: "Players and development" },
       { id: PRACTICE_TAB, label: "Practice", hint: "Plans and drills" },
@@ -69,7 +71,7 @@ const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: str
     ],
   },
   {
-    title: "System",
+    title: "App",
     items: [
       { id: BACKUP_TAB, label: "Backup", hint: "Copies and restore" },
       { id: SETTINGS_TAB, label: "Settings", hint: "Preferences" },
@@ -290,26 +292,6 @@ function Workspace() {
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
       {sidebarOpen && (
         <nav className={styles.sidebar} aria-label="Main">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className={styles.section}>
-              <h2 className={styles.sectionTitle}>{group.title}</h2>
-              <ul className={styles.list}>
-                {group.items.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className={styles.item}
-                      aria-current={tabs.activeId === item.id ? "true" : undefined}
-                      onClick={() => dispatch({ type: "open", id: item.id })}
-                    >
-                      <span className={styles.itemName}>{item.label}</span>
-                      <span className={styles.itemMeta}>{item.hint}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <h2 className={styles.sectionTitle}>Playbook</h2>
@@ -334,6 +316,26 @@ function Workspace() {
               ))}
             </ul>
           </div>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className={styles.section}>
+              <h2 className={styles.sectionTitle}>{group.title}</h2>
+              <ul className={styles.list}>
+                {group.items.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      title={item.hint}
+                      className={styles.item}
+                      aria-current={tabs.activeId === item.id ? "true" : undefined}
+                      onClick={() => dispatch({ type: "open", id: item.id })}
+                    >
+                      <span className={styles.itemName}>{item.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
       )}
       {paletteOpen && (
