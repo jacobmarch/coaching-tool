@@ -112,7 +112,7 @@ export function AnalyticsScreen() {
   );
 
   const winTable = (rows: [string, WinLossReport, GroupRef | null][]) => (
-    <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+    <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
       <thead>
         <tr style={muted}>
           <th style={cell}>Group</th>
@@ -126,7 +126,7 @@ export function AnalyticsScreen() {
         </tr>
       </thead>
       <tbody>{rows.map(([l, r, g]) => winRow(l, r, g))}</tbody>
-    </table>
+    </table></div>
   );
 
   const rateRow = (label: string, r: AnalyticsSummary["adr"]) => (
@@ -258,7 +258,7 @@ export function AnalyticsScreen() {
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Player rates</h2>
           <p style={muted}>Per-round rates use the player's map stats. Estimated means a source-reported rate stood in for a missing raw total.</p>
-          <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+          <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
             <thead>
               <tr style={muted}>
                 <th style={cell}>Rate</th>
@@ -273,14 +273,14 @@ export function AnalyticsScreen() {
               {rateRow("ACS", summary.acs)}
               {rateRow("KAST", summary.kast)}
             </tbody>
-          </table>
+          </table></div>
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By player</h2>
           <p style={muted}>Each player's own per-round rates. A dash means no eligible rounds.</p>
           {summary.byPlayer.length === 0 ? (
             <p style={muted}>No player stats in this scope.</p>
           ) : (
-            <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+            <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
               <thead>
                 <tr style={muted}>
                   <th style={cell}>Player</th>
@@ -303,20 +303,20 @@ export function AnalyticsScreen() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Mistake tags</h2>
           {Object.keys(summary.mistakeTagCounts).length === 0 ? (
             <p style={muted}>No mistake tags on completed attempts.</p>
           ) : (
-            <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+            <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", fontSize: 13 }}>
               <tbody>
                 {Object.entries(summary.mistakeTagCounts).map(([tag, n]) => (
                   <tr key={tag}><td style={cell}>{tag}</td><td style={cell}>{n} rounds</td></tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </>
       )}

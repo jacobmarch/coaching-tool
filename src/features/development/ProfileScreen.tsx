@@ -12,8 +12,11 @@ import {
 } from "../../services/developmentApi";
 import { CATEGORY_LABELS } from "../../services/observationApi";
 import { RecordLink } from "../../ui/blocks";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 import { filmApi } from "../../services/filmApi";
-import { Select } from "../../ui/controls";
+import { DateField, Select } from "../../ui/controls";
+import { EmptyState } from "../../ui/blocks";
 
 const fieldStyle = {
   font: "inherit",
@@ -48,9 +51,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function ProfileScreen({
   initialPlayerId,
   onOpenClip,
+  onOpenRoster,
 }: {
   /** A player to show when the screen opens, for example from a link on a marker or roster row. */
   initialPlayerId?: string | null;
+  /** Opens Roster, where players are added. */
+  onOpenRoster?: (() => void) | undefined;
   onOpenStrategy?: ((strategyId: string) => void) | undefined;
   /** Opens a clip in Film Room from an objective. */
   onOpenClip?: ((target: { videoId: string; atMs: number }) => void) | undefined;
@@ -61,6 +67,18 @@ export function ProfileScreen({
   const [rubric, setRubric] = useState<RubricInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteObservation = (id: string, title: string) =>
+    setConfirmDelete({
+      title: `Delete “${title}”?`,
+      lines: ["The observation, its tags, and its links to attempts and clips go.", "Its clips and attempts stay. This cannot be undone."],
+      blocked: null,
+      confirmLabel: "Delete observation",
+      run: async () => {
+        await deleteApi.observation(id);
+        if (playerId) await load(playerId);
+      },
+    });
 
   useEffect(() => {
     rosterApi.listPlayers().then(setPlayers).catch((e) => setError(errorText(e)));
@@ -98,10 +116,11 @@ export function ProfileScreen({
 
   return (
     <section aria-label="Player profiles" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1000 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <h1 style={{ fontSize: 18, margin: 0 }}>Profiles</h1>
       <div style={{ maxWidth: 280 }}>
         <Field label="Player">
-          <Select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
+          <Select value={playerId} onChange={(e) => choose(e.target.value)}>
             <option value="">Choose a player</option>
             {players.map((p) => (
               <option key={p.id} value={p.id}>{p.displayName}</option>
@@ -109,7 +128,13 @@ export function ProfileScreen({
           </Select>
         </Field>
       </div>
-      {players.length === 0 && <p style={muted}>Add players in Roster first.</p>}
+      {players.length === 0 && (
+        <EmptyState
+          title="No players yet"
+          text="A profile belongs to a player on a roster. Add players in Roster first, then come back here to rate them."
+          action={onOpenRoster ? <Button variant="primary" onClick={onOpenRoster}>Open Roster</Button> : undefined}
+        />
+      )}
       {error && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{error}</p>}
       {notice && <p role="status" style={{ color: "#a0a7b4", margin: 0 }}>{notice}</p>}
 
@@ -158,7 +183,8 @@ export function ProfileScreen({
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
                 {profile.observations.map((o) => (
                   <li key={o.id}>
-                    {o.title} <span style={muted}>· {CATEGORY_LABELS[o.category]}{o.needsReview ? " · needs review" : ""}</span>
+                    {o.title} <span style={muted}>· {CATEGORY_LABELS[o.category]}{o.needsReview ? " · needs review" : ""}</span>{" "}
+                    <Button variant="danger" onClick={() => askDeleteObservation(o.id, o.title)}>Delete</Button>
                   </li>
                 ))}
               </ul>
@@ -237,7 +263,12 @@ function AssessmentForm({
   const criteria = rubric.roles.find((r) => r.role === role)?.criteria ?? [];
   const [scores, setScores] = useState<Record<string, number>>({});
   const [rationale, setRationale] = useState("");
-  const [reviewOn, setReviewOn] = useState("");
+  // Required: when to look at this assessment again. It starts 30 days out and can be changed.
+  const [reviewOn, setReviewOn] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
 
   const save = async () => {
     const unrated = criteria.filter((c) => !scores[c]);
@@ -246,7 +277,7 @@ function AssessmentForm({
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewOn)) {
-      onError(new Error("Enter the reassess date as YYYY-MM-DD."));
+      onError(new Error("Pick the reassess date."));
       return;
     }
     try {
@@ -271,7 +302,7 @@ function AssessmentForm({
       <legend style={{ fontSize: 13, padding: "0 4px" }}>New assessment (rubric {rubric.version})</legend>
       <div style={{ maxWidth: 220 }}>
         <Field label="Role">
-          <Select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
+          <Select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }}>
             {rubric.roles.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
           </Select>
         </Field>
@@ -282,7 +313,6 @@ function AssessmentForm({
           <Select
             value={scores[c] ?? ""}
             onChange={(e) => setScores({ ...scores, [c]: Number(e.target.value) })}
-            style={fieldStyle}
             aria-label={c}
           >
             <option value="">Not rated</option>
@@ -294,9 +324,10 @@ function AssessmentForm({
         <input value={rationale} onChange={(e) => setRationale(e.target.value)} style={fieldStyle} />
       </Field>
       <div style={{ maxWidth: 220 }}>
-        <Field label="Reassess on (YYYY-MM-DD)">
-          <input value={reviewOn} onChange={(e) => setReviewOn(e.target.value)} style={fieldStyle} />
+        <Field label="Reassess on">
+          <DateField value={reviewOn} onChange={(e) => setReviewOn(e.target.value)} />
         </Field>
+        <span style={muted}>Required: when to look at this assessment again.</span>
       </div>
       <div><Button variant="primary" onClick={save}>Save assessment</Button></div>
     </fieldset>
@@ -322,6 +353,18 @@ function ObjectiveList({
   onError: (e: unknown) => void;
 }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteObjective = (o: ObjectiveRow) =>
+    setConfirmDelete({
+      title: `Delete “${o.title}”?`,
+      lines: ["The objective, its status history and its markers go.", "Not allowed while a practice plan uses it. This cannot be undone."],
+      blocked: null,
+      confirmLabel: "Delete objective",
+      run: async () => {
+        await deleteApi.objective(o.id);
+        onChanged();
+      },
+    });
   if (objectives.length === 0) return <p style={muted}>No objectives yet.</p>;
 
   const change = async (o: ObjectiveRow, status: "completed" | "reopened") => {
@@ -336,6 +379,7 @@ function ObjectiveList({
 
   return (
     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: "flex", flexDirection: "column", gap: 10 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => onError(m)} />
       {objectives.map((o) => (
         <li key={o.id}>
           <strong>{o.title}</strong> <span style={muted}>· {o.status}{o.dueOn ? ` · review by ${o.dueOn}` : ""}</span>
@@ -365,6 +409,7 @@ function ObjectiveList({
             ) : (
               <Button onClick={() => change(o, "completed")}>Mark complete</Button>
             )}
+            <Button variant="danger" onClick={() => askDeleteObjective(o)}>Delete objective</Button>
           </div>
         </li>
       ))}

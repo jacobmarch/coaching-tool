@@ -5,6 +5,8 @@ import { compApi, describeWarning, type AbilityChange, type CompKind, type Compo
 import { rosterApi, type Player } from "../../services/rosterApi";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/dialog";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 import { Select } from "../../ui/controls";
 
 const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
@@ -50,6 +52,24 @@ export function CompositionsScreen() {
   useEffect(() => {
     void loadCatalog();
   }, []);
+
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteComp = () => {
+    if (!comp) return;
+    const c = comp;
+    setConfirmDelete({
+      title: `Delete ${c.name}?`,
+      lines: ["Its slots and published versions go with it.", "Not allowed while a strategy is built on it or a copy was made from it."],
+      blocked: null,
+      confirmLabel: "Delete composition",
+      run: async () => {
+        await deleteApi.composition(c.id);
+        setOpenId(null);
+        setComp(null);
+        await refreshList();
+      },
+    });
+  };
 
   const refreshList = () => run(async () => setList(await compApi.list(map)), "Could not list compositions.");
   useEffect(() => {
@@ -125,6 +145,7 @@ export function CompositionsScreen() {
 
   return (
     <section aria-label="Compositions" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1040 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <h1 style={{ fontSize: 18, margin: 0 }}>Compositions</h1>
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
       {notice && <p role="status" style={{ color: "#a0a7b4" }}>{notice}</p>}
@@ -143,14 +164,23 @@ export function CompositionsScreen() {
           <Button variant="primary" onClick={() => setCreating(true)}>New composition</Button>
           <Dialog open={creating} title="New composition" onClose={() => setCreating(false)}>
           <fieldset style={{ border: "none", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-            <input aria-label="Composition name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <Select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
-              <option value="primary">Primary</option>
-              <option value="alternate">Alternate</option>
-            </Select>
-            <Select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
-              {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </Select>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Name</span>
+              <input aria-label="Composition name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Kind: primary is your main setup, alternate is a backup</span>
+              <Select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
+                <option value="primary">Primary</option>
+                <option value="alternate">Alternate</option>
+              </Select>
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Game patch</span>
+              <Select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
+                {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </Select>
+            </label>
             <Button variant="primary" onClick={() => void create()} disabled={!draft.name.trim() || !draft.patchId}>Create</Button>
           </fieldset>
           </Dialog>
@@ -172,6 +202,7 @@ export function CompositionsScreen() {
               <h2 style={{ fontSize: 16, margin: 0, flex: 1 }}>{comp.name} <span style={{ color: "#a0a7b4", fontSize: 12 }}>rev {comp.revision}{comp.sourceId ? ", copy" : ""}</span></h2>
               <Button onClick={() => void publish()}>Publish version</Button>
               <Button onClick={() => void copy()}>Copy as source copy</Button>
+              <Button variant="danger" onClick={askDeleteComp}>Delete composition</Button>
             </header>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
               <thead><tr><th align="left">Slot</th><th align="left">Player</th><th align="left">Agent</th></tr></thead>

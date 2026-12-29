@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { notesApi, type NoteRow } from "../../services/notesApi";
 import { parseMarkdown, type Block, type Inline } from "./markdown";
-import { RecordLink } from "../../ui/blocks";
+import { EmptyState, RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
 import { Select } from "../../ui/controls";
 import { Button } from "../../ui/Button";
@@ -211,7 +211,7 @@ export function NotesScreen({
         <div aria-label="Note list" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {notes.length === 0 && <span style={{ color: "#a0a7b4" }}>No notes match.</span>}
           {notes.map((n) => (
-            <button key={n.id} type="button" onClick={() => choose(n)} style={{ textAlign: "left" }}>
+            <button key={n.id} type="button" onClick={() => choose(n)} aria-pressed={selectedId === n.id} style={{ textAlign: "left", width: "100%", background: selectedId === n.id ? "#2a3040" : undefined }}>
               {n.kind === "idea" ? "Idea: " : ""}{n.title}
               {n.promotedStrategyId ? " (promoted)" : ""}
               {n.archived ? " (archived)" : ""}
@@ -235,18 +235,36 @@ export function NotesScreen({
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, maxWidth: 720 }}>
-        {!selected && <span style={{ color: "#a0a7b4" }}>Choose a note, or create one.</span>}
+        {!selected && (
+          <EmptyState
+            title="No note open"
+            text="Notes hold scouting findings and ideas. Pick one on the left, or start with a note on your next opponent."
+            action={<Button variant="primary" onClick={() => setCreatingNote(true)}>New note</Button>}
+          />
+        )}
         {selected && (
           <>
             <div style={{ color: "#a0a7b4", fontSize: 12 }}>
               {selected.kind === "idea" ? "Idea" : "Note"} · revision {selected.revision} · last changed {new Date(selected.updatedAtMs).toLocaleString()}
             </div>
-            <input aria-label="Edit title" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
-            <textarea aria-label="Edit body" rows={10} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
-            <div aria-label="Rendered note" style={{ border: "1px solid #303641", borderRadius: 6, padding: 10, fontSize: 14 }}>
-              {parseMarkdown(edit.body).map(renderBlock)}
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Title</span>
+              <input aria-label="Edit title" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Text (Markdown: # heading, **bold**, - list)</span>
+              <textarea aria-label="Edit body" rows={10} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+            </label>
+            <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Preview</span>
+              <div aria-label="Rendered note" style={{ border: "1px solid #303641", borderRadius: 6, padding: 10, fontSize: 14 }}>
+                {parseMarkdown(edit.body).map(renderBlock)}
+              </div>
             </div>
-            <input aria-label="Edit tags" value={edit.tags} onChange={(e) => setEdit({ ...edit, tags: e.target.value })} />
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Tags, separated by commas</span>
+              <input aria-label="Edit tags" value={edit.tags} onChange={(e) => setEdit({ ...edit, tags: e.target.value })} />
+            </label>
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" onClick={() => void save()}>Save</button>
               <button type="button" onClick={() => void archiveToggle()}>{selected.archived ? "Restore" : "Archive"}</button>

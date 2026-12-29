@@ -106,12 +106,10 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
         ref={frame}
         title="Film Room video"
         src={src}
-        width={640}
-        height={360}
         onLoad={() => post({ event: "listening", id: "film-room", channel: "widget" })}
         referrerPolicy="strict-origin-when-cross-origin"
         allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-        style={{ border: 0, maxWidth: "100%" }}
+        style={{ border: 0, display: "block", width: "100%", maxWidth: 560, aspectRatio: "16 / 9", height: "auto" }}
       />
       {status === "loading" && <p style={{ color: "#a0a7b4", fontSize: 12 }}>Loading player…</p>}
       {status === "silent" && (

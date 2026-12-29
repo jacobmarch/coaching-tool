@@ -447,3 +447,218 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 }
+
+/// What deleting a map would remove. Shown to the coach before they confirm.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapImpact {
+    /// Recorded round outcomes, with their detail and history.
+    pub rounds: i64,
+    /// Scoreboard rows (imported or entered) for the map.
+    pub scoreboard_rows: i64,
+    /// Strategy attempts recorded in the map's rounds. They are removed with the rounds.
+    pub attempts: i64,
+}
+
+/// What deleting a match session would remove: its maps and everything under them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionImpact {
+    pub maps: i64,
+    pub rounds: i64,
+    pub scoreboard_rows: i64,
+    pub attempts: i64,
+    /// Film Room clips linked to these maps. The clips stay; their map link is cleared.
+    pub film_links: i64,
+}
+
+/// Removes a map's scoreboard data and overtime history. Those rows point at the map without
+/// a cascade, so they must go first. Called inside the same transaction as the map delete.
+fn clear_map_scoreboard(tx: &rusqlite::Transaction<'_>, map_id: &str) -> CoreResult<()> {
+    crate::scoreboard_store::clear_scoreboard_rows(tx, map_id)?;
+    tx.execute(
+        "DELETE FROM match_overtime_log WHERE map_id = ?1",
+        params![map_id],
+    )?;
+    Ok(())
+}
+
+/// Ids from one query. The statement is dropped before the caller writes again.
+fn ids_where<P: rusqlite::Params>(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    p: P,
+) -> CoreResult<Vec<String>> {
+    let mut stmt = conn.prepare(sql)?;
+    let ids = stmt
+        .query_map(p, |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(ids)
+}
+
+impl Store {
+    fn map_ids_of(&self, session_id: &str) -> CoreResult<Vec<String>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT id FROM match_map WHERE session_id = ?1 ORDER BY map_no")?;
+        let ids = stmt
+            .query_map(params![session_id], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    pub fn map_impact(&self, map_id: &str) -> CoreResult<MapImpact> {
+        let exists: bool = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM match_map WHERE id = ?1",
+                params![map_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(CoreError::NotFound { entity: "map" });
+        }
+        Ok(MapImpact {
+            rounds: self.conn().query_row(
+                "SELECT COUNT(*) FROM match_round WHERE map_id = ?1",
+                params![map_id],
+                |r| r.get(0),
+            )?,
+            scoreboard_rows: self.conn().query_row(
+                "SELECT COUNT(*) FROM player_map_stat WHERE map_id = ?1",
+                params![map_id],
+                |r| r.get(0),
+            )?,
+            attempts: self.conn().query_row(
+                "SELECT COUNT(*) FROM strategy_attempt WHERE map_id = ?1",
+                params![map_id],
+                |r| r.get(0),
+            )?,
+        })
+    }
+
+    pub fn session_impact(&self, session_id: &str) -> CoreResult<SessionImpact> {
+        let exists: bool = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM match_session WHERE id = ?1",
+                params![session_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(CoreError::NotFound {
+                entity: "match session",
+            });
+        }
+        let mut impact = SessionImpact {
+            maps: 0,
+            rounds: 0,
+            scoreboard_rows: 0,
+            attempts: 0,
+            film_links: 0,
+        };
+        for map_id in self.map_ids_of(session_id)? {
+            let m = self.map_impact(&map_id)?;
+            impact.maps += 1;
+            impact.rounds += m.rounds;
+            impact.scoreboard_rows += m.scoreboard_rows;
+            impact.attempts += m.attempts;
+            impact.film_links += self.conn().query_row(
+                "SELECT COUNT(*) FROM film_map WHERE match_map_id = ?1",
+                params![map_id],
+                |r| r.get::<_, i64>(0),
+            )?;
+        }
+        Ok(impact)
+    }
+
+    /// Edits a session's name, opponent, kind and date. The team tag is not changed here.
+    pub fn update_session(
+        &mut self,
+        session_id: &str,
+        name: &str,
+        opponent: &str,
+        kind: SessionKind,
+        played_on: &str,
+    ) -> CoreResult<()> {
+        let name = validate_name("name", name)?;
+        let opponent = opponent.trim().to_owned();
+        let played_on = validate_date("playedOn", played_on)?;
+        let changed = self.conn().execute(
+            "UPDATE match_session SET name = ?2, opponent = ?3, kind = ?4, played_on = ?5 WHERE id = ?1",
+            params![session_id, name, opponent, kind.as_db_str(), played_on],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound {
+                entity: "match session",
+            });
+        }
+        Ok(())
+    }
+
+    /// Deletes a session with its maps, rounds, round history and strategy attempts. The
+    /// caller shows `session_impact` first; scoreboard rows are removed with the maps.
+    pub fn delete_session(&mut self, session_id: &str) -> CoreResult<()> {
+        self.session_impact(session_id)?;
+        let tx = self.conn_mut().transaction()?;
+        let maps = ids_where(
+            &tx,
+            "SELECT id FROM match_map WHERE session_id = ?1",
+            params![session_id],
+        )?;
+        for map_id in &maps {
+            clear_map_scoreboard(&tx, map_id)?;
+        }
+        tx.execute(
+            "DELETE FROM match_session WHERE id = ?1",
+            params![session_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Renames a map (for example a map name typed wrong).
+    pub fn update_map(&mut self, map_id: &str, map_name: &str) -> CoreResult<()> {
+        let map_name = validate_name("mapName", map_name)?;
+        let changed = self.conn().execute(
+            "UPDATE match_map SET map_name = ?2 WHERE id = ?1",
+            params![map_id, map_name],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound { entity: "map" });
+        }
+        Ok(())
+    }
+
+    /// Deletes one map with its rounds, history and scoreboard, then closes the gap in map
+    /// numbers so the remaining maps stay 1, 2, 3.
+    pub fn delete_map(&mut self, map_id: &str) -> CoreResult<()> {
+        self.map_impact(map_id)?;
+        let tx = self.conn_mut().transaction()?;
+        let (session_id, map_no): (String, i64) = tx.query_row(
+            "SELECT session_id, map_no FROM match_map WHERE id = ?1",
+            params![map_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        clear_map_scoreboard(&tx, map_id)?;
+        tx.execute("DELETE FROM match_map WHERE id = ?1", params![map_id])?;
+        let later = ids_where(
+            &tx,
+            "SELECT id FROM match_map WHERE session_id = ?1 AND map_no > ?2 ORDER BY map_no",
+            params![session_id, map_no],
+        )?;
+        // Ascending order, one step each: every target number is free when it is written.
+        for id in &later {
+            tx.execute(
+                "UPDATE match_map SET map_no = map_no - 1 WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}

@@ -3,10 +3,21 @@ import { isWireError } from "../../services/strategyApi";
 import { settingsApi, type AppInfo } from "../../services/settingsApi";
 import { Button } from "../../ui/Button";
 import { UpdatePanel } from "../updates/UpdatePanel";
+import { deleteApi } from "../../services/deleteApi";
 
 export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [archived, setArchived] = useState<[string, string][]>([]);
+
+  const loadArchived = () =>
+    deleteApi
+      .archivedStrategies()
+      .then(setArchived)
+      .catch((e: unknown) => setError(isWireError(e) ? e.message : "Could not load archived strategies."));
+  useEffect(() => {
+    void loadArchived();
+  }, []);
 
   useEffect(() => {
     settingsApi
@@ -38,6 +49,16 @@ export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) 
           <dd style={{ margin: 0, overflowWrap: "anywhere" }}><code>{info.exportsDir}</code></dd>
         </dl>
       )}
+      <section aria-label="Archived strategies" style={{ display: "grid", gap: 6 }}>
+        <h3 style={{ margin: 0, color: "#e8eaed", fontSize: 15 }}>Archived strategies</h3>
+        {archived.length === 0 && <p style={{ color: "#a0a7b4", margin: 0 }}>None. Archived strategies are hidden from the playbook but kept.</p>}
+        {archived.map(([id, name]) => (
+          <div key={id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <span>{name}</span>
+            <Button onClick={() => void deleteApi.restoreStrategy(id).then(loadArchived).catch((e: unknown) => setError(isWireError(e) ? e.message : "Could not restore the strategy."))}>Restore</Button>
+          </div>
+        ))}
+      </section>
       <section style={{ color: "#a0a7b4", lineHeight: 1.5 }}>
         <h3 style={{ margin: "0 0 4px", color: "#e8eaed", fontSize: 15 }}>What is stored locally</h3>
         <p style={{ margin: 0 }}>
@@ -49,7 +70,7 @@ export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) 
       </section>
       <section style={{ color: "#a0a7b4" }}>
         <h3 style={{ margin: "0 0 4px", color: "#e8eaed", fontSize: 15 }}>Backups</h3>
-        <p style={{ margin: 0 }}>Use the Backup tab to make a backup or restore one. Restores are checked before they replace the active workspace.</p>
+        <p style={{ margin: 0 }}>Use "Open backups and restore" above to make a backup or restore one. Restores are checked before they replace the active workspace.</p>
       </section>
     </div>
   );
