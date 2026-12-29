@@ -581,6 +581,76 @@ pub const MIGRATIONS: &[Migration] = &[
         ) STRICT;
         "#,
     },
+    Migration {
+        version: 25,
+        sql: r#"
+        -- Practice plans and reusable templates (T22). A template has no date and no attendance.
+        -- Completing a plan keeps its debrief; reopening keeps it too, so nothing is lost.
+        CREATE TABLE practice_plan (
+            id            TEXT PRIMARY KEY NOT NULL,
+            title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            is_template   INTEGER NOT NULL DEFAULT 0 CHECK (is_template IN (0, 1)),
+            played_on     TEXT CHECK (played_on IS NULL OR length(played_on) = 10),
+            team_id       TEXT REFERENCES team (id) ON DELETE RESTRICT,
+            status        TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'completed')),
+            debrief       TEXT NOT NULL DEFAULT '' CHECK (length(debrief) <= 4000),
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL,
+            CHECK (is_template = 0 OR (played_on IS NULL AND status = 'planned'))
+        ) STRICT;
+        CREATE INDEX practice_plan_date_idx ON practice_plan (is_template, played_on DESC, id);
+        -- Ordered, timed items. Positions run 1..n with no gaps; a save replaces the whole list.
+        CREATE TABLE practice_activity (
+            id           TEXT PRIMARY KEY NOT NULL,
+            plan_id      TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            position     INTEGER NOT NULL CHECK (position >= 1),
+            title        TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            duration_min INTEGER NOT NULL CHECK (duration_min BETWEEN 0 AND 1440),
+            kind         TEXT NOT NULL CHECK (kind IN ('warmup', 'drill', 'strategy', 'review', 'scrim', 'other')),
+            strategy_id  TEXT REFERENCES strategy (id) ON DELETE RESTRICT,
+            marker_id    TEXT REFERENCES film_marker (id) ON DELETE SET NULL,
+            note         TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            done         INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
+        ) STRICT;
+        CREATE INDEX practice_activity_plan_idx ON practice_activity (plan_id, position);
+        CREATE INDEX practice_activity_strategy_idx ON practice_activity (strategy_id);
+        CREATE TABLE practice_activity_player (
+            activity_id TEXT NOT NULL REFERENCES practice_activity (id) ON DELETE CASCADE,
+            player_id   TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            PRIMARY KEY (activity_id, player_id)
+        ) STRICT;
+        CREATE INDEX practice_activity_player_idx ON practice_activity_player (player_id);
+        CREATE TABLE practice_attendance (
+            plan_id   TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            player_id TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            status    TEXT NOT NULL CHECK (status IN ('present', 'late', 'absent', 'excused')),
+            PRIMARY KEY (plan_id, player_id)
+        ) STRICT;
+        -- Goals this practice works on. A goal can be linked here by the coach only.
+        CREATE TABLE practice_plan_objective (
+            plan_id      TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            objective_id TEXT NOT NULL REFERENCES objective (id) ON DELETE RESTRICT,
+            PRIMARY KEY (plan_id, objective_id)
+        ) STRICT;
+        CREATE TABLE practice_followup (
+            id            TEXT PRIMARY KEY NOT NULL,
+            plan_id       TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            text          TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 500),
+            done          INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+            created_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX practice_followup_plan_idx ON practice_followup (plan_id, created_at_ms);
+        -- Append-only status history: every completion and reopening is kept.
+        CREATE TABLE practice_event (
+            seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            status  TEXT NOT NULL CHECK (status IN ('planned', 'completed')),
+            at_ms   INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX practice_event_plan_idx ON practice_event (plan_id, seq);
+        "#,
+    },
 ];
 
 impl Store {

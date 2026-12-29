@@ -109,3 +109,18 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 - The dashboard lists each player's ADR, ACS and KAST with their own coverage. A "Stat rows" button lists the `mapId:playerId` stat rows behind each rate.
 - Profile map splits group a player's stat rows by map name. Several recorded maps with the same name are combined, and a map with no damage recorded stays an em dash, not a zero.
 - Reason: the brief asks that every displayed rate trace to eligible records. Map names are the only map key the coach types, so they are the split key.
+
+## D019: Exports write to the app data folder, with private notes off by default
+
+- Exports (PNG, PDF, JSON) are written to `<app data>/exports/` with a slug and a timestamp, and the path is shown in the panel. There is no native save dialog yet, because it needs a new Tauri plugin and a capability review. The dialog is a follow-up.
+- PDF is vector, so it stays sharp at any zoom. PNG is rendered in the webview canvas at 2560×1440.
+- Private notes are left out unless the coach ticks the box for that export. Players, observations, film links and round results are never exported. The JSON file names what it left out.
+- Imports validate format, version, side and board before anything is created, so a bad file leaves no stray strategy.
+
+## D020: Practice suggestions are only suggestions
+
+- Goals due and repeated mistakes are shown as suggestions with their supporting records (goal IDs, attempt IDs). Nothing is added to a plan until the coach chooses it.
+- A repeated mistake needs the same tag on at least two completed primary attempts. Templates copy activities and player assignments only. Attendance, goals, debrief, completed flags and follow-ups belong to one session and are not copied.
+- Completing and reopening keep the debrief and add to the status history, so nothing already recorded is lost.
+- Plan edits use the same revision check as the rest of the app. A stale save is refused and the screen reloads.
+

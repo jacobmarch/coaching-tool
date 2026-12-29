@@ -13,6 +13,7 @@ mod commands_film;
 mod commands_match;
 mod commands_notes;
 mod commands_observations;
+mod commands_practice;
 mod commands_roster;
 mod commands_scoreboard;
 mod commands_startup;
@@ -70,6 +71,18 @@ pub fn run() {
             commands_analytics::analytics_summary,
             commands_analytics::analytics_drill,
             commands_analytics::analytics_rate_records,
+            commands_practice::practice_list,
+            commands_practice::practice_get,
+            commands_practice::practice_create,
+            commands_practice::practice_from_template,
+            commands_practice::practice_save,
+            commands_practice::practice_save_activities,
+            commands_practice::practice_set_attendance,
+            commands_practice::practice_set_objectives,
+            commands_practice::practice_set_status,
+            commands_practice::practice_add_followup,
+            commands_practice::practice_set_followup_done,
+            commands_practice::practice_suggestions,
             commands_export::export_strategy_json,
             commands_export::export_strategy_pdf,
             commands_export::export_write_png,

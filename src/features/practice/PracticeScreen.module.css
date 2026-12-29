@@ -1,0 +1,96 @@
+.screen {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 16px;
+  height: 100%;
+  padding: 16px;
+  overflow: hidden;
+}
+.side,
+.main {
+  overflow: auto;
+  min-height: 0;
+}
+.heading {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+}
+.subheading {
+  margin: 12px 0 6px;
+  font-size: 1rem;
+}
+.newBox,
+.panel {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.list,
+.plainList,
+.activities {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.item {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.item[aria-current="true"] {
+  border-color: currentColor;
+}
+.meta,
+.muted {
+  opacity: 0.7;
+  font-size: 0.9rem;
+}
+.field {
+  display: grid;
+  gap: 4px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.activity {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.3);
+}
+.activity textarea {
+  min-height: 48px;
+}
+.players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.table {
+  border-collapse: collapse;
+}
+.table td {
+  padding: 4px 12px 4px 0;
+}
+.error {
+  color: #b00020;
+}
+.notice {
+  color: #1b5e20;
+}
