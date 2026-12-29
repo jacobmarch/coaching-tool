@@ -13,7 +13,7 @@ import {
 import { CATEGORY_LABELS } from "../../services/observationApi";
 import { RecordLink } from "../../ui/blocks";
 import { filmApi } from "../../services/filmApi";
-import { Select } from "../../ui/controls";
+import { DateField, Select } from "../../ui/controls";
 import { EmptyState } from "../../ui/blocks";
 
 const fieldStyle = {
@@ -247,7 +247,12 @@ function AssessmentForm({
   const criteria = rubric.roles.find((r) => r.role === role)?.criteria ?? [];
   const [scores, setScores] = useState<Record<string, number>>({});
   const [rationale, setRationale] = useState("");
-  const [reviewOn, setReviewOn] = useState("");
+  // Required: when to look at this assessment again. It starts 30 days out and can be changed.
+  const [reviewOn, setReviewOn] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
 
   const save = async () => {
     const unrated = criteria.filter((c) => !scores[c]);
@@ -256,7 +261,7 @@ function AssessmentForm({
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewOn)) {
-      onError(new Error("Enter the reassess date as YYYY-MM-DD."));
+      onError(new Error("Pick the reassess date."));
       return;
     }
     try {
@@ -303,9 +308,10 @@ function AssessmentForm({
         <input value={rationale} onChange={(e) => setRationale(e.target.value)} style={fieldStyle} />
       </Field>
       <div style={{ maxWidth: 220 }}>
-        <Field label="Reassess on (YYYY-MM-DD)">
-          <input value={reviewOn} onChange={(e) => setReviewOn(e.target.value)} style={fieldStyle} />
+        <Field label="Reassess on">
+          <DateField value={reviewOn} onChange={(e) => setReviewOn(e.target.value)} />
         </Field>
+        <span style={muted}>Required: when to look at this assessment again.</span>
       </div>
       <div><Button variant="primary" onClick={save}>Save assessment</Button></div>
     </fieldset>

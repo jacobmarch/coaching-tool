@@ -143,14 +143,23 @@ export function CompositionsScreen() {
           <Button variant="primary" onClick={() => setCreating(true)}>New composition</Button>
           <Dialog open={creating} title="New composition" onClose={() => setCreating(false)}>
           <fieldset style={{ border: "none", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-            <input aria-label="Composition name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <Select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
-              <option value="primary">Primary</option>
-              <option value="alternate">Alternate</option>
-            </Select>
-            <Select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
-              {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </Select>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Name</span>
+              <input aria-label="Composition name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Kind: primary is your main setup, alternate is a backup</span>
+              <Select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
+                <option value="primary">Primary</option>
+                <option value="alternate">Alternate</option>
+              </Select>
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Game patch</span>
+              <Select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
+                {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </Select>
+            </label>
             <Button variant="primary" onClick={() => void create()} disabled={!draft.name.trim() || !draft.patchId}>Create</Button>
           </fieldset>
           </Dialog>
