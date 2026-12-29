@@ -234,7 +234,7 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 
 ## Handoff: lineup pictures, picture export and import, publish (2026-12-29)
 
-Commits: `a98e0c7` (map background), `2b6e75a` (two-point scale), `de4a3d3` (lineup pictures), and the commit that adds picture export and import (see `git log`).
+Commits: `a98e0c7` (map background), `2b6e75a` (two-point scale), `de4a3d3` (lineup pictures), and `ed72a1c` (picture export and import, CI green on Ubuntu and the Windows package job).
 Next migration number: 28. Migration 27 added `strategy_asset`; migration 26 added the source columns for duplicates.
 
 Native checks, passed:
