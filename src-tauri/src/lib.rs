@@ -133,6 +133,7 @@ pub fn run() {
             commands::strategy_duplicate,
             commands_assets::strategy_attach_image,
             commands_assets::strategy_images,
+            commands_assets::strategy_image_data,
             commands::strategy_publish,
             commands::strategy_versions,
             commands::strategy_restore_version,

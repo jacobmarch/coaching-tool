@@ -38,11 +38,20 @@ export interface Area {
   ability?: AbilityInfo;
 }
 
+/** The map picture behind the board. The picture is attached to the strategy; only its hash is here. */
+export interface BoardBackground {
+  assetSha256: string;
+  widthPx: number;
+  heightPx: number;
+}
+
 export interface BoardDoc {
   schemaVersion: number;
   markers: Marker[];
   lines: Line[];
   areas: Area[];
+  /** The map picture, or null for the plain placeholder map. Its aspect ratio sets the board's shape. */
+  background: BoardBackground | null;
   /** Layers the coach has hidden. Hidden entities are kept, just not drawn or selectable. */
   hiddenLayers: number[];
   timeline: Timeline;
@@ -57,11 +66,29 @@ export const emptyBoard = (): BoardDoc => ({
   markers: [],
   lines: [],
   areas: [],
+  background: null,
   hiddenLayers: [],
   timeline: { durationMs: DEFAULT_DURATION_MS, tracks: [] },
 });
 
+/** Width over height of the map area: the picture's own shape, or the placeholder's 16:9. */
+export function mapAspect(doc: BoardDoc, placeholder = 16 / 9): number {
+  const bg = doc.background;
+  return bg && bg.widthPx > 0 && bg.heightPx > 0 ? bg.widthPx / bg.heightPx : placeholder;
+}
+
+export function withBackground(doc: BoardDoc, background: BoardBackground | null): BoardDoc {
+  return { ...doc, background };
+}
+
 /** Reads a stored document. A newer schema is refused rather than guessed at (read-only in the UI). */
+function parseBackground(raw: unknown): BoardBackground | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const b = raw as Partial<BoardBackground>;
+  if (typeof b.assetSha256 !== "string" || typeof b.widthPx !== "number" || typeof b.heightPx !== "number") return null;
+  return { assetSha256: b.assetSha256, widthPx: b.widthPx, heightPx: b.heightPx };
+}
+
 export function parseBoard(raw: unknown): { ok: true; doc: BoardDoc } | { ok: false; reason: string } {
   if (typeof raw !== "object" || raw === null) return { ok: false, reason: "not a board document" };
   const r = raw as Partial<BoardDoc>;
@@ -77,6 +104,7 @@ export function parseBoard(raw: unknown): { ok: true; doc: BoardDoc } | { ok: fa
       markers: r.markers,
       lines: Array.isArray(r.lines) ? r.lines : [],
       areas: Array.isArray(r.areas) ? r.areas : [],
+      background: parseBackground((r as { background?: unknown }).background),
       hiddenLayers: Array.isArray(r.hiddenLayers) ? r.hiddenLayers : [],
       timeline: r.timeline && Array.isArray(r.timeline.tracks)
         ? r.timeline

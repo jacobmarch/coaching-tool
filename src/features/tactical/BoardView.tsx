@@ -1,5 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { fittedRect, screenToImage, type Point } from "./geometry";
+import { mapAspect, withBackground, type BoardBackground } from "./board";
+import { MapPictureControls } from "./MapPictureControls";
 import { boardApi } from "../../services/boardApi";
 import { isWireError } from "../../services/strategyApi";
 import {
@@ -116,6 +118,7 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const [playing, setPlaying] = useState(false);
   const [draft, setDraft] = useState<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point; b: Point } | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "readonly" | "failed">("loading");
+  const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const [readonlyReason, setReadonlyReason] = useState("");
   const [saveText, setSaveText] = useState("Saved");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -244,13 +247,14 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const scene = typeof syncedScene === "string" ? sceneAt(doc.timeline, playhead) : syncedScene;
   const displayAt = (id: string, base: Point): Point => scene.get(id) ?? base;
 
-  const rect = fittedRect({ width: W, height: H }, W / H);
+  const aspect = mapAspect(doc);
+  const rect = fittedRect({ width: W, height: H }, aspect);
   const toScreen = (p: Point) => ({ x: rect.x + p.x * rect.width, y: rect.y + p.y * rect.height });
   const toImage = (e: ReactPointerEvent | PointerEvent): Point => {
     const box = svgRef.current?.getBoundingClientRect();
     const sx = box ? ((e.clientX - box.left) / box.width) * W : 0;
     const sy = box ? ((e.clientY - box.top) / box.height) * H : 0;
-    return screenToImage({ x: sx, y: sy }, { container: { width: W, height: H }, imageAspect: W / H, zoom: 1, panX: 0, panY: 0 });
+    return screenToImage({ x: sx, y: sy }, { container: { width: W, height: H }, imageAspect: aspect, zoom: 1, panX: 0, panY: 0 });
   };
   const pointer = (e: ReactPointerEvent | PointerEvent, snap: boolean) => {
     const p = toImage(e);
@@ -496,6 +500,16 @@ export function BoardView({ strategyId }: { strategyId: string }) {
       {loadState === "failed" && <p role="alert" style={{ color: "#ff8a80" }}>{readonlyReason}</p>}
       {loadState === "readonly" && <p role="alert" style={{ color: "#ffd180" }}>This board is read-only here: {readonlyReason}. Nothing will be overwritten.</p>}
 
+      <MapPictureControls
+        strategyId={strategyId}
+        background={doc.background}
+        writable={writable}
+        onChange={(bg: BoardBackground | null) => {
+          dispatch({ type: "commit", fn: (d) => withBackground(d, bg) });
+          scheduleSave();
+        }}
+        onImageUrl={setPictureUrl}
+      />
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
         <svg
           ref={svgRef}
@@ -515,6 +529,18 @@ export function BoardView({ strategyId }: { strategyId: string }) {
             </marker>
           </defs>
           <rect data-bg="1" x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill="#20242c" stroke="#303641" />
+          {pictureUrl && doc.background && (
+            <image
+              data-testid="map-picture"
+              href={pictureUrl}
+              x={rect.x}
+              y={rect.y}
+              width={rect.width}
+              height={rect.height}
+              preserveAspectRatio="none"
+              pointerEvents="none"
+            />
+          )}
           {[0.25, 0.5, 0.75].map((f) => (
             <g key={f} stroke="#303641" strokeDasharray="4 6" pointerEvents="none">
               <line x1={rect.x + f * rect.width} x2={rect.x + f * rect.width} y1={rect.y} y2={rect.y + rect.height} />

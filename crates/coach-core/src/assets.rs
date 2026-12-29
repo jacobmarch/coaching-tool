@@ -122,6 +122,28 @@ impl Store {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// The bytes of a picture attached to this strategy. Refuses a picture that is not attached,
+    /// so a board cannot read files outside its own strategy.
+    pub fn read_attached_image(
+        &self,
+        assets_dir: &Path,
+        strategy: &StrategyId,
+        sha256: &str,
+    ) -> CoreResult<Vec<u8>> {
+        let attached: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM strategy_asset WHERE strategy_id = ?1 AND sha256 = ?2",
+            params![strategy.as_str(), sha256],
+            |r| r.get(0),
+        )?;
+        if attached == 0 || sha256.len() != 64 {
+            return Err(CoreError::NotFound { entity: "image" });
+        }
+        std::fs::read(assets_dir.join(file_name_for(sha256))).map_err(|_| CoreError::Validation {
+            field: "image",
+            reason: "the picture file is missing from the app's files".into(),
+        })
+    }
+
     /// Every distinct file the database refers to, with its size. Backups copy exactly these.
     pub fn referenced_image_files(&self) -> CoreResult<Vec<(String, u64)>> {
         let mut stmt = self.conn().prepare(

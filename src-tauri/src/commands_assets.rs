@@ -93,6 +93,27 @@ pub async fn strategy_attach_image(
     .map_err(|e| e.to_wire())
 }
 
+/// The picture as a PNG data URL, for drawing on the board. Only pictures attached to this strategy.
+#[tauri::command]
+pub async fn strategy_image_data(
+    app: AppHandle,
+    db: State<'_, DbWorker>,
+    id: String,
+    sha256: String,
+) -> R<String> {
+    use base64::Engine;
+    let id = parse_id(&id)?;
+    let dir = assets_dir(&app)?;
+    let bytes = db
+        .run(move |s| s.read_attached_image(&dir, &id, &sha256))
+        .await
+        .map_err(|e| e.to_wire())?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
 #[tauri::command]
 pub async fn strategy_images(db: State<'_, DbWorker>, id: String) -> R<Vec<AssetInfo>> {
     let id = parse_id(&id)?;

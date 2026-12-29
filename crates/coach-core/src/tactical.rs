@@ -73,6 +73,9 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
     if let Some(calibration) = value.get("calibration") {
         check_calibration(calibration)?;
     }
+    if let Some(background) = value.get("background").filter(|v| !v.is_null()) {
+        check_background(background)?;
+    }
     if let Some(timeline) = value.get("timeline") {
         check_timeline(timeline)?;
     }
@@ -154,6 +157,37 @@ fn check_point(p: Option<&serde_json::Value>) -> CoreResult<()> {
 
 /// Map calibration (see docs/DECISIONS.md, D006). Distances are only shown when `scale` is set.
 /// Facing is in degrees, 0 pointing up the image (toward the top edge) and increasing clockwise.
+/// The map picture behind the board: a picture attached to the strategy, by its SHA-256, at its
+/// pixel size. The picture bytes are never in the board document itself.
+fn check_background(b: &serde_json::Value) -> CoreResult<()> {
+    let sha = b
+        .get("assetSha256")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if sha.len() != 64
+        || !sha
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return Err(invalid(
+            "background",
+            "the map picture reference is malformed",
+        ));
+    }
+    for key in ["widthPx", "heightPx"] {
+        match b.get(key).and_then(serde_json::Value::as_i64) {
+            Some(v) if (1..=20_000).contains(&v) => {}
+            _ => {
+                return Err(invalid(
+                    "background",
+                    "the map picture size is out of range",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_calibration(c: &serde_json::Value) -> CoreResult<()> {
     let text = |key: &str, max: usize| -> CoreResult<()> {
         match c.get(key).and_then(serde_json::Value::as_str) {
@@ -372,6 +406,24 @@ impl Store {
             .get("schemaVersion")
             .and_then(serde_json::Value::as_i64)
             .unwrap_or(1);
+        // A map picture must be attached to this strategy, so that backups carry its bytes.
+        if let Some(sha) = value
+            .get("background")
+            .and_then(|b| b.get("assetSha256"))
+            .and_then(serde_json::Value::as_str)
+        {
+            let attached: i64 = self.conn().query_row(
+                "SELECT COUNT(*) FROM strategy_asset WHERE strategy_id = ?1 AND sha256 = ?2",
+                params![strategy.as_str(), sha],
+                |r| r.get(0),
+            )?;
+            if attached == 0 {
+                return Err(invalid(
+                    "background",
+                    "attach the map picture to this strategy before using it",
+                ));
+            }
+        }
         let tx = self.conn_mut().transaction()?;
         let owner: Option<String> = tx
             .query_row(

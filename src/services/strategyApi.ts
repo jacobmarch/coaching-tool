@@ -25,6 +25,7 @@ export interface AssetInfo {
 export const strategyApi = {
   images: (id: string) => invoke<AssetInfo[]>("strategy_images", { id }),
   attachImage: (id: string) => invoke<AssetInfo | null>("strategy_attach_image", { id }),
+  imageData: (id: string, sha256: string) => invoke<string>("strategy_image_data", { id, sha256 }),
   list: (limit?: number) => invoke<StrategySummary[]>("strategy_list", { limit: limit ?? null }),
   get: (id: string) => invoke<Strategy>("strategy_get", { id }),
   create: (draft: StrategyDraft) => invoke<Strategy>("strategy_create", { draft }),
