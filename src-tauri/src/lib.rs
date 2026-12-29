@@ -3,6 +3,7 @@
 
 mod commands;
 mod commands_analytics;
+mod commands_assets;
 mod commands_attempts;
 mod commands_backup;
 mod commands_board;
@@ -55,7 +56,7 @@ pub fn run() {
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_secs())
                         .unwrap_or(0);
-                    if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, now) {
+                    if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, &app.path().app_data_dir()?.join("assets"), now) {
                         tracing::warn!("automatic backup skipped: {e}");
                     }
                     app.manage(DbWorker::spawn(store)?);
@@ -125,6 +126,8 @@ pub fn run() {
             commands::strategy_create,
             commands::strategy_save_draft,
             commands::strategy_duplicate,
+            commands_assets::strategy_attach_image,
+            commands_assets::strategy_images,
             commands::strategy_publish,
             commands::strategy_versions,
             commands::strategy_restore_version,

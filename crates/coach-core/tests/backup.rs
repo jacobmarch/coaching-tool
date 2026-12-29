@@ -89,18 +89,18 @@ fn automatic_backups_run_daily_and_keep_seven() {
     let store = Store::open_in_memory().unwrap();
     let day = AUTO_MAX_AGE_SECS;
     assert!(
-        automatic_backup(&store, dir.path(), 1_000_000)
+        automatic_backup(&store, dir.path(), &dir.path().join("assets"), 1_000_000)
             .unwrap()
             .is_some()
     );
     // Same day: nothing new.
     assert!(
-        automatic_backup(&store, dir.path(), 1_000_000 + 60)
+        automatic_backup(&store, dir.path(), &dir.path().join("assets"), 1_000_000 + 60)
             .unwrap()
             .is_none()
     );
     for i in 1..=10u64 {
-        automatic_backup(&store, dir.path(), 1_000_000 + i * day).unwrap();
+        automatic_backup(&store, dir.path(), &dir.path().join("assets"), 1_000_000 + i * day).unwrap();
     }
     let kept = std::fs::read_dir(dir.path())
         .unwrap()

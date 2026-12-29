@@ -3,6 +3,7 @@ import { classifyDraft, clearDraft, readDraft, writeDraft, type DraftRecovery } 
 import { VersionsPanel } from "./VersionsPanel";
 import { AttemptsPanel } from "./AttemptsPanel";
 import { CompositionLink } from "./CompositionLink";
+import { ImagesPanel } from "./ImagesPanel";
 import { strategyApi, isWireError } from "../../services/strategyApi";
 import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../../contracts/types";
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
@@ -211,6 +212,7 @@ export function StrategyEditor({
           Copied from another strategy at its revision {loaded.copiedFromRevision}. Changes here do not affect the original.
         </p>
       )}
+      <ImagesPanel strategyId={id} />
       <CompositionLink
         strategyId={id}
         map={draft.map}

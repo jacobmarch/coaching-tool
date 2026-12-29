@@ -660,6 +660,24 @@ pub const MIGRATIONS: &[Migration] = &[
             CHECK (copied_from_revision IS NULL OR copied_from_revision >= 1);
     "#,
     },
+    Migration {
+        version: 27,
+        sql: r#"
+        -- Images attached to a strategy (map screenshots, lineup pictures). The file lives in the
+        -- assets folder under its SHA-256; a strategy can hold a given picture once.
+        CREATE TABLE strategy_asset (
+            id            TEXT PRIMARY KEY NOT NULL,
+            strategy_id   TEXT NOT NULL REFERENCES strategy (id) ON DELETE RESTRICT,
+            sha256        TEXT NOT NULL CHECK (length(sha256) = 64),
+            bytes         INTEGER NOT NULL CHECK (bytes > 0),
+            width         INTEGER NOT NULL CHECK (width > 0),
+            height        INTEGER NOT NULL CHECK (height > 0),
+            display_name  TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 120),
+            created_at_ms INTEGER NOT NULL,
+            UNIQUE (strategy_id, sha256)
+        ) STRICT;
+    "#,
+    },
 ];
 
 impl Store {

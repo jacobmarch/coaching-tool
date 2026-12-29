@@ -75,8 +75,15 @@ pub fn manifest_path(backup: &Path) -> PathBuf {
 }
 
 pub fn assets_dir(backup: &Path) -> PathBuf {
+    assets_dir_path(backup)
+}
+
+fn assets_dir_path(backup: &Path) -> PathBuf {
     PathBuf::from(format!("{}-assets", backup.display()))
 }
+
+/// Folder beside the live database where pictures from a staged restore wait until the swap.
+pub const PENDING_ASSETS_DIR: &str = "assets-pending";
 
 pub fn sha256_file(path: &Path) -> CoreResult<String> {
     let mut file = std::fs::File::open(path).map_err(|_| CoreError::Unavailable)?;
@@ -99,7 +106,13 @@ fn count_rows(path: &Path) -> CoreResult<Vec<(String, i64)>> {
     Ok(out)
 }
 
-fn build_manifest(db: &Path, schema_version: i64, bytes: u64, sha: &str) -> CoreResult<Manifest> {
+fn build_manifest(
+    db: &Path,
+    schema_version: i64,
+    bytes: u64,
+    sha: &str,
+    assets: Vec<AssetEntry>,
+) -> CoreResult<Manifest> {
     Ok(Manifest {
         format: MANIFEST_FORMAT.into(),
         format_version: MANIFEST_FORMAT_VERSION,
@@ -110,7 +123,7 @@ fn build_manifest(db: &Path, schema_version: i64, bytes: u64, sha: &str) -> Core
         database_sha256: sha.to_owned(),
         database_bytes: bytes,
         row_counts: count_rows(db)?,
-        assets: Vec::new(),
+        assets,
     })
 }
 
@@ -180,6 +193,17 @@ pub fn is_backup_name(name: &str) -> bool {
 /// interrupted write leaves only the `.partial` file, which is removed on the next attempt and is
 /// never listed as a backup.
 pub fn write_backup(store: &Store, dest: &Path) -> CoreResult<BackupInfo> {
+    write_backup_with_assets(store, dest, None)
+}
+
+/// Like `write_backup`, and also copies every picture the database refers to from `assets_dir`
+/// into the backup's asset folder. A missing picture refuses the backup rather than making an
+/// incomplete one.
+pub fn write_backup_with_assets(
+    store: &Store,
+    dest: &Path,
+    assets_dir: Option<&Path>,
+) -> CoreResult<BackupInfo> {
     if dest.exists() {
         return Err(CoreError::Validation {
             field: "backup",
@@ -192,10 +216,32 @@ pub fn write_backup(store: &Store, dest: &Path) -> CoreResult<BackupInfo> {
         field: "backup",
         reason: "the backup path is not valid text".into(),
     })?;
+    let partial_assets = PathBuf::from(format!("{}.partial", assets_dir_path(dest).display()));
+    let _ = std::fs::remove_dir_all(&partial_assets);
     let result = store.vacuum_into(partial_str).and_then(|()| {
         let info = verify_file(&partial)?;
         let sha = sha256_file(&partial)?;
-        let manifest = build_manifest(&partial, info.schema_version, info.bytes, &sha)?;
+        let mut entries = Vec::new();
+        for (asset_sha, bytes) in store.referenced_image_files()? {
+            let from = assets_dir
+                .map(|d| d.join(crate::assets::file_name_for(&asset_sha)))
+                .ok_or(CoreError::Unavailable)?;
+            if !from.exists() {
+                return Err(CoreError::Validation {
+                    field: "backup",
+                    reason: "a picture on a strategy is missing from the app's files".into(),
+                });
+            }
+            std::fs::create_dir_all(&partial_assets).map_err(|_| CoreError::Unavailable)?;
+            let rel = crate::assets::file_name_for(&asset_sha);
+            std::fs::copy(&from, partial_assets.join(&rel)).map_err(|_| CoreError::Unavailable)?;
+            entries.push(AssetEntry {
+                relative_path: rel,
+                sha256: asset_sha,
+                bytes,
+            });
+        }
+        let manifest = build_manifest(&partial, info.schema_version, info.bytes, &sha, entries)?;
         let json = serde_json::to_string_pretty(&manifest).map_err(|_| CoreError::Unavailable)?;
         Ok((
             BackupInfo {
@@ -212,11 +258,15 @@ pub fn write_backup(store: &Store, dest: &Path) -> CoreResult<BackupInfo> {
                 reason: "the backup could not be saved".into(),
             };
             std::fs::rename(&partial, dest).map_err(save_failed)?;
+            if partial_assets.exists() {
+                std::fs::rename(&partial_assets, assets_dir_path(dest)).map_err(save_failed)?;
+            }
             std::fs::write(manifest_path(dest), json).map_err(save_failed)?;
             Ok(info)
         }
         Err(e) => {
             let _ = std::fs::remove_file(&partial);
+            let _ = std::fs::remove_dir_all(&partial_assets);
             Err(e)
         }
     }
@@ -251,7 +301,12 @@ pub fn snapshot_before_migration(live: &Path) -> std::io::Result<Option<PathBuf>
 
 /// Automatic backups: at most one a day, keeping the newest `AUTO_KEEP`. Manual backups are never
 /// pruned. Returns the new backup's name when one was written.
-pub fn automatic_backup(store: &Store, dir: &Path, now_secs: u64) -> CoreResult<Option<String>> {
+pub fn automatic_backup(
+    store: &Store,
+    dir: &Path,
+    assets: &Path,
+    now_secs: u64,
+) -> CoreResult<Option<String>> {
     let mut auto: Vec<u64> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(Result::ok)
@@ -268,7 +323,7 @@ pub fn automatic_backup(store: &Store, dir: &Path, now_secs: u64) -> CoreResult<
         return Ok(None);
     }
     let name = format!("{AUTO_PREFIX}{now_secs}.sqlite3");
-    write_backup(store, &dir.join(&name))?;
+    write_backup_with_assets(store, &dir.join(&name), Some(assets))?;
     for old in auto.iter().skip(AUTO_KEEP - 1) {
         let file = dir.join(format!("{AUTO_PREFIX}{old}.sqlite3"));
         let _ = std::fs::remove_file(manifest_path(&file));
@@ -319,10 +374,30 @@ pub fn verify_file(path: &Path) -> CoreResult<BackupInfo> {
 /// false in that case, so the caller can warn that its checksums could not be verified.
 pub fn stage_restore(src: &Path, live: &Path) -> CoreResult<(BackupInfo, bool)> {
     let checksum_verified = manifest_path(src).exists();
-    if checksum_verified {
-        verify_against_manifest(src)?;
-    }
+    let manifest = if checksum_verified {
+        Some(verify_against_manifest(src)?)
+    } else {
+        None
+    };
     let info = verify_file(src)?;
+    if let Some(manifest) = &manifest {
+        let staged_dir = live
+            .parent()
+            .map(|p| p.join(PENDING_ASSETS_DIR))
+            .ok_or(CoreError::Unavailable)?;
+        let _ = std::fs::remove_dir_all(&staged_dir);
+        std::fs::create_dir_all(&staged_dir).map_err(|_| CoreError::Unavailable)?;
+        for asset in &manifest.assets {
+            std::fs::copy(
+                assets_dir_path(src).join(&asset.relative_path),
+                staged_dir.join(&asset.relative_path),
+            )
+            .map_err(|_| CoreError::Validation {
+                field: "backup",
+                reason: "a picture in the backup could not be staged".into(),
+            })?;
+        }
+    }
     let pending = sidecar(live, PENDING_SUFFIX);
     std::fs::copy(src, &pending).map_err(|_| CoreError::Validation {
         field: "backup",
@@ -347,6 +422,18 @@ pub fn apply_pending_restore(live: &Path) -> std::io::Result<bool> {
         }
     }
     std::fs::rename(&pending, live)?;
+    if let Some(parent) = live.parent() {
+        let staged = parent.join(PENDING_ASSETS_DIR);
+        if staged.is_dir() {
+            let target = parent.join("assets");
+            std::fs::create_dir_all(&target)?;
+            for entry in std::fs::read_dir(&staged)? {
+                let entry = entry?;
+                std::fs::rename(entry.path(), target.join(entry.file_name()))?;
+            }
+            std::fs::remove_dir(&staged)?;
+        }
+    }
     Ok(true)
 }
 

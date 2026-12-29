@@ -11,7 +11,20 @@ export function isWireError(value: unknown): value is WireError {
   );
 }
 
+export interface AssetInfo {
+  id: string;
+  strategyId: string;
+  sha256: string;
+  bytes: number;
+  width: number;
+  height: number;
+  displayName: string;
+  createdAtMs: number;
+}
+
 export const strategyApi = {
+  images: (id: string) => invoke<AssetInfo[]>("strategy_images", { id }),
+  attachImage: (id: string) => invoke<AssetInfo | null>("strategy_attach_image", { id }),
   list: (limit?: number) => invoke<StrategySummary[]>("strategy_list", { limit: limit ?? null }),
   get: (id: string) => invoke<Strategy>("strategy_get", { id }),
   create: (draft: StrategyDraft) => invoke<Strategy>("strategy_create", { draft }),
