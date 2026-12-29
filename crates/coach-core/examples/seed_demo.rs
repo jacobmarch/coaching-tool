@@ -1,10 +1,10 @@
 // Temporary seeding helper for native screenshots. Synthetic data only. Not committed.
+use coach_core::Store;
 use coach_core::matches::{Outcome, SessionKind};
 use coach_core::observations::ObservationInput;
 use coach_core::practice::PlanInput;
 use coach_core::roster::Role;
 use coach_core::strategy::{Side, StrategyDraft};
-use coach_core::Store;
 
 const BOARD: &str = r##"{"schemaVersion":1,"markers":[{"id":"m1","label":"A","color":"#67a8ff","layer":0,"position":{"x":0.25,"y":0.5}},{"id":"m2","label":"B","color":"#ff8a80","layer":0,"position":{"x":0.7,"y":0.4}}]}"##;
 
@@ -20,7 +20,8 @@ fn main() {
                 map: "Ascent".into(),
                 side: Side::Attack,
                 objective: "Take A site after a fast mid rotate".into(),
-                note_markdown: "Smoke A main, flash the corner, trade on the second contact.".into(),
+                note_markdown: "Smoke A main, flash the corner, trade on the second contact."
+                    .into(),
             },
             now,
         )
@@ -30,21 +31,41 @@ fn main() {
     store.publish_version(&sid, 1, "v1", now).unwrap();
 
     let team = store.create_team("Synthetic Team", now).unwrap();
-    let season = store.create_season(&team, "Spring 2027", "2026-12-01").unwrap();
+    let season = store
+        .create_season(&team, "Spring 2027", "2026-12-01")
+        .unwrap();
     let alpha = store.create_player("Alpha", now).unwrap();
     let bravo = store.create_player("Bravo", now).unwrap();
     let charlie = store.create_player("Charlie", now).unwrap();
-    store.add_membership(&season.id, &alpha.id, Role::Starter, "2026-12-01").unwrap();
-    store.add_membership(&season.id, &bravo.id, Role::Starter, "2026-12-01").unwrap();
-    store.add_membership(&season.id, &charlie.id, Role::Substitute, "2026-12-01").unwrap();
+    store
+        .add_membership(&season.id, &alpha.id, Role::Starter, "2026-12-01")
+        .unwrap();
+    store
+        .add_membership(&season.id, &bravo.id, Role::Starter, "2026-12-01")
+        .unwrap();
+    store
+        .add_membership(&season.id, &charlie.id, Role::Substitute, "2026-12-01")
+        .unwrap();
 
     let session = store
-        .create_session("Scrim 1", "Synthetic Opponent", SessionKind::Scrim, "2026-12-27", Some(&team), now)
+        .create_session(
+            "Scrim 1",
+            "Synthetic Opponent",
+            SessionKind::Scrim,
+            "2026-12-27",
+            Some(&team),
+            now,
+        )
         .unwrap();
     let map = store.add_map(&session, "Ascent").unwrap();
-    for (i, out) in [Outcome::Win, Outcome::Loss, Outcome::Win, Outcome::Win].iter().enumerate() {
+    for (i, out) in [Outcome::Win, Outcome::Loss, Outcome::Win, Outcome::Win]
+        .iter()
+        .enumerate()
+    {
         let round_no = i as i64 + 1;
-        store.record_round(&map, &format!("op-seed-{round_no:04}"), round_no, *out, now).unwrap();
+        store
+            .record_round(&map, &format!("op-seed-{round_no:04}"), round_no, *out, now)
+            .unwrap();
     }
 
     store
@@ -65,7 +86,9 @@ fn main() {
         )
         .unwrap();
 
-    let video = store.add_video("dQw4w9WgXcQ", "Synthetic scrim VOD", now).unwrap();
+    let video = store
+        .add_video("dQw4w9WgXcQ", "Synthetic scrim VOD", now)
+        .unwrap();
     let marker = store
         .add_marker(
             &video.id,
@@ -100,11 +123,24 @@ fn main() {
         )
         .unwrap();
 
-    store.create_note("idea", "Mid split test", "Try a two-player mid split on Ascent.", &["ascent".into()], now).unwrap();
+    store
+        .create_note(
+            "idea",
+            "Mid split test",
+            "Try a two-player mid split on Ascent.",
+            &["ascent".into()],
+            now,
+        )
+        .unwrap();
 
     store
         .create_plan(
-            &PlanInput { title: "Thursday A site drills".into(), played_on: Some("2026-12-31".into()), team_id: Some(team.clone()), is_template: false },
+            &PlanInput {
+                title: "Thursday A site drills".into(),
+                played_on: Some("2026-12-31".into()),
+                team_id: Some(team.clone()),
+                is_template: false,
+            },
             now,
         )
         .unwrap();
