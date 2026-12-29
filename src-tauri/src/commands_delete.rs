@@ -103,3 +103,13 @@ pub async fn strategy_list_archived(db: State<'_, DbWorker>) -> CmdResult<Vec<(S
         .await
         .map_err(|e| e.to_wire())
 }
+
+#[tauri::command]
+pub async fn film_marker_observation_count(
+    db: State<'_, DbWorker>,
+    marker_id: String,
+) -> CmdResult<i64> {
+    db.run(move |s| s.marker_observation_count(&marker_id))
+        .await
+        .map_err(|e| e.to_wire())
+}

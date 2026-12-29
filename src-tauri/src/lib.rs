@@ -155,6 +155,7 @@ pub fn run() {
             commands_delete::strategy_archive,
             commands_delete::strategy_restore,
             commands_delete::strategy_list_archived,
+            commands_delete::film_marker_observation_count,
             commands_roster::roster_list_teams,
             commands_roster::roster_create_team,
             commands_roster::roster_list_seasons,

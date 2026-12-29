@@ -12,6 +12,7 @@ import type { ClipTarget } from "../../shell/clipJump";
 import { PageHeader, EmptyState } from "../../ui/blocks";
 import { RecordLink } from "../../ui/blocks";
 import { Select } from "../../ui/controls";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
 import { reconciliationApi } from "../../services/observationApi";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
@@ -362,8 +363,35 @@ function VideoDetail({
   const mapOptions = sessions.flatMap((s) => s.maps.map(([id, no, name]) => ({ id, label: `${s.name}, map ${no}: ${name}` })));
   const canonical = canonicalWatchUrl(video.youtubeId);
 
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteMarker = async (m: Marker) => {
+    let linked = 0;
+    try {
+      linked = await filmApi.markerObservationCount(m.id);
+    } catch (e) {
+      setError(errorText(e));
+      return;
+    }
+    setConfirmDelete({
+      title: "Delete this marker?",
+      lines: [
+        "The marker and its note and tags go.",
+        linked > 0
+          ? `${linked} ${linked === 1 ? "observation was" : "observations were"} made from this marker. ${linked === 1 ? "It stays" : "They stay"} on the player, flagged for review, but ${linked === 1 ? "loses" : "lose"} the clip link.`
+          : "No observation uses this marker.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete marker",
+      run: async () => {
+        await filmApi.deleteMarker(m.id);
+        await refresh();
+      },
+    });
+  };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       {onReturn && (
         <div>
           <Button onClick={onReturn}>Back to the attempt</Button>
@@ -468,14 +496,7 @@ function VideoDetail({
             <button type="button" onClick={() => setObservingClip(m)} style={{ ...field, cursor: "pointer" }}>
               Observe
             </button>
-            <button type="button" onClick={async () => {
-              try {
-                await filmApi.deleteMarker(m.id);
-                await refresh();
-              } catch (e) {
-                setError(errorText(e));
-              }
-            }} style={{ ...field, cursor: "pointer" }}>
+            <button type="button" onClick={() => void askDeleteMarker(m)} style={{ ...field, cursor: "pointer" }}>
               Delete
             </button>
           </li>

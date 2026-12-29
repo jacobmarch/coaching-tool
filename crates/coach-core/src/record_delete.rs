@@ -238,3 +238,15 @@ impl Store {
         Ok(rows)
     }
 }
+
+impl Store {
+    /// Observations linked to a marker. They stay on their players when the marker is deleted,
+    /// flagged for review, with their clip link gone.
+    pub fn marker_observation_count(&self, marker_id: &str) -> CoreResult<i64> {
+        Ok(self.conn().query_row(
+            "SELECT COUNT(*) FROM observation_marker WHERE marker_id = ?1",
+            params![marker_id],
+            |r| r.get(0),
+        )?)
+    }
+}
