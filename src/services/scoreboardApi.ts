@@ -80,7 +80,14 @@ export interface BatchRow {
   importedAtMs: number;
 }
 
+/** A screenshot read on this PC. Text goes through the same preview as a paste; nothing is saved. */
+export interface ScreenshotRead {
+  text: string;
+  uncertain: { line: number; column: number; text: string; reason: string }[];
+}
+
 export const scoreboardApi = {
+  readScreenshot: () => invoke<ScreenshotRead | null>("scoreboard_read_screenshot"),
   preview: (text: string, overrides: [string, Field | null][] | null) =>
     invoke<Preview>("scoreboard_preview", { text, overrides }),
   template: () => invoke<string>("scoreboard_template"),

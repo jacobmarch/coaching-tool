@@ -50,6 +50,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
       - run: cargo test -p coach-core
+      - name: Windows OCR reads the synthetic scoreboard
+        run: cargo test -p coaching-tool --lib ocr_engine -- --nocapture
       - name: Build MSI and NSIS installers
         run: npm run tauri build
       - uses: actions/upload-artifact@v4

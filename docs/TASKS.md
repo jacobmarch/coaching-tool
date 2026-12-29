@@ -294,7 +294,7 @@ Compared each ticket and brief section against the code and the native checks. "
 | T24 | Queued | Not started. |
 | T25 backup | Partly met | Restore to a fresh profile through the installer and a Windows run not done. |
 | T26 | Partly met | Finished in code; see journeys in `docs/research/journeys.md`. Full checks pending CI. |
-| T27 | Not started | Seeded dataset, performance report, layouts, upgrade test, documentation, Rust guide. Layout checks wait for the redesign. |
+| T27 | Partly met | Non-layout parts done: synthetic seed and bench (`examples/synthetic_scale.rs`), performance report (`docs/performance/T27-report.md`), schema-1 upgrade test (`tests/upgrade.rs`), Rust guide (`docs/rust-learning-guide.md`). Open: attempts not seeded, app memory above target in the debug build, release and idle CPU not measured, layouts at 1280×720 and 1920×1080 wait for the redesign. |
 | Brief 5, tactical editor | Partly met | Board, timeline and abilities met; snapping, group, lock, waypoints open. |
 | Brief 6, Film Room and development | Partly met | Playback unverified; development met. |
 | Brief 7, analytics | Met | Golden fixtures pass. Dataset performance open. |

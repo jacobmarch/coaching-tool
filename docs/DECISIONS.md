@@ -132,3 +132,15 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 - Sessions and practice plans follow their own team. Records with no team count as personal.
 - Alternative considered: filter strategies by the team of their composition. Rejected for now, because a strategy can serve several teams and the link would be guessed.
 
+
+## Board autosave window (2026-12-29)
+
+The tactical board saves 750 ms after the last edit and has no separate draft. A crash can lose only the edits made in the last 750 ms. Strategy text has a local draft, so it survives a force-kill. Chosen because the coordinator accepted losing at most 750 ms; a board draft would duplicate the board document in local storage for little gain.
+
+## Cached statements in note reads (2026-12-29)
+
+Note reads use `prepare_cached` for the per-note queries. Matching all 10,000 notes dropped from 135 ms to 51 ms. Results are unchanged. Chosen as the smallest safe fix; batching the reads into one query is the next option if search grows.
+
+## Synthetic scale seed refuses non-empty databases (2026-12-29)
+
+`examples/synthetic_scale.rs seed` refuses to write when the database already has strategies, so synthetic rows never mix into a real workspace. It writes synthetic names only.

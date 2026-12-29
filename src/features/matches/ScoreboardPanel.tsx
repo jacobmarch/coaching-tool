@@ -66,6 +66,25 @@ export function ScoreboardPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapId]);
 
+  const readScreenshot = async () => {
+    setError(null);
+    try {
+      const read = await scoreboardApi.readScreenshot();
+      if (!read) return;
+      setText(read.text);
+      await runPreview(overrides, read.text);
+      setMessage(
+        read.uncertain.length === 0
+          ? "Read the screenshot on this PC. Nothing is saved until you commit."
+          : `Read the screenshot on this PC. Check ${read.uncertain.length} uncertain cell${read.uncertain.length === 1 ? "" : "s"} in the preview before committing: ${read.uncertain
+              .map((u) => `row ${u.line + 1}, column ${u.column + 1} "${u.text}" (${u.reason})`)
+              .join("; ")}.`,
+      );
+    } catch (e: unknown) {
+      setError(errText(e));
+    }
+  };
+
   const runPreview = async (ov: Record<string, Field | "">, source: string = text) => {
     setError(null);
     setMessage(null);
@@ -330,7 +349,8 @@ export function ScoreboardPanel({
         <textarea aria-label="Scoreboard text" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       <div>
-        <button type="button" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</button>
+        <button type="button" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</button>{" "}
+        <button type="button" onClick={() => void readScreenshot()}>Read a screenshot (PNG)</button>
       </div>
 
       {preview && (

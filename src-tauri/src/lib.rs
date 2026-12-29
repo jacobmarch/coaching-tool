@@ -17,9 +17,11 @@ mod commands_observations;
 mod commands_practice;
 mod commands_roster;
 mod commands_scoreboard;
+mod commands_scoreboard_ocr;
 mod commands_search;
 mod commands_settings;
 mod commands_startup;
+mod ocr_engine;
 mod worker;
 
 use std::path::PathBuf;
@@ -132,6 +134,7 @@ pub fn run() {
             commands::strategy_save_draft,
             commands::strategy_duplicate,
             commands_assets::strategy_attach_image,
+            commands_scoreboard_ocr::scoreboard_read_screenshot,
             commands_assets::strategy_images,
             commands_assets::strategy_image_data,
             commands::strategy_publish,
