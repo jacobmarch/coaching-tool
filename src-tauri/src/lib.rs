@@ -4,6 +4,8 @@
 mod commands;
 mod commands_analytics;
 mod commands_assets;
+mod commands_scoreboard_ocr;
+mod ocr_engine;
 mod commands_attempts;
 mod commands_backup;
 mod commands_board;
@@ -132,6 +134,7 @@ pub fn run() {
             commands::strategy_save_draft,
             commands::strategy_duplicate,
             commands_assets::strategy_attach_image,
+            commands_scoreboard_ocr::scoreboard_read_screenshot,
             commands_assets::strategy_images,
             commands_assets::strategy_image_data,
             commands::strategy_publish,

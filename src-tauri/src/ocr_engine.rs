@@ -1,0 +1,109 @@
+//! Reads a screenshot with the Windows OCR engine that is already on the PC. The image never
+//! leaves the machine, and nothing is stored: the words only feed the import preview, and the coach
+//! still checks and commits them.
+
+use coach_core::ocr::{OcrEngine, OcrWord};
+use coach_core::{CoreError, CoreResult};
+
+/// The Windows OCR engine. Other platforms refuse with a clear message.
+pub struct WindowsOcr;
+
+fn unavailable(reason: &str) -> CoreError {
+    CoreError::Validation {
+        field: "image",
+        reason: reason.into(),
+    }
+}
+
+#[cfg(windows)]
+impl OcrEngine for WindowsOcr {
+    fn recognize(&self, png: &[u8]) -> CoreResult<Vec<OcrWord>> {
+        windows_impl::recognize(png).map_err(|_| {
+            unavailable(
+                "the Windows text reader could not read this image; check that an OCR language is installed",
+            )
+        })
+    }
+}
+
+#[cfg(not(windows))]
+impl OcrEngine for WindowsOcr {
+    fn recognize(&self, _png: &[u8]) -> CoreResult<Vec<OcrWord>> {
+        Err(unavailable("screenshot reading uses Windows text recognition and is only available on Windows"))
+    }
+}
+
+#[cfg(windows)]
+mod windows_impl {
+    use coach_core::ocr::OcrWord;
+    use windows::Graphics::Imaging::BitmapDecoder;
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
+
+    /// Decodes the PNG, runs Windows OCR and returns each word with its box in image pixels.
+    /// Windows gives no confidence per word, so every word reports None.
+    pub fn recognize(png: &[u8]) -> windows::core::Result<Vec<OcrWord>> {
+        let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
+        let stream = InMemoryRandomAccessStream::new()?;
+        let writer = DataWriter::CreateDataWriter(&stream)?;
+        writer.WriteBytes(png)?;
+        writer.StoreAsync()?.get()?;
+        writer.FlushAsync()?.get()?;
+        stream.Seek(0)?;
+        let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
+        let bitmap = decoder.GetSoftwareBitmapAsync()?.get()?;
+        let result = engine.RecognizeAsync(&bitmap)?.get()?;
+        let mut words = Vec::new();
+        for line in result.Lines()? {
+            for word in line.Words()? {
+                let text = word.Text()?.to_string();
+                let rect = word.BoundingRect()?;
+                words.push(OcrWord {
+                    text,
+                    x: f64::from(rect.X),
+                    y: f64::from(rect.Y),
+                    w: f64::from(rect.Width),
+                    h: f64::from(rect.Height),
+                    confidence: None,
+                });
+            }
+        }
+        Ok(words)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use coach_core::ocr::read_scoreboard_png;
+
+    /// Synthetic scoreboard (no real player data). Expected rows, tab separated.
+    const EXPECTED: [&str; 4] = [
+        "Player\tK\tD\tA\tACS\tRounds",
+        "Alpha\t12\t8\t3\t245\t10",
+        "Bravo\t9\t11\t2\t198\t10",
+        "Charlie\t7\t10\t5\t176\t10",
+    ];
+
+    #[test]
+    fn reads_synthetic_scoreboard_image() {
+        let png = include_bytes!("../tests/fixtures/scoreboard_synthetic.png");
+        let import = read_scoreboard_png(&WindowsOcr, png).expect("Windows OCR should read the fixture");
+        println!("OCR text:\n{}", import.text);
+        let got: Vec<&str> = import.text.lines().collect();
+        let mut total = 0;
+        let mut correct = 0;
+        for (row, expected) in EXPECTED.iter().enumerate() {
+            let want: Vec<&str> = expected.split('\t').collect();
+            let have: Vec<&str> = got.get(row).map_or_else(Vec::new, |l| l.split('\t').collect());
+            for (col, w) in want.iter().enumerate() {
+                total += 1;
+                if have.get(col) == Some(w) {
+                    correct += 1;
+                }
+            }
+        }
+        println!("cell accuracy: {correct} of {total} cells");
+        assert!(correct * 100 >= total * 95, "only {correct} of {total} cells were read correctly");
+    }
+}
