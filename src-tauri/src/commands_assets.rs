@@ -67,13 +67,13 @@ pub async fn strategy_attach_image(
     let Some(chosen) = chosen else {
         return Ok(None);
     };
-    let path = chosen
-        .into_path()
-        .map_err(|_| CoreError::Validation {
+    let path = chosen.into_path().map_err(|_| {
+        CoreError::Validation {
             field: "image",
             reason: "that file cannot be read".into(),
         }
-        .to_wire())?;
+        .to_wire()
+    })?;
     let meta = std::fs::metadata(&path).map_err(|_| CoreError::Unavailable.to_wire())?;
     if meta.len() > MAX_PICK_BYTES {
         return Err(CoreError::Validation {
@@ -85,9 +85,12 @@ pub async fn strategy_attach_image(
     let bytes = std::fs::read(&path).map_err(|_| CoreError::Unavailable.to_wire())?;
     let label = file_label(&path);
     let dir = assets_dir(&app)?;
-    db.run(move |s| s.attach_image(&dir, &id, &label, &bytes, now_ms()).map(Some))
-        .await
-        .map_err(|e| e.to_wire())
+    db.run(move |s| {
+        s.attach_image(&dir, &id, &label, &bytes, now_ms())
+            .map(Some)
+    })
+    .await
+    .map_err(|e| e.to_wire())
 }
 
 #[tauri::command]

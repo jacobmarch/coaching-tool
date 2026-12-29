@@ -13,8 +13,14 @@ fn draft(name: &str) -> StrategyDraft {
 }
 
 fn source(store: &mut Store) -> StrategyId {
-    let id = store.create_strategy(draft("A site push"), 1).unwrap().summary.id;
-    let saved = store.save_draft(&id, 1, draft("A site push v2"), 2).unwrap();
+    let id = store
+        .create_strategy(draft("A site push"), 1)
+        .unwrap()
+        .summary
+        .id;
+    let saved = store
+        .save_draft(&id, 1, draft("A site push v2"), 2)
+        .unwrap();
     assert_eq!(saved.summary.revision, 2);
     store.save_board(&id, 0, BOARD, 3).unwrap();
     id
@@ -35,7 +41,11 @@ fn duplicate_copies_text_and_board_and_records_the_source_revision() {
     assert_eq!(copy.copied_from_id.as_deref(), Some(id.as_str()));
     assert_eq!(copy.copied_from_revision, Some(2));
     assert_eq!(
-        store.get_board(&copy.summary.id).unwrap().unwrap().document_json,
+        store
+            .get_board(&copy.summary.id)
+            .unwrap()
+            .unwrap()
+            .document_json,
         BOARD
     );
 }
@@ -48,7 +58,14 @@ fn edits_to_the_copy_do_not_change_the_source_and_back() {
     store
         .save_draft(&copy.summary.id, 1, draft("Copy only"), 11)
         .unwrap();
-    store.save_board(&copy.summary.id, 1, "{\"schemaVersion\":1,\"markers\":[]}", 12).unwrap();
+    store
+        .save_board(
+            &copy.summary.id,
+            1,
+            "{\"schemaVersion\":1,\"markers\":[]}",
+            12,
+        )
+        .unwrap();
 
     let original = store.get_strategy(&id).unwrap();
     assert_eq!(original.summary.name, "A site push v2");

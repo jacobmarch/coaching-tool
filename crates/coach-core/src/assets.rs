@@ -42,7 +42,10 @@ pub fn display_name_for(raw: &str) -> String {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 pub fn file_name_for(sha256: &str) -> String {
@@ -100,7 +103,9 @@ impl Store {
         let info = self
             .conn()
             .query_row(
-                &format!("SELECT {COLUMNS} FROM strategy_asset WHERE strategy_id = ?1 AND sha256 = ?2"),
+                &format!(
+                    "SELECT {COLUMNS} FROM strategy_asset WHERE strategy_id = ?1 AND sha256 = ?2"
+                ),
                 params![strategy.as_str(), sha],
                 info_from_row,
             )
@@ -119,10 +124,12 @@ impl Store {
 
     /// Every distinct file the database refers to, with its size. Backups copy exactly these.
     pub fn referenced_image_files(&self) -> CoreResult<Vec<(String, u64)>> {
-        let mut stmt = self
-            .conn()
-            .prepare("SELECT sha256, MIN(bytes) FROM strategy_asset GROUP BY sha256 ORDER BY sha256")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64)))?;
+        let mut stmt = self.conn().prepare(
+            "SELECT sha256, MIN(bytes) FROM strategy_asset GROUP BY sha256 ORDER BY sha256",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 }

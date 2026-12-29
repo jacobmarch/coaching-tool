@@ -117,9 +117,13 @@ pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<StagedResto
     }
     let src: PathBuf = backup_dir(&app)?.join(&name);
     let live: PathBuf = app_dir(&app)?.join(LIVE_DB);
-    let (info, checksum_verified) = tauri::async_runtime::spawn_blocking(move || stage_restore(&src, &live))
-        .await
-        .map_err(|_| CoreError::Unavailable.to_wire())?
-        .map_err(|e| e.to_wire())?;
-    Ok(StagedRestore { info, checksum_verified })
+    let (info, checksum_verified) =
+        tauri::async_runtime::spawn_blocking(move || stage_restore(&src, &live))
+            .await
+            .map_err(|_| CoreError::Unavailable.to_wire())?
+            .map_err(|e| e.to_wire())?;
+    Ok(StagedRestore {
+        info,
+        checksum_verified,
+    })
 }

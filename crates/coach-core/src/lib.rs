@@ -4,8 +4,8 @@
 //! window. The Tauri shell in `src-tauri` depends on it and only adds commands.
 
 pub mod agent_import;
-pub mod assets;
 pub mod analytics;
+pub mod assets;
 pub mod attempts;
 pub mod backup;
 pub mod composition;

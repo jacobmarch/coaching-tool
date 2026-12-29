@@ -1,6 +1,7 @@
 use coach_core::assets::{display_name_for, sha256_hex};
 use coach_core::backup::{
-    apply_pending_restore, assets_dir, stage_restore, verify_against_manifest, write_backup_with_assets,
+    apply_pending_restore, assets_dir, stage_restore, verify_against_manifest,
+    write_backup_with_assets,
 };
 use coach_core::{Side, Store, StrategyDraft};
 
@@ -41,15 +42,22 @@ fn attached_png_is_stored_by_hash_and_listed_once() {
     let id = strategy(&mut store);
     let bytes = png(1920, 1080, 1);
 
-    let first = store.attach_image(&assets, &id, "C:\\maps\\ascent.png", &bytes, 5).unwrap();
+    let first = store
+        .attach_image(&assets, &id, "C:\\maps\\ascent.png", &bytes, 5)
+        .unwrap();
     assert_eq!(first.width, 1920);
     assert_eq!(first.height, 1080);
     assert_eq!(first.display_name, "ascent.png");
     assert_eq!(first.sha256, sha256_hex(&bytes));
     assert!(assets.join(format!("{}.png", first.sha256)).exists());
 
-    let again = store.attach_image(&assets, &id, "other.png", &bytes, 6).unwrap();
-    assert_eq!(again.id, first.id, "the same picture on the same strategy is one link");
+    let again = store
+        .attach_image(&assets, &id, "other.png", &bytes, 6)
+        .unwrap();
+    assert_eq!(
+        again.id, first.id,
+        "the same picture on the same strategy is one link"
+    );
     assert_eq!(store.list_images(&id).unwrap().len(), 1);
 }
 
@@ -59,10 +67,18 @@ fn non_png_and_oversized_files_are_refused_before_anything_is_written() {
     let assets = dir.path().join("assets");
     let mut store = Store::open_in_memory().unwrap();
     let id = strategy(&mut store);
-    assert!(store.attach_image(&assets, &id, "x.jpg", b"\xff\xd8\xff not png", 1).is_err());
+    assert!(
+        store
+            .attach_image(&assets, &id, "x.jpg", b"\xff\xd8\xff not png", 1)
+            .is_err()
+    );
     let mut big = png(10, 10, 2);
     big.resize(9 * 1024 * 1024, 0);
-    assert!(store.attach_image(&assets, &id, "big.png", &big, 1).is_err());
+    assert!(
+        store
+            .attach_image(&assets, &id, "big.png", &big, 1)
+            .is_err()
+    );
     assert!(!assets.exists() || std::fs::read_dir(&assets).unwrap().next().is_none());
     assert!(store.list_images(&id).unwrap().is_empty());
 }
@@ -83,7 +99,9 @@ fn backup_copies_pictures_and_the_manifest_checks_them() {
     {
         let mut store = Store::open(&live).unwrap();
         let id = strategy(&mut store);
-        store.attach_image(&assets, &id, "lineup.png", &png(800, 600, 3), 2).unwrap();
+        store
+            .attach_image(&assets, &id, "lineup.png", &png(800, 600, 3), 2)
+            .unwrap();
         write_backup_with_assets(&store, &backup, Some(&assets)).unwrap();
     }
     let manifest = verify_against_manifest(&backup).unwrap();
@@ -97,7 +115,11 @@ fn backup_copies_pictures_and_the_manifest_checks_them() {
     bytes[20] ^= 0xff;
     std::fs::write(&copied, &bytes).unwrap();
     assert!(stage_restore(&backup, &live).is_err());
-    assert!(!dir.path().join("workspace.sqlite3.restore-pending").exists());
+    assert!(
+        !dir.path()
+            .join("workspace.sqlite3.restore-pending")
+            .exists()
+    );
 }
 
 #[test]
@@ -108,7 +130,9 @@ fn a_missing_picture_refuses_the_backup_rather_than_making_an_incomplete_one() {
     let backup = dir.path().join("coach-img-2.sqlite3");
     let mut store = Store::open(&live).unwrap();
     let id = strategy(&mut store);
-    let info = store.attach_image(&assets, &id, "m.png", &png(10, 10, 4), 2).unwrap();
+    let info = store
+        .attach_image(&assets, &id, "m.png", &png(10, 10, 4), 2)
+        .unwrap();
     std::fs::remove_file(assets.join(format!("{}.png", info.sha256))).unwrap();
     assert!(write_backup_with_assets(&store, &backup, Some(&assets)).is_err());
     assert!(!backup.exists());
@@ -125,14 +149,19 @@ fn a_staged_restore_brings_its_pictures_back_with_the_database() {
     {
         let mut store = Store::open(&live).unwrap();
         let id = strategy(&mut store);
-        store.attach_image(&assets, &id, "keep.png", &bytes, 2).unwrap();
+        store
+            .attach_image(&assets, &id, "keep.png", &bytes, 2)
+            .unwrap();
         write_backup_with_assets(&store, &backup, Some(&assets)).unwrap();
     }
     // The picture is lost from the app's folder; the restore brings it back.
     std::fs::remove_file(assets.join(format!("{sha}.png"))).unwrap();
     stage_restore(&backup, &live).unwrap();
     assert!(apply_pending_restore(&live).unwrap());
-    assert_eq!(std::fs::read(assets.join(format!("{sha}.png"))).unwrap(), bytes);
+    assert_eq!(
+        std::fs::read(assets.join(format!("{sha}.png"))).unwrap(),
+        bytes
+    );
     assert!(!dir.path().join("assets-pending").exists());
     let store = Store::open(&live).unwrap();
     let id = store.list_strategies(10).unwrap()[0].id.clone();

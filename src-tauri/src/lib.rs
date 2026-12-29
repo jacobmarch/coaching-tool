@@ -56,7 +56,12 @@ pub fn run() {
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_secs())
                         .unwrap_or(0);
-                    if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, &app.path().app_data_dir()?.join("assets"), now) {
+                    if let Err(e) = coach_core::backup::automatic_backup(
+                        &store,
+                        &backups,
+                        &app.path().app_data_dir()?.join("assets"),
+                        now,
+                    ) {
                         tracing::warn!("automatic backup skipped: {e}");
                     }
                     app.manage(DbWorker::spawn(store)?);

@@ -95,12 +95,23 @@ fn automatic_backups_run_daily_and_keep_seven() {
     );
     // Same day: nothing new.
     assert!(
-        automatic_backup(&store, dir.path(), &dir.path().join("assets"), 1_000_000 + 60)
-            .unwrap()
-            .is_none()
+        automatic_backup(
+            &store,
+            dir.path(),
+            &dir.path().join("assets"),
+            1_000_000 + 60
+        )
+        .unwrap()
+        .is_none()
     );
     for i in 1..=10u64 {
-        automatic_backup(&store, dir.path(), &dir.path().join("assets"), 1_000_000 + i * day).unwrap();
+        automatic_backup(
+            &store,
+            dir.path(),
+            &dir.path().join("assets"),
+            1_000_000 + i * day,
+        )
+        .unwrap();
     }
     let kept = std::fs::read_dir(dir.path())
         .unwrap()
