@@ -235,8 +235,8 @@ describe("lineup picture moves and resizes", () => {
     expect(moved.pictures[0]?.position).toEqual({ x: 0.5, y: 0.4 });
     const pushedOff = setPicture(withPicture(), "p1", { position: { x: 0.95, y: 1.4 } });
     const p = pushedOff.pictures[0];
-    expect(p?.position.x).toBeCloseTo(1 - 0.25, 9);
-    expect(p?.position.y).toBeCloseTo(1 - 0.25 * aspect16x9 * 0.5, 9);
+    expect(p?.position.x).toBeCloseTo(1 - 0.25, 5);
+    expect(p?.position.y).toBeCloseTo(1 - 0.25 * aspect16x9 * 0.5, 5);
   });
 
   it("resizes a picture and keeps its shape", () => {
@@ -258,6 +258,12 @@ describe("lineup picture moves and resizes", () => {
     const width = maxPictureWidth(doc, tall);
     expect(width * aspect16x9 * 2).toBeLessThanOrEqual(1 + 1e-9);
     expect(setPicture(doc, "p1", { width: 1 }).pictures[0]?.width).toBeCloseTo(width, 9);
+  });
+
+  it("rounds positions so repeated nudges leave no float noise", () => {
+    let doc = withPicture();
+    for (let i = 0; i < 10; i++) doc = setPicture(doc, "p1", { position: { x: (doc.pictures[0]?.position.x ?? 0) + 0.025, y: 0.2 } });
+    expect(doc.pictures[0]?.position.x).toBe(0.45);
   });
 
   it("ignores unknown IDs, non-finite values and no-op changes", () => {

@@ -201,7 +201,9 @@ export function setPicture(doc: BoardDoc, id: string, patch: { position?: { x: n
     x: clampRange(from.x, 0, Math.max(0, 1 - width)),
     y: clampRange(from.y, 0, Math.max(0, 1 - height)),
   };
-  const next: BoardPicture = { ...pic, width, position };
+  // Rounded to a millionth so repeated nudges do not leave float noise in the saved document.
+  const round = (v: number) => Math.round(v * 1e6) / 1e6;
+  const next: BoardPicture = { ...pic, width: round(width), position: { x: round(position.x), y: round(position.y) } };
   if (next.width === pic.width && next.position.x === pic.position.x && next.position.y === pic.position.y) return doc;
   return { ...doc, pictures: doc.pictures.map((x) => (x.id === id ? next : x)) };
 }
