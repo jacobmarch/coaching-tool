@@ -34,8 +34,8 @@ export function SettingsScreen() {
         <h3 style={{ margin: "0 0 4px", color: "#e8eaed", fontSize: 15 }}>What is stored locally</h3>
         <p style={{ margin: 0 }}>
           The database, backups and exports are plain files on this computer, and none of them is encrypted by the app.
-          A backup is a copy of the database only. Attachments and user map files are not copied yet. Video is not stored;
-          only video IDs and timestamps are. Exports leave out private notes unless you tick the box, and never include
+          A backup is a copy of the database and the pictures attached to strategies. Map files are not imported yet, and
+          video is not stored; only video IDs and timestamps are. Exports leave out private notes unless you tick the box, and never include
           players or observations.
         </p>
       </section>

@@ -218,3 +218,11 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Restore to a fresh profile and asset hashes are not verified; the build has no asset files.
 - Backups from before the manifest change cannot be restored and must be remade.
 
+## Handoff: duplicate, images, older-backup restore (2026-12-29)
+
+- Duplicate personal strategy: migration 26, `duplicate_strategy` in `storage.rs`, editor button. Copies text, objective and board; records source id and revision. Native pass.
+- Attached PNG images: migration 27, `assets.rs` (hash-named files, `strategy_asset` rows), backups copy and list them, staged restore moves them back. Native attach and backup pass.
+- Older backups without a manifest restore after integrity and schema checks, with a warning and a rollback copy. Native pass.
+- Not built: placing images on the board, map file import, fresh-profile restore run, journeys 2 and 4 run through the screens.
+- Windows CI on the latest commit is still to check.
+

@@ -8,10 +8,11 @@ Run on 2026-12-29 from this container, with the native app under Xvfb and synthe
 |---|---|---|
 | Fresh offline profile | unverified | Not run from an empty profile; the scratch profile was reused. |
 | Create season and lineup | unverified natively | Core tests in `tests/composition.rs`, `tests/roster.rs`. |
-| Duplicate personal strategy | **fail: not built** | No duplicate action exists (T09 ledger row lists duplicate as not done). |
+| Duplicate personal strategy | pass (native, 2026-12-29) | Duplicate button made "Alpha A site push (copy)" at revision 1, with the source revision 4 recorded and the board copied. Core tests in `tests/duplicate.rs`. |
 | Draw calibrated execution on the board | unverified natively | Board checks from earlier sessions (`docs/evidence/`). |
 | Publish v1 | pass | Versions panel in the editor; immutable versions covered by `tests/versions.rs`. |
 | Quit and reopen | pass | Restart checks in this session (draft recovery, restore). |
+| Attach a map or lineup picture | pass (native) | PNG attached through the native dialog; stored by SHA-256; listed with size. **Placing it on the board is not built.** |
 | Play and export | partial | Presentation and PNG/PDF/JSON exports checked; playback unverified (YouTube not reachable). |
 | Create v2; v1 unchanged | unverified natively | Covered by `tests/ability_versions.rs` and `tests/versions.rs`. |
 | Exports omit private references | pass | `tests/export.rs` (6 tests); JSON omitted list checked natively. |
@@ -63,11 +64,12 @@ Playback is never claimed as verified. Repeat this journey on a machine that can
 | Newer saved revision is never overwritten | pass | Draft kept, not applied (`docs/evidence/draft-newer-revision-kept.png`). |
 | Back up | pass | Manifest written with SHA-256, schema 25, row counts. |
 | Corrupted backup refused, live data unchanged | pass | Refused with "altered after it was made", no pending file (`docs/evidence/backup-altered-refused.png`). |
+| Restore a backup made before manifests | pass (native) | Warning shown that checksums could not be checked; integrity and schema checks passed; migrated to schema 27 on restart; rollback copy kept. |
 | Restore a valid backup | pass | Staged, applied on restart; live row counts match the manifest exactly (`docs/evidence/restore-after-restart.png`). |
 | Restore to a fresh profile | unverified | Restored into the same profile, not a fresh one. |
-| Compare relationships and asset hashes | partial | Row counts compared. Relationships checked only by the core tests. No assets exist in this build, so no asset hashes. |
+| Compare relationships and asset hashes | partial | Row counts compared. Pictures are now copied into backups and listed in the manifest; a staged restore moves them back, tested in `tests/assets.rs`. Native check with a picture not yet run. |
 
-Backups older than this change (`coach-auto-1798509754`, `coach-1798509782`) have no manifest, and restore refuses them by design. Make a new backup after upgrading.
+Backups from before the manifest change restore with a warning (see above). Backups older than this change (`coach-auto-1798509754`, `coach-1798509782`) have no manifest, and restore refuses them by design. Make a new backup after upgrading.
 
 ## Summary
 
