@@ -6,7 +6,7 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 |---|---|---|---|
 | T00 | review | Lead / root | Workspace, npm lockfile, Cargo.lock, `npm run build` and `cargo build -p coaching-tool` pass. Native window ran under Xvfb for 25 s without crashing and created the workspace database. Clippy `-D warnings` and fmt pass. Windows build not run (Linux container). |
 | T01 | review | Lead / contracts | Typed `StrategyId`, `CoreError` with stable codes, `WireError` (camelCase), `Side`, draft and summary types. Shared-fixture parity test between Rust and TypeScript is **not yet written**; types are mirrored by hand. |
-| T02 | review | Data / storage | `Store`, migration 1, revisions, stale-write rejection, failed-migration rollback, restart on disk. 15 Rust tests in `crates/coach-core`. Draft recovery after an interrupted session is **not yet built**. |
+| T02 | review | Data / storage | `Store`, migration 1, revisions, stale-write rejection, failed-migration rollback, restart on disk. 15 Rust tests in `crates/coach-core`. Strategy draft recovery (`src/services/draftStore.ts`, banner in the editor) is built and was checked natively: typed an edit, force-killed the app, relaunched, recovered, and the text saved at revision 2. |
 | T03 | review (palette and tabs added) | Design / ui and shell | Document tabs with close and neighbour selection, sidebar toggle (Ctrl+B), Ctrl+W, persisted session (open tabs, active tab, sidebar). Inactive documents unmount and flush pending edits. Tab reducer tested (5 tests). Not yet built: inspector, Ctrl+K palette, Ctrl+P, shortcut reference, panel resizing, screenshots at 1920×1080 and 125/150% scaling. Evidence: `docs/evidence/tabs-two-open.png`. |
 | T04 | partial | Media / probes/youtube | URL parser and host allowlist (28 tests). Film Room iframe player and CSP `frame-src` added. Playback unverified: this container cannot reach youtube.com. Sample ID from Google's docs. See `docs/research/youtube-spike.md`. |
 | T05 | partial | Editor / tactical/geometry | `src/features/tactical/geometry.ts`: letterboxing, inverse transforms, zoom at cursor, calibrated distance, round-trip tests at three aspects and four zooms. Board prototype uses it for placement. No zoom or pan in the UI yet. |
@@ -253,3 +253,50 @@ Unverified or not built:
 - Windows: the package job builds the app; nothing has been installed or run on Windows.
 - Journeys 1, 2 and 4, the fresh-profile restore for journey 5, T23 and T27 are not done.
 
+
+## Gap review (2026-12-29, commit after 519dca8)
+
+Compared each ticket and brief section against the code and the native checks. "Met" means a working path plus tests, with the native check named where one was run. Data-loss risks come first.
+
+| Item | Status | What is missing or at risk |
+| --- | --- | --- |
+| Brief 9, journey 1 | Met natively | Playback unverified (youtube.com unreachable). |
+| Brief 9, journey 2 | Met natively | Golden rates covered by core tests, not run natively. Attempt evidence not added in the native run. |
+| Brief 9, journey 3 | Not verified | Needs playback. Offline import and failure fallback not run natively this session. |
+| Brief 9, journey 4 | Partly met natively | Practice saved, attendance saved (present, late, excused), goal linked, debrief saved and completed, follow-up saved. Reassessment in Profiles not rerun natively. Original lineup and archived revisions checked in core only. |
+| Brief 9, journey 5 | Met natively | Interrupted save and recovery not run (see section 2 row). |
+| Brief 2, resilience (draft recovery) | Met for strategy text | Checked natively after a force-kill. Board edits: 750 ms autosave window, no separate draft. |
+| Brief 4, Matches tab state | Closed in 99916ea (redesign thread) | Switching tabs used to forget the selected session and unsaved scoreboard paste text. |
+| Brief 4, attach picture errors | Fixed in 519dca8 | An unreadable picture file no longer reads as "database not available". |
+| T01 contracts | Partly met | Shared Rust/TypeScript fixture parity test not written. |
+| T02 storage | Met for strategies | Strategy draft recovery checked natively (kill mid-edit, recover, saved). Board edits still rely on the 750 ms autosave; the loss window is that delay. |
+| T03 tabs | Partly met | Inspector, Ctrl+K palette, Ctrl+P, shortcut reference, panel resizing not built. |
+| T04 Film Room player | Partly met | Playback unverified in the packaged app. |
+| T05 geometry | Partly met | No zoom or pan in the UI. |
+| T06 strategies | Met | Retry-after-failure path not driven. |
+| T07 roster | Met | Substitution workflow, bulk roster edits, rename in the UI not done. |
+| T08 notes | Not started | Queued. Brief section 4 (notes) not built. |
+| T09 versions and catalog | Partly met | Revision notes, compare, duplicate, archive and search not done. Live catalog source lookup blocked by network. |
+| T10 board | Partly met | Snapping options, group, lock, precise inspector and waypoints not checked against section 5. |
+| T11 timeline | Partly met | Speed and per-player tracks not built. Stage and sync UI pending. |
+| T12 abilities | Met | Native check recorded. |
+| T13 presentation and exports | Partly met | JSON import through the UI and the save dialog not checked natively. Map and lineup pictures now drawn in PNG, PDF and presentation. |
+| T14 attempts | Partly met | Attempts UI, detailed rounds, side and overtime correction not done. |
+| T15 quick entry | Partly met | Side correction, detailed rounds, scoreboard totals not done. |
+| T16 import | Partly met | CSV pipeline not reviewed against section 4. |
+| T17 Film Room | Partly met | Real playback in the packaged app unverified. |
+| T18 observations | Partly met | Reconciliation after later edits and attempt-side clip jump not built. |
+| T19 analytics metrics | Met | Golden fixtures pass in core tests. |
+| T20 analytics reports | Met | Performance on the 5,000-strategy dataset not checked. |
+| T21 development | Met | Core and screen tested. |
+| T22 practice | Met | Attendance and goals now checked natively in journey 4. |
+| T23 screenshot OCR | Not started | Next, after this table is merged. |
+| T24 | Queued | Not started. |
+| T25 backup | Partly met | Restore to a fresh profile through the installer and a Windows run not done. |
+| T26 | Partly met | Finished in code; see journeys in `docs/research/journeys.md`. Full checks pending CI. |
+| T27 | Not started | Seeded dataset, performance report, layouts, upgrade test, documentation, Rust guide. Layout checks wait for the redesign. |
+| Brief 5, tactical editor | Partly met | Board, timeline and abilities met; snapping, group, lock, waypoints open. |
+| Brief 6, Film Room and development | Partly met | Playback unverified; development met. |
+| Brief 7, analytics | Met | Golden fixtures pass. Dataset performance open. |
+| Brief 8, delegation and integration | Not applicable | Ledger and worker rules used; no separate integration gap. |
+| Brief 9, release contract | Not met | Windows installer run on real hardware, performance report and full CI gates still pending. |
