@@ -165,3 +165,9 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Checks run locally: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p coach-core`, `cargo build -p coaching-tool`, `npx tsc --noEmit`, `npx vitest run` (142), `npm run build`.
 - Unverified natively: the Profiles screen and the attempt-to-clip jump (not yet run in the window); playback in the packaged app (youtube.com refused here); reconciliation UI (core done, no screen yet).
 - Deferred: map splits in the profile (the rate facts do not carry map names), composition and team breakdowns, dashboards beyond version and map.
+
+### Native checks, Profiles (run on Xvfb 1280x800)
+
+- Profiles tab opens with the empty state; after adding a player in Roster it appears in the picker and the profile shows measured rates as "— (coverage 0 of 0 rounds)", the empty observation and assessment states, and the rubric 2026.1 form with roles and criteria.
+- Saving an assessment with no criteria rated shows the core message "invalid score: must be from 1 to 4" in red. The wording is raw and should be made friendlier.
+- Not yet checked: a valid assessment saved end to end, objective create and status change, the attempt-to-clip jump, the reconciliation screen.
