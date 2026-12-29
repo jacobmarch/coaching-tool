@@ -46,7 +46,12 @@ fn a_published_ability_keeps_its_patch_and_values_after_the_draft_changes() {
     // The coach removes the ability and changes its duration in the draft after publishing.
     let stored = store.get_board(&id).unwrap().unwrap();
     store
-        .save_board(&id, stored.revision, &board_with_ability(serde_json::json!(9000)), 1_300)
+        .save_board(
+            &id,
+            stored.revision,
+            &board_with_ability(serde_json::json!(9000)),
+            1_300,
+        )
         .unwrap();
 
     let current = store.get_strategy(&id).unwrap().summary.revision;
@@ -55,7 +60,10 @@ fn a_published_ability_keeps_its_patch_and_values_after_the_draft_changes() {
         serde_json::from_str(&store.get_board(&id).unwrap().unwrap().document_json).unwrap();
     let ability = &restored["areas"][0]["ability"];
     assert_eq!(ability["patchLabel"], "Synthetic 1.0");
-    assert_eq!(ability["durationMs"], 4000, "the published duration, not the later edit");
+    assert_eq!(
+        ability["durationMs"], 4000,
+        "the published duration, not the later edit"
+    );
     assert_eq!(ability["estimate"], true);
     assert_eq!(ability["verified"], false);
 }

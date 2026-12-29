@@ -8,6 +8,7 @@ mod commands_backup;
 mod commands_board;
 mod commands_comp;
 mod commands_development;
+mod commands_export;
 mod commands_film;
 mod commands_match;
 mod commands_notes;
@@ -69,6 +70,10 @@ pub fn run() {
             commands_analytics::analytics_summary,
             commands_analytics::analytics_drill,
             commands_analytics::analytics_rate_records,
+            commands_export::export_strategy_json,
+            commands_export::export_strategy_pdf,
+            commands_export::export_write_png,
+            commands_export::strategy_import_json,
             commands_development::rubric_info,
             commands_development::player_profile,
             commands_development::assessment_create,

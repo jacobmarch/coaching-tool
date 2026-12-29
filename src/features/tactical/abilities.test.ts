@@ -70,13 +70,14 @@ describe("ability on the board", () => {
     const doc = { ...emptyBoard(), areas: [area] };
     const next = setAbilityInfo(doc, "a1", base({ durationMs: 7000, estimate: false }));
     if (typeof next === "string") throw new Error(next);
-    expect(next.areas[0].ability?.durationMs).toBe(7000);
-    expect(next.areas[0].ability?.estimate).toBe(false);
-    expect(next.areas[0].center).toEqual({ x: 0.5, y: 0.5 });
+    expect(next.areas[0]?.ability?.durationMs).toBe(7000);
+    expect(next.areas[0]?.ability?.estimate).toBe(false);
+    expect(next.areas[0]?.center).toEqual({ x: 0.5, y: 0.5 });
   });
 
   it("refuses invalid values and refuses a plain area", () => {
-    const doc = { ...emptyBoard(), areas: [area, { ...area, id: "plain", ability: undefined }] };
+    const { ability: _ability, ...plainArea } = area;
+    const doc = { ...emptyBoard(), areas: [area, { ...plainArea, id: "plain" }] };
     expect(typeof setAbilityInfo(doc, "a1", base({ delayMs: -5 }))).toBe("string");
     expect(typeof setAbilityInfo(doc, "plain", base())).toBe("string");
   });

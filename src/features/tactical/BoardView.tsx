@@ -41,6 +41,9 @@ import {
 import { clampTime, sceneAt, sceneWithSync, type Stage } from "./timeline";
 import { ABILITY_DEFAULT_RADIUS, abilityActiveAt, abilityLabel, checkAbilityInfo, type AbilityInfo } from "./abilities";
 import { AbilityEditor, AbilityFields, useCatalogNames } from "./AbilityForm";
+import { ExportPanel } from "./ExportPanel";
+import { PresentView } from "./PresentView";
+import { strategyApi } from "../../services/strategyApi";
 
 const SAVE_IDLE_MS = 750;
 const SNAP_STEP = 0.025;
@@ -100,6 +103,14 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const [abilityDraft, setAbilityDraft] = useState<AbilityInfo>(blankAbility);
   const [abilityProblem, setAbilityProblem] = useState<string | null>(null);
   const catalog = useCatalogNames();
+  const [strategyName, setStrategyName] = useState("Strategy");
+  const [presenting, setPresenting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    strategyApi.get(strategyId).then((s) => { if (live) setStrategyName(s.name); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [strategyId]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -464,12 +475,18 @@ export function BoardView({ strategyId }: { strategyId: string }) {
 
   return (
     <section aria-label="Tactical board" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {presenting && <PresentView doc={doc} title={strategyName} onExit={() => setPresenting(false)} />}
+      {exportOpen && (
+        <ExportPanel strategyId={strategyId} strategyName={strategyName} doc={doc} saved={saveText === "Saved"} />
+      )}
       <div role="toolbar" aria-label="Board tools" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
         {TOOLS.map((t) => (
           <button key={t.id} type="button" aria-pressed={tool === t.id} title={t.hint} onClick={() => setTool(t.id)}>{t.label}</button>
         ))}
         <button type="button" onClick={() => { dispatch({ type: "undo" }); scheduleSave(); }} disabled={history.past.length === 0 || !!history.dragStart}>Undo</button>
         <button type="button" onClick={() => { dispatch({ type: "redo" }); scheduleSave(); }} disabled={history.future.length === 0 || !!history.dragStart}>Redo</button>
+        <button type="button" onClick={() => setPresenting(true)}>Present</button>
+        <button type="button" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)}>Export</button>
         <span aria-live="polite" data-testid="board-save" style={{ color: "#a0a7b4" }}>{saveText}</span>
         {saveError && <span role="alert" style={{ color: "#ff8a80" }}>{saveError}</span>}
       </div>

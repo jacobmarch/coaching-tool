@@ -84,7 +84,10 @@ fn check_ability(a: &serde_json::Value) -> CoreResult<()> {
     let text = |key: &str, max: usize, required: bool| -> CoreResult<()> {
         match a.get(key).and_then(serde_json::Value::as_str) {
             Some(t) if t.chars().count() <= max && (!required || !t.trim().is_empty()) => Ok(()),
-            _ => Err(invalid("ability", "an ability name, patch or note is missing or too long")),
+            _ => Err(invalid(
+                "ability",
+                "an ability name, patch or note is missing or too long",
+            )),
         }
     };
     text("agentName", 120, true)?;
@@ -105,11 +108,19 @@ fn check_ability(a: &serde_json::Value) -> CoreResult<()> {
     match a.get("durationMs") {
         Some(serde_json::Value::Null) => {}
         Some(v) if in_range(v) => {}
-        _ => return Err(invalid("ability", "the duration must be 0 to 600000 ms, or null")),
+        _ => {
+            return Err(invalid(
+                "ability",
+                "the duration must be 0 to 600000 ms, or null",
+            ));
+        }
     }
     for flag in ["estimate", "verified"] {
         if !a.get(flag).is_some_and(serde_json::Value::is_boolean) {
-            return Err(invalid("ability", "estimate and verified must be true or false"));
+            return Err(invalid(
+                "ability",
+                "estimate and verified must be true or false",
+            ));
         }
     }
     Ok(())
