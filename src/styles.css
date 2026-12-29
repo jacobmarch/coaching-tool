@@ -111,3 +111,13 @@ textarea {
 input[type="search"]::-webkit-search-cancel-button {
   filter: invert(0.8);
 }
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: #ff8a80;
+}
+input[aria-invalid="true"]:focus,
+select[aria-invalid="true"]:focus,
+textarea[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px rgb(255 138 128 / 0.25);
+}

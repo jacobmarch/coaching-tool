@@ -25,6 +25,7 @@ import {
 } from "./practice";
 import styles from "./PracticeScreen.module.css";
 import { RecordLink } from "../../ui/blocks";
+import { Dialog } from "../../ui/dialog";
 
 const ATTENDANCE_OPTIONS = ["", "present", "late", "absent", "excused"] as const;
 
@@ -88,6 +89,7 @@ export function PracticeScreen({
   const [newTitle, setNewTitle] = useState("");
   const [newDate, setNewDate] = useState(todayIso());
   const [newIsTemplate, setNewIsTemplate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [seq, setSeq] = useState(0);
 
   const loadPlans = useCallback(async () => {
@@ -169,6 +171,7 @@ export function PracticeScreen({
         isTemplate,
       });
       setNewTitle("");
+      setCreating(false);
       applyDetail(d);
       await loadPlans();
     } catch (e: unknown) {
@@ -305,24 +308,27 @@ export function PracticeScreen({
     <div className={styles.screen}>
       <aside className={styles.side} aria-label="Practice plans">
         <h2 className={styles.heading}>Practice</h2>
-        <div className={styles.newBox}>
-          <input
-            aria-label="New plan title"
-            placeholder="Title"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-          />
-          <label className={styles.inline}>
-            <input type="checkbox" checked={newIsTemplate} onChange={(e) => setNewIsTemplate(e.target.checked)} />
-            Template (no date)
-          </label>
-          {!newIsTemplate && (
-            <input type="date" aria-label="Practice date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
-          )}
-          <Button variant="primary" onClick={() => void createPlan()}>
-            {newIsTemplate ? "New template" : "New practice"}
-          </Button>
-        </div>
+        <Button variant="primary" onClick={() => setCreating(true)}>New practice or template</Button>
+        <Dialog open={creating} title="New practice or template" onClose={() => setCreating(false)}>
+          <div className={styles.newBox}>
+            <input
+              aria-label="New plan title"
+              placeholder="Title"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+            />
+            <label className={styles.inline}>
+              <input type="checkbox" checked={newIsTemplate} onChange={(e) => setNewIsTemplate(e.target.checked)} />
+              Template (no date)
+            </label>
+            {!newIsTemplate && (
+              <input type="date" aria-label="Practice date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+            )}
+            <Button variant="primary" onClick={() => void createPlan()}>
+              {newIsTemplate ? "New template" : "New practice"}
+            </Button>
+          </div>
+        </Dialog>
 
         {plans === null && <p className={styles.muted}>Loading…</p>}
         {plans?.length === 0 && <p className={styles.muted}>No practice plans yet.</p>}
