@@ -1,10 +1,15 @@
 import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { fittedRect, screenToImage, type Point } from "./geometry";
+import { addPicture, calibrationFromTwoPoints, mapAspect, removePicture, setPicture, withBackground, withCalibration, type BoardBackground, type BoardCalibration, type BoardPicture } from "./board";
+import { PictureFields } from "./PictureFields";
+import { MapPictureControls } from "./MapPictureControls";
+import { Button } from "../../ui/Button";
 import { boardApi } from "../../services/boardApi";
 import { isWireError } from "../../services/strategyApi";
 import {
   addArea,
   addLine,
+  setAbilityInfo,
   addMarker,
   beginDrag,
   bringToFront,
@@ -38,6 +43,12 @@ import {
   type Marker,
 } from "./board";
 import { clampTime, sceneAt, sceneWithSync, type Stage } from "./timeline";
+import { ABILITY_DEFAULT_RADIUS, abilityActiveAt, abilityLabel, checkAbilityInfo, type AbilityInfo } from "./abilities";
+import { AbilityEditor, AbilityFields, useCatalogNames } from "./AbilityForm";
+import { ExportPanel } from "./ExportPanel";
+import { PresentView } from "./PresentView";
+import { useSheetImages } from "./boardImages";
+import { strategyApi } from "../../services/strategyApi";
 
 const SAVE_IDLE_MS = 750;
 const SNAP_STEP = 0.025;
@@ -45,7 +56,7 @@ const W = 960;
 const H = 540;
 const RADIUS = 14;
 
-export type Tool = "select" | "marker" | "line" | "arrow" | "area";
+export type Tool = "select" | "marker" | "line" | "arrow" | "area" | "ability";
 
 type Action =
   | { type: "commit"; fn: (doc: BoardDoc) => BoardDoc }
@@ -84,21 +95,48 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "line", label: "Line", hint: "Drag to draw a line." },
   { id: "arrow", label: "Arrow", hint: "Drag to draw an arrow." },
   { id: "area", label: "Area", hint: "Drag from the centre to set an area's radius." },
+  { id: "ability", label: "Ability", hint: "Fill in the ability below, then click the board to place it as an estimated area." },
 ];
+
+function blankAbility(): AbilityInfo {
+  return { agentName: "", patchLabel: "", slot: "C", abilityName: "", delayMs: 0, durationMs: null, estimate: true, verified: false, note: "" };
+}
 
 export function BoardView({ strategyId }: { strategyId: string }) {
   const [history, dispatch] = useReducer(reducer, undefined, () => startHistory(emptyBoard()));
   const [tool, setTool] = useState<Tool>("marker");
+  const [abilityDraft, setAbilityDraft] = useState<AbilityInfo>(blankAbility);
+  const [abilityProblem, setAbilityProblem] = useState<string | null>(null);
+  const catalog = useCatalogNames();
+  const [strategyName, setStrategyName] = useState("Strategy");
+  const [presenting, setPresenting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    strategyApi.get(strategyId).then((s) => { if (live) setStrategyName(s.name); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [strategyId]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [draft, setDraft] = useState<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point; b: Point } | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "readonly" | "failed">("loading");
+  const [pictureUrl, setPictureUrl] = useState<string | null>(null);
+  const [scale, setScale] = useState<{ mode: "off" } | { mode: "pick"; points: Point[] } | { mode: "distance"; p1: Point; p2: Point }>({ mode: "off" });
+  const [scaleMetres, setScaleMetres] = useState("");
+  const [scaleProblem, setScaleProblem] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<{ sha: string; widthPx: number; heightPx: number } | null>(null);
+  const [pictureUrls, setPictureUrls] = useState<Record<string, string>>({});
+  const [selectedPicture, setSelectedPicture] = useState<string | null>(null);
+  // Hashes of pictures the board uses whose files could not be read, shown instead of a blank map.
+  const [missingPictures, setMissingPictures] = useState<string[]>([]);
   const [readonlyReason, setReadonlyReason] = useState("");
   const [saveText, setSaveText] = useState("Saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ last: Point; ids: Set<string> } | null>(null);
+  // A picture drag moves it or resizes it from its corner. Start and origin make each step absolute.
+  const pictureDragRef = useRef<{ id: string; mode: "move" | "resize"; start: Point; origin: BoardPicture } | null>(null);
   const drawRef = useRef<{ kind: "line" | "arrow" | "area" | "marquee"; a: Point } | null>(null);
   const clipRef = useRef<BoardDoc | null>(null);
   const nextId = useRef(1);
@@ -111,6 +149,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   presentRef.current = history.present;
   const writable = loadState === "ready";
   const doc = history.present;
+  // Presentation mode draws the same pictures as the sheet exports.
+  const presentImages = useSheetImages(strategyId, doc);
 
   const newId = () => `m${nextId.current++}`;
 
@@ -222,13 +262,14 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   const scene = typeof syncedScene === "string" ? sceneAt(doc.timeline, playhead) : syncedScene;
   const displayAt = (id: string, base: Point): Point => scene.get(id) ?? base;
 
-  const rect = fittedRect({ width: W, height: H }, W / H);
+  const aspect = mapAspect(doc);
+  const rect = fittedRect({ width: W, height: H }, aspect);
   const toScreen = (p: Point) => ({ x: rect.x + p.x * rect.width, y: rect.y + p.y * rect.height });
   const toImage = (e: ReactPointerEvent | PointerEvent): Point => {
     const box = svgRef.current?.getBoundingClientRect();
     const sx = box ? ((e.clientX - box.left) / box.width) * W : 0;
     const sy = box ? ((e.clientY - box.top) / box.height) * H : 0;
-    return screenToImage({ x: sx, y: sy }, { container: { width: W, height: H }, imageAspect: W / H, zoom: 1, panX: 0, panY: 0 });
+    return screenToImage({ x: sx, y: sy }, { container: { width: W, height: H }, imageAspect: aspect, zoom: 1, panX: 0, panY: 0 });
   };
   const pointer = (e: ReactPointerEvent | PointerEvent, snap: boolean) => {
     const p = toImage(e);
@@ -236,12 +277,93 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
   const inside = (p: Point) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
 
-  const select = (ids: Set<string>) => setSelected(ids);
+  // Selecting marks or entities always clears a picture selection, and the reverse.
+  const select = (ids: Set<string>) => {
+    setSelected(ids);
+    setSelectedPicture(null);
+  };
+
+  // Loads each lineup picture once, as a data URL, the first time the board shows it.
+  useEffect(() => {
+    const missing = [...new Set(doc.pictures.map((p) => p.assetSha256))].filter((sha) => !pictureUrls[sha]);
+    let cancelled = false;
+    for (const sha of missing) {
+      strategyApi
+        .imageData(strategyId, sha)
+        .then((url) => {
+          if (!cancelled) setPictureUrls((urls) => ({ ...urls, [sha]: url }));
+        })
+        .catch(() => {
+          if (!cancelled) setMissingPictures((list) => (list.includes(sha) ? list : [...list, sha]));
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+    // Only the set of pictures matters here, not the rest of the document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strategyId, doc.pictures.map((p) => p.assetSha256).join(",")]);
+
+  const commitCalibration = (cal: BoardCalibration | null) => {
+    dispatch({ type: "commit", fn: (d) => withCalibration(d, cal) });
+    scheduleSave();
+  };
+  const commitPictureRemoval = (id: string) => {
+    dispatch({ type: "commit", fn: (d) => removePicture(d, id) });
+    scheduleSave();
+  };
+  const applyScale = () => {
+    if (scale.mode !== "distance" || !doc.background) return;
+    const r = calibrationFromTwoPoints(scale.p1, scale.p2, Number(scaleMetres), doc.background);
+    if (!r.ok) {
+      setScaleProblem(r.reason);
+      return;
+    }
+    commitCalibration(r.calibration);
+    setScale({ mode: "off" });
+    setScaleMetres("");
+    setScaleProblem(null);
+  };
 
   const onBackgroundDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (!writable || !(e.target as SVGElement).dataset.bg) return;
     const p = pointer(e, true);
     if (!inside(p)) return;
+    if (placing) {
+      const pic: BoardPicture = {
+        id: newId(),
+        assetSha256: placing.sha,
+        widthPx: placing.widthPx,
+        heightPx: placing.heightPx,
+        position: { x: p.x, y: p.y },
+        width: 0.2,
+      };
+      dispatch({ type: "commit", fn: (d) => addPicture(d, pic) });
+      scheduleSave();
+      setPlacing(null);
+      return;
+    }
+    if (scale.mode === "pick") {
+      const points = [...scale.points, p];
+      const [first, second] = points;
+      if (first && second) setScale({ mode: "distance", p1: first, p2: second });
+      else setScale({ mode: "pick", points });
+      return;
+    }
+    if (tool === "ability") {
+      const problem = checkAbilityInfo(abilityDraft);
+      if (problem) {
+        setAbilityProblem(problem);
+        return;
+      }
+      setAbilityProblem(null);
+      const id = newId();
+      const info: AbilityInfo = { ...abilityDraft, estimate: true };
+      dispatch({ type: "commit", fn: (d) => addArea(d, { id, label: abilityLabel(info), color: "#7cd992", layer: 0, center: p, radius: ABILITY_DEFAULT_RADIUS, ability: info }) });
+      scheduleSave();
+      select(new Set([id]));
+      return;
+    }
     if (tool === "marker") {
       const id = newId();
       const marker: Marker = { id, label: `P${doc.markers.length + 1}`, color: "#67a8ff", layer: 0, position: p };
@@ -262,6 +384,16 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     svgRef.current?.setPointerCapture(e.pointerId);
   };
 
+  const onPictureDown = (e: ReactPointerEvent<SVGElement>, pic: BoardPicture, mode: "move" | "resize") => {
+    e.stopPropagation();
+    if (!writable || placing) return;
+    select(new Set());
+    setSelectedPicture(pic.id);
+    pictureDragRef.current = { id: pic.id, mode, start: pointer(e, false), origin: pic };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dispatch({ type: "begin" });
+  };
+
   const onEntityDown = (e: ReactPointerEvent<SVGGElement>, id: string) => {
     e.stopPropagation();
     if (!writable) return;
@@ -273,6 +405,20 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const pdrag = pictureDragRef.current;
+    if (pdrag) {
+      // Hold Shift to place by exact fractions; otherwise positions and widths snap to the 2.5% grid.
+      const raw = pointer(e, false);
+      const dx = raw.x - pdrag.start.x;
+      const dy = raw.y - pdrag.start.y;
+      const snap = (v: number) => (e.shiftKey ? v : Math.round(v / SNAP_STEP) * SNAP_STEP);
+      const patch =
+        pdrag.mode === "move"
+          ? { position: { x: snap(pdrag.origin.position.x + dx), y: snap(pdrag.origin.position.y + dy) } }
+          : { width: snap(pdrag.origin.width + dx) };
+      dispatch({ type: "update", fn: (d) => setPicture(d, pdrag.id, patch) });
+      return;
+    }
     const drag = dragRef.current;
     if (drag) {
       const p = pointer(e, true);
@@ -290,6 +436,12 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const onUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (pictureDragRef.current) {
+      pictureDragRef.current = null;
+      dispatch({ type: "end" });
+      scheduleSave();
+      return;
+    }
     if (dragRef.current) {
       dragRef.current = null;
       dispatch({ type: "end" });
@@ -322,6 +474,10 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   };
 
   const cancelAll = () => {
+    if (pictureDragRef.current) {
+      pictureDragRef.current = null;
+      dispatch({ type: "cancel" });
+    }
     if (dragRef.current) {
       dragRef.current = null;
       dispatch({ type: "cancel" });
@@ -348,7 +504,27 @@ export function BoardView({ strategyId }: { strategyId: string }) {
         cancelAll();
         setTool("select");
       } else if (e.key === "Delete" || e.key === "Backspace") {
-        if (!dragRef.current) deleteSelection();
+        if (selectedPicture) {
+          if (writable) {
+            commitPictureRemoval(selectedPicture);
+            setSelectedPicture(null);
+          }
+        } else if (!dragRef.current) deleteSelection();
+      } else if (selectedPicture && writable && !mod && e.key.startsWith("Arrow")) {
+        // Arrow keys nudge the selected picture: 0.5% of the board, or 2.5% with Shift.
+        e.preventDefault();
+        const step = e.shiftKey ? 0.025 : 0.005;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        const id = selectedPicture;
+        dispatch({
+          type: "commit",
+          fn: (d) => {
+            const pic = d.pictures.find((x) => x.id === id);
+            return pic ? setPicture(d, id, { position: { x: pic.position.x + dx, y: pic.position.y + dy } }) : d;
+          },
+        });
+        scheduleSave();
       } else if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? "redo" : "undo" });
@@ -392,8 +568,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
       } else if (e.key === " " && !mod) {
         e.preventDefault();
         setPlaying((p) => !p);
-      } else if (!mod && "vmlaq".includes(e.key.toLowerCase()) && e.key.length === 1) {
-        const map: Record<string, Tool> = { v: "select", m: "marker", l: "line", a: "arrow", q: "area" };
+      } else if (!mod && "vmlaqb".includes(e.key.toLowerCase()) && e.key.length === 1) {
+        const map: Record<string, Tool> = { v: "select", m: "marker", l: "line", a: "arrow", q: "area", b: "ability" };
         setTool(map[e.key.toLowerCase()] ?? "select");
       }
     };
@@ -401,7 +577,7 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     return () => window.removeEventListener("keydown", onKey);
     // Handlers read refs and the current selection, which is passed through the dependency list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, playhead, doc]);
+  }, [selected, selectedPicture, writable, playhead, doc]);
 
   const keyNow = () => {
     if (selected.size === 0) return;
@@ -439,12 +615,18 @@ export function BoardView({ strategyId }: { strategyId: string }) {
 
   return (
     <section aria-label="Tactical board" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {presenting && presentImages.ready && <PresentView doc={doc} title={strategyName} images={presentImages.images} onExit={() => setPresenting(false)} />}
+      {exportOpen && (
+        <ExportPanel strategyId={strategyId} strategyName={strategyName} doc={doc} saved={saveText === "Saved"} />
+      )}
       <div role="toolbar" aria-label="Board tools" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
         {TOOLS.map((t) => (
           <button key={t.id} type="button" aria-pressed={tool === t.id} title={t.hint} onClick={() => setTool(t.id)}>{t.label}</button>
         ))}
         <button type="button" onClick={() => { dispatch({ type: "undo" }); scheduleSave(); }} disabled={history.past.length === 0 || !!history.dragStart}>Undo</button>
         <button type="button" onClick={() => { dispatch({ type: "redo" }); scheduleSave(); }} disabled={history.future.length === 0 || !!history.dragStart}>Redo</button>
+        <button type="button" onClick={() => setPresenting(true)}>Present</button>
+        <button type="button" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)}>Export</button>
         <span aria-live="polite" data-testid="board-save" style={{ color: "#a0a7b4" }}>{saveText}</span>
         {saveError && <span role="alert" style={{ color: "#ff8a80" }}>{saveError}</span>}
       </div>
@@ -454,6 +636,95 @@ export function BoardView({ strategyId }: { strategyId: string }) {
       {loadState === "failed" && <p role="alert" style={{ color: "#ff8a80" }}>{readonlyReason}</p>}
       {loadState === "readonly" && <p role="alert" style={{ color: "#ffd180" }}>This board is read-only here: {readonlyReason}. Nothing will be overwritten.</p>}
 
+      <MapPictureControls
+        strategyId={strategyId}
+        background={doc.background}
+        writable={writable}
+        onChange={(bg: BoardBackground | null) => {
+          dispatch({ type: "commit", fn: (d) => withBackground(d, bg) });
+          scheduleSave();
+        }}
+        onImageUrl={setPictureUrl}
+        onPlace={(img) => setPlacing({ sha: img.sha256, widthPx: img.width, heightPx: img.height })}
+      />
+      {missingPictures.length > 0 && (
+        <p role="alert" style={{ margin: "0 0 8px", color: "#ff8a80", fontSize: 13 }}>
+          {missingPictures.length === 1 ? "A picture" : `${missingPictures.length} pictures`} on this board could not be read: the file is missing from the app&apos;s files. The board keeps the reference, so nothing is lost, but the picture is not drawn.
+        </p>
+      )}
+      {placing && (
+        <p role="status" style={{ margin: "0 0 8px", color: "#a0a7b4", fontSize: 13 }}>
+          Click the board to place the picture; its top-left corner goes where you click.{" "}
+          <Button onClick={() => setPlacing(null)}>Cancel</Button>
+        </p>
+      )}
+      {doc.pictures.length > 0 && (
+        <ul aria-label="Pictures on the board" style={{ margin: "0 0 8px", paddingLeft: 18, fontSize: 13, color: "#a0a7b4" }}>
+          {doc.pictures.map((pic, i) => (
+            <li key={pic.id}>
+              <Button aria-pressed={selectedPicture === pic.id} onClick={() => { select(new Set()); setSelectedPicture(pic.id); }}>
+                Picture {i + 1} ({pic.widthPx}×{pic.heightPx})
+              </Button>{" "}
+              {writable && <Button onClick={() => commitPictureRemoval(pic.id)}>Remove</Button>}
+              {writable && selectedPicture === pic.id && (
+                <PictureFields
+                  key={`${pic.id}:${pic.position.x}:${pic.position.y}:${pic.width}`}
+                  pic={pic}
+                  onCommit={(change) => {
+                    dispatch({ type: "commit", fn: (d) => setPicture(d, pic.id, change) });
+                    scheduleSave();
+                  }}
+                />
+              )}
+            </li>
+          ))}
+          {writable && selectedPicture === null && (
+            <li style={{ listStyle: "none", marginLeft: -18 }}>
+              Select a picture to edit it. Drag it to move, drag its blue corner to resize, or use the arrow keys (Shift for larger steps). Delete removes the selected picture.
+            </li>
+          )}
+        </ul>
+      )}
+      <div aria-label="Map scale" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#a0a7b4" }}>
+        {scale.mode === "off" && (
+          <>
+            <span>
+              {doc.calibration?.scaleMetresPerPixel
+                ? `Scale: ${doc.calibration.scaleMetresPerPixel.toFixed(3)} metres per pixel (${doc.calibration.scaleSource}).`
+                : "No scale set: distances are not shown."}
+            </span>
+            {writable && doc.background && (
+              <Button onClick={() => { setScale({ mode: "pick", points: [] }); setScaleProblem(null); }}>Set scale from two points</Button>
+            )}
+            {writable && doc.calibration && <Button onClick={() => commitCalibration(null)}>Clear scale</Button>}
+          </>
+        )}
+        {scale.mode === "pick" && (
+          <>
+            <span>Click two points on the map picture ({scale.points.length} of 2).</span>
+            <Button onClick={() => setScale({ mode: "off" })}>Cancel</Button>
+          </>
+        )}
+        {scale.mode === "distance" && (
+          <>
+            <label>
+              Distance between the two points, in metres{" "}
+              <input
+                type="number"
+                min={0}
+                step="any"
+                aria-label="Distance in metres"
+                value={scaleMetres}
+                onChange={(e) => setScaleMetres(e.target.value)}
+                style={{ width: 90 }}
+              />
+            </label>
+            <Button onClick={applyScale}>Set scale</Button>
+            <Button onClick={() => { setScale({ mode: "off" }); setScaleProblem(null); }}>Cancel</Button>
+          </>
+        )}
+        {scaleProblem && <span role="alert" style={{ color: "#ff8a80" }}>{scaleProblem}</span>}
+      </div>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
         <svg
           ref={svgRef}
@@ -473,6 +744,59 @@ export function BoardView({ strategyId }: { strategyId: string }) {
             </marker>
           </defs>
           <rect data-bg="1" x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill="#20242c" stroke="#303641" />
+          {pictureUrl && doc.background && (
+            <image
+              data-testid="map-picture"
+              href={pictureUrl}
+              x={rect.x}
+              y={rect.y}
+              width={rect.width}
+              height={rect.height}
+              preserveAspectRatio="none"
+              pointerEvents="none"
+            />
+          )}
+          {doc.pictures.map((pic) => {
+            const url = pictureUrls[pic.assetSha256];
+            if (!url) return null;
+            const x = rect.x + pic.position.x * rect.width;
+            const y = rect.y + pic.position.y * rect.height;
+            const w = pic.width * rect.width;
+            const h = w * (pic.heightPx / pic.widthPx);
+            const isSel = selectedPicture === pic.id;
+            return (
+              <g key={pic.id}>
+                <image
+                  data-testid="lineup-picture"
+                  href={url}
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  preserveAspectRatio="none"
+                  pointerEvents={writable ? "visiblePainted" : "none"}
+                  style={{ cursor: writable ? "move" : undefined }}
+                  onPointerDown={(e) => onPictureDown(e, pic, "move")}
+                />
+                {isSel && (
+                  <rect x={x} y={y} width={w} height={h} fill="none" stroke="#67a8ff" strokeWidth={2} strokeDasharray="6 4" pointerEvents="none" />
+                )}
+                {isSel && writable && (
+                  <rect
+                    data-testid="picture-handle"
+                    x={x + w - 7}
+                    y={y + h - 7}
+                    width={14}
+                    height={14}
+                    fill="#67a8ff"
+                    stroke="#0b0d10"
+                    style={{ cursor: "nwse-resize" }}
+                    onPointerDown={(e) => onPictureDown(e, pic, "resize")}
+                  />
+                )}
+              </g>
+            );
+          })}
           {[0.25, 0.5, 0.75].map((f) => (
             <g key={f} stroke="#303641" strokeDasharray="4 6" pointerEvents="none">
               <line x1={rect.x + f * rect.width} x2={rect.x + f * rect.width} y1={rect.y} y2={rect.y + rect.height} />
@@ -480,6 +804,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
             </g>
           ))}
           {visibleEntities(doc).map((ent) => {
+            // Abilities drop out of the board once they expire, while the timeline is past their start.
+            if (ent.kind === "area" && ent.item.ability && playhead > 0 && !abilityActiveAt(ent.item.ability, playhead)) return null;
             const isSel = selected.has(ent.item.id);
             if (ent.kind === "line") {
               const a = toScreen(ent.item.from);
@@ -493,10 +819,11 @@ export function BoardView({ strategyId }: { strategyId: string }) {
             }
             if (ent.kind === "area") {
               const c = toScreen(ent.item.center);
+              const estimated = ent.item.ability?.estimate === true;
               return (
                 <g key={ent.item.id} onPointerDown={(e) => onEntityDown(e, ent.item.id)} style={{ cursor: "move" }}>
-                  <circle cx={c.x} cy={c.y} r={ent.item.radius * rect.width} fill={ent.item.color} fillOpacity={0.22} stroke={isSel ? "#ffffff" : ent.item.color} strokeWidth={isSel ? 3 : 1.5} />
-                  <text x={c.x} y={c.y + 4} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{ent.item.label}</text>
+                  <circle cx={c.x} cy={c.y} r={ent.item.radius * rect.width} fill={ent.item.color} fillOpacity={0.22} stroke={isSel ? "#ffffff" : ent.item.color} strokeWidth={isSel ? 3 : 1.5} strokeDasharray={estimated ? "6 4" : undefined} />
+                  <text x={c.x} y={c.y + 4} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{ent.item.label}{estimated ? " (est.)" : ""}</text>
                 </g>
               );
             }
@@ -635,6 +962,28 @@ export function BoardView({ strategyId }: { strategyId: string }) {
                 </div>
               );
             })()}
+            {singleEntity?.kind === "area" && singleEntity.item.ability && writable && (
+              <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
+                <legend>Ability</legend>
+                <AbilityEditor
+                  key={singleEntity.item.id}
+                  info={singleEntity.item.ability}
+                  catalog={catalog}
+                  onSave={(next) => {
+                    const id = singleEntity.item.id;
+                    dispatch({ type: "commit", fn: (d) => { const r = setAbilityInfo(d, id, next); return typeof r === "string" ? d : r; } });
+                    scheduleSave();
+                  }}
+                />
+              </fieldset>
+            )}
+            {tool === "ability" && writable && (
+              <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
+                <legend>Next ability</legend>
+                <AbilityFields value={abilityDraft} onChange={setAbilityDraft} catalog={catalog} />
+                {abilityProblem && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{abilityProblem}</p>}
+              </fieldset>
+            )}
             {singleEntity?.kind === "area" && writable && (
               <label>Radius (fraction of map width)
                 <input type="number" step="0.005" min={0.005} max={0.5} value={singleEntity.item.radius.toFixed(3)} onChange={(e) => { const r = Number(e.target.value); dispatch({ type: "commit", fn: (d) => ({ ...d, areas: d.areas.map((a) => (a.id === singleEntity.item.id ? { ...a, radius: Math.min(0.5, Math.max(0.005, r)) } : a)) }) }); scheduleSave(); }} style={{ width: 90 }} />

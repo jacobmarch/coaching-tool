@@ -6,6 +6,16 @@ import { Button } from "../ui/Button";
 import { initialTabs, reduceTabs } from "./tabs";
 import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
+import { AnalyticsScreen } from "../features/analytics/AnalyticsScreen";
+import { ProfileScreen } from "../features/development/ProfileScreen";
+import { PracticeScreen } from "../features/practice/PracticeScreen";
+import { ReconciliationScreen } from "../features/observations/ReconciliationScreen";
+import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
+import { STRATEGIES_CHANGED_EVENT, notifyStrategiesChanged } from "./strategyEvents";
+import { KIND_LABELS, searchApi, type SearchHit, type SearchScope } from "../services/searchApi";
+import { rosterApi, type Team } from "../services/rosterApi";
+import { HomeScreen, type HomeTarget } from "../features/home/HomeScreen";
+import { SettingsScreen } from "../features/settings/SettingsScreen";
 import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
@@ -23,17 +33,52 @@ const ROSTER_TAB = "roster";
 const COMPS_TAB = "compositions";
 const MATCHES_TAB = "matches";
 const NOTES_TAB = "notes";
+const ANALYTICS_TAB = "analytics";
+const PROFILES_TAB = "profiles";
+const RECONCILE_TAB = "reconcile";
 const BACKUP_TAB = "backup";
-/** Screens that are not strategies. Listed in the sidebar in the order a coach uses them. */
-const WORKSPACE_ITEMS: { id: string; label: string; hint: string }[] = [
-  { id: MATCHES_TAB, label: "Matches", hint: "Record results and rounds" },
-  { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs against notes" },
-  { id: NOTES_TAB, label: "Notes", hint: "Scouting notes and ideas" },
-  { id: ROSTER_TAB, label: "Roster", hint: "Teams, seasons and players" },
-  { id: COMPS_TAB, label: "Compositions", hint: "Agent comps and imports" },
-  { id: BACKUP_TAB, label: "Backup", hint: "Copies and restore" },
+const PRACTICE_TAB = "practice";
+const HOME_TAB = "home";
+const SETTINGS_TAB = "settings";
+/**
+ * Sidebar sections, in the order a coach moves through them: start, record, review, then
+ * the reference material and settings. Each screen lives under exactly one section.
+ */
+const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: string }[] }[] = [
+  {
+    title: "Start",
+    items: [{ id: HOME_TAB, label: "Home", hint: "Today and recent work" }],
+  },
+  {
+    title: "Record and review",
+    items: [
+      { id: MATCHES_TAB, label: "Matches", hint: "Results, rounds and attempts" },
+      { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs against notes" },
+      { id: RECONCILE_TAB, label: "Needs review", hint: "Items to check before they count" },
+      { id: ANALYTICS_TAB, label: "Analytics", hint: "Trends across matches" },
+      { id: PROFILES_TAB, label: "Profiles", hint: "Players and development" },
+      { id: PRACTICE_TAB, label: "Practice", hint: "Plans and drills" },
+    ],
+  },
+  {
+    title: "Library",
+    items: [
+      { id: NOTES_TAB, label: "Notes", hint: "Scouting notes and ideas" },
+      { id: COMPS_TAB, label: "Compositions", hint: "Agent comps and imports" },
+      { id: ROSTER_TAB, label: "Roster", hint: "Teams, seasons and players" },
+    ],
+  },
+  {
+    title: "System",
+    items: [
+      { id: BACKUP_TAB, label: "Backup", hint: "Copies and restore" },
+      { id: SETTINGS_TAB, label: "Settings", hint: "Preferences" },
+    ],
+  },
 ];
-const WORKSPACE_LABEL = Object.fromEntries(WORKSPACE_ITEMS.map((item) => [item.id, item.label]));
+const SCREEN_LABEL: Record<string, string> = Object.fromEntries(
+  NAV_GROUPS.flatMap((g) => g.items.map((item) => [item.id, item.label])),
+);
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
 
@@ -67,10 +112,28 @@ function Workspace() {
     activeId: saved.activeId,
   }));
   const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
+  // A clip opened from an attempt: the target to seek to, and the tab to return to.
+  const [clipTarget, setClipTarget] = useState<ClipTarget | null>(null);
+  const [returnTab, setReturnTab] = useState<string | null>(null);
+  const activeTabId = tabs.activeId;
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (!isClipTarget(detail)) return;
+      setReturnTab(activeTabId);
+      setClipTarget(detail);
+      dispatch({ type: "open", id: FILM_ROOM_TAB });
+    };
+    window.addEventListener(OPEN_CLIP_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CLIP_EVENT, onOpen);
+  }, [activeTabId]);
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searchScopeValue, setSearchScopeValue] = useState("all");
+  const [teams, setTeams] = useState<Team[]>([]);
   const [paletteIndex, setPaletteIndex] = useState(0);
 
   const refresh = async () => {
@@ -81,6 +144,12 @@ function Workspace() {
       setListError(isWireError(e) ? e.message : "Could not load strategies.");
     }
   };
+
+  useEffect(() => {
+    const onChanged = () => void refresh();
+    window.addEventListener(STRATEGIES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(STRATEGIES_CHANGED_EVENT, onChanged);
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -110,6 +179,43 @@ function Workspace() {
     }
   };
 
+  // Search as the coach types. Each change cancels the pending request, so a late reply never
+  // replaces the results for a newer query.
+  useEffect(() => {
+    const q = paletteQuery.trim();
+    if (q === "") {
+      setSearchHits([]);
+      return;
+    }
+    let cancelled = false;
+    const scope: SearchScope =
+      searchScopeValue === "personal"
+        ? { scope: "personal" }
+        : searchScopeValue.startsWith("team:")
+          ? { scope: "team", teamId: searchScopeValue.slice(5) }
+          : { scope: "all" };
+    const timer = window.setTimeout(() => {
+      searchApi
+        .global(q, scope)
+        .then((hits) => {
+          if (!cancelled) setSearchHits(hits);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchHits([]);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [paletteQuery, searchScopeValue]);
+
+  useEffect(() => {
+    if (paletteOpen && teams.length === 0) {
+      void rosterApi.listTeams().then(setTeams).catch(() => setTeams([]));
+    }
+  }, [paletteOpen, teams.length]);
+
   // Scoped shortcuts. Ctrl+N creates, Ctrl+B toggles the sidebar, Ctrl+W closes the active tab.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -137,18 +243,45 @@ function Workspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const paletteItems = filterPalette(
-    (strategies ?? []).map((s) => ({ id: s.id, title: s.name, detail: `${s.map || "No map"} · ${s.side}` })),
-    paletteQuery,
-  );
-
-  const openFromPalette = (id: string) => {
+  // Palette entries. An empty query lists strategies; a query searches every kind on the server.
+  interface PaletteEntry {
+    key: string;
+    title: string;
+    detail: string;
+    open: () => void;
+  }
+  const openTabFromPalette = (id: string) => {
     dispatch({ type: "open", id });
     setPaletteOpen(false);
   };
+  const openHit = (hit: SearchHit) => {
+    const target =
+      hit.kind === "strategy"
+        ? hit.id
+        : hit.kind === "player" || hit.kind === "observation"
+          ? PROFILES_TAB
+          : hit.kind === "practice"
+            ? PRACTICE_TAB
+            : hit.kind === "note"
+              ? NOTES_TAB
+              : MATCHES_TAB;
+    openTabFromPalette(target);
+  };
+  const paletteItems: PaletteEntry[] =
+    paletteQuery.trim() === ""
+      ? filterPalette(
+          (strategies ?? []).map((s) => ({ id: s.id, title: s.name, detail: `${s.map || "No map"} · ${s.side}` })),
+          "",
+        ).map((item) => ({ key: `strategy-${item.id}`, title: item.title, detail: item.detail, open: () => openTabFromPalette(item.id) }))
+      : searchHits.map((hit) => ({
+          key: `${hit.kind}-${hit.id}`,
+          title: hit.title,
+          detail: [KIND_LABELS[hit.kind], hit.detail && hit.detail !== KIND_LABELS[hit.kind] ? hit.detail : null, hit.scope].filter(Boolean).join(" · "),
+          open: () => openHit(hit),
+        }));
 
   const titleOf = (id: string) =>
-    WORKSPACE_LABEL[id] ??
+    SCREEN_LABEL[id] ??
     (id.startsWith(BOARD_PREFIX)
       ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}`
       : (strategies?.find((s) => s.id === id)?.name ?? "Strategy"));
@@ -157,24 +290,26 @@ function Workspace() {
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
       {sidebarOpen && (
         <nav className={styles.sidebar} aria-label="Main">
-          <div className={styles.section}>
-            <h2 className={styles.sectionTitle}>Workspace</h2>
-            <ul className={styles.list}>
-              {WORKSPACE_ITEMS.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={styles.item}
-                    aria-current={tabs.activeId === item.id ? "true" : undefined}
-                    onClick={() => dispatch({ type: "open", id: item.id })}
-                  >
-                    <span className={styles.itemName}>{item.label}</span>
-                    <span className={styles.itemMeta}>{item.hint}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className={styles.section}>
+              <h2 className={styles.sectionTitle}>{group.title}</h2>
+              <ul className={styles.list}>
+                {group.items.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={styles.item}
+                      aria-current={tabs.activeId === item.id ? "true" : undefined}
+                      onClick={() => dispatch({ type: "open", id: item.id })}
+                    >
+                      <span className={styles.itemName}>{item.label}</span>
+                      <span className={styles.itemMeta}>{item.hint}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <h2 className={styles.sectionTitle}>Playbook</h2>
@@ -184,19 +319,19 @@ function Workspace() {
             {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
             {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
             <ul className={styles.list}>
-            {strategies?.map((s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  className={styles.item}
-                  aria-current={tabs.activeId === s.id ? "true" : undefined}
-                  onClick={() => dispatch({ type: "open", id: s.id })}
-                >
-                  <span className={styles.itemName}>{s.name}</span>
-                  <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
-                </button>
-              </li>
-            ))}
+              {strategies?.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    className={styles.item}
+                    aria-current={tabs.activeId === s.id ? "true" : undefined}
+                    onClick={() => dispatch({ type: "open", id: s.id })}
+                  >
+                    <span className={styles.itemName}>{s.name}</span>
+                    <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
         </nav>
@@ -213,36 +348,46 @@ function Workspace() {
               if (e.key === "Escape") setPaletteOpen(false);
               if (e.key === "ArrowDown") setPaletteIndex((i) => moveHighlight(i, 1, paletteItems.length));
               if (e.key === "ArrowUp") setPaletteIndex((i) => moveHighlight(i, -1, paletteItems.length));
-              if (e.key === "Enter" && paletteItems[paletteIndex]) openFromPalette(paletteItems[paletteIndex].id);
+              if (e.key === "Enter" && paletteItems[paletteIndex]) paletteItems[paletteIndex]?.open();
             }}
           >
             <input
               autoFocus
-              aria-label="Search strategies"
-              placeholder="Open a strategy…"
+              aria-label="Search"
+              placeholder="Search strategies, players, practice and matches…"
               value={paletteQuery}
               onChange={(e) => {
                 setPaletteQuery(e.target.value);
                 setPaletteIndex(0);
               }}
             />
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, margin: "6px 0" }}>
+              Scope
+              <select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
+                <option value="all">Everything</option>
+                <option value="personal">Personal library</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={`team:${t.id}`}>Team: {t.name}</option>
+                ))}
+              </select>
+            </label>
             <ul role="listbox" aria-label="Matches">
               {paletteItems.map((item, i) => (
                 <li
-                  key={item.id}
+                  key={item.key}
                   role="option"
                   aria-selected={i === paletteIndex}
                   className={styles.paletteItem}
                   data-highlight={i === paletteIndex ? "true" : undefined}
                   onMouseEnter={() => setPaletteIndex(i)}
-                  onClick={() => openFromPalette(item.id)}
+                  onClick={() => item.open()}
                 >
                   <span>{item.title}</span>
                   <span className={styles.itemMeta}>{item.detail}</span>
                 </li>
               ))}
             </ul>
-            {paletteItems.length === 0 && <p className={styles.muted}>No strategies match.</p>}
+            {paletteItems.length === 0 && <p className={styles.muted}>Nothing matches.</p>}
           </div>
         </div>
       )}
@@ -282,7 +427,10 @@ function Workspace() {
         </div>
         <main className={styles.main}>
           {tabs.activeId === FILM_ROOM_TAB ? (
-            <FilmRoom />
+            <FilmRoom
+              target={clipTarget}
+              onReturn={returnTab ? () => dispatch({ type: "activate", id: returnTab }) : undefined}
+            />
           ) : tabs.activeId === ROSTER_TAB ? (
             <RosterScreen />
           ) : tabs.activeId === COMPS_TAB ? (
@@ -291,19 +439,47 @@ function Workspace() {
             <QuickEntry />
           ) : tabs.activeId === NOTES_TAB ? (
             <NotesScreen />
+          ) : tabs.activeId === ANALYTICS_TAB ? (
+            <AnalyticsScreen />
+          ) : tabs.activeId === PROFILES_TAB ? (
+            <ProfileScreen />
+          ) : tabs.activeId === PRACTICE_TAB ? (
+            <PracticeScreen />
+          ) : tabs.activeId === HOME_TAB ? (
+            <HomeScreen
+              onCreateStrategy={() => void createStrategy()}
+              onOpen={(target: HomeTarget) => {
+                if (target.kind === "strategy") dispatch({ type: "open", id: target.id });
+                else if (target.kind === "practice") dispatch({ type: "open", id: PRACTICE_TAB });
+                else dispatch({ type: "open", id: PROFILES_TAB });
+              }}
+            />
+          ) : tabs.activeId === SETTINGS_TAB ? (
+            <SettingsScreen />
+          ) : tabs.activeId === RECONCILE_TAB ? (
+            <ReconciliationScreen />
           ) : tabs.activeId === BACKUP_TAB ? (
             <BackupPanel />
           ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (
             <BoardView key={tabs.activeId} strategyId={tabs.activeId.slice(BOARD_PREFIX.length)} />
           ) : tabs.activeId ? (
             // Only the active document is mounted. Its editor flushes pending edits on unmount.
-            <StrategyEditor key={tabs.activeId} id={tabs.activeId} onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })} />
+            <StrategyEditor
+              key={tabs.activeId}
+              id={tabs.activeId}
+              onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
+              onDuplicated={(copyId) => {
+                dispatch({ type: "open", id: copyId });
+                notifyStrategiesChanged();
+              }}
+            />
           ) : (
             <div className={styles.emptyState}>
               <h1 className={styles.emptyTitle}>What do you want to work on?</h1>
               <p className={styles.muted}>Pick a screen in the sidebar, open a strategy from the playbook, or press Ctrl+N to create one.</p>
               <div className={styles.emptyActions}>
-                <Button variant="primary" onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Record a match</Button>
+                <Button variant="primary" onClick={() => dispatch({ type: "open", id: HOME_TAB })}>Open Home</Button>
+                <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Record a match</Button>
                 <Button onClick={() => void createStrategy()}>New strategy</Button>
               </div>
             </div>

@@ -36,7 +36,7 @@ pub struct Backlink {
     pub archived: bool,
 }
 
-fn clean_tags(raw: &[String]) -> CoreResult<Vec<String>> {
+pub(crate) fn clean_tags(raw: &[String]) -> CoreResult<Vec<String>> {
     if raw.len() > MAX_TAGS {
         return Err(CoreError::Validation {
             field: "tags",
@@ -65,7 +65,7 @@ fn clean_tags(raw: &[String]) -> CoreResult<Vec<String>> {
     Ok(out)
 }
 
-fn clean_text(field: &'static str, raw: &str, max: usize) -> CoreResult<String> {
+pub(crate) fn clean_text(field: &'static str, raw: &str, max: usize) -> CoreResult<String> {
     let t = raw.trim();
     if t.chars().count() > max {
         return Err(CoreError::Validation {

@@ -53,6 +53,15 @@ pub async fn strategy_create(db: State<'_, DbWorker>, draft: StrategyDraft) -> C
 }
 
 #[tauri::command]
+pub async fn strategy_duplicate(db: State<'_, DbWorker>, id: String) -> CmdResult<Strategy> {
+    let id = parse_id(&id)?;
+    let now = now_ms();
+    db.run(move |s| s.duplicate_strategy(&id, now))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
 pub async fn strategy_save_draft(
     db: State<'_, DbWorker>,
     id: String,

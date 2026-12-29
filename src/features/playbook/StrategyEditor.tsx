@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { classifyDraft, clearDraft, readDraft, writeDraft, type DraftRecovery } from "../../services/draftStore";
 import { VersionsPanel } from "./VersionsPanel";
 import { AttemptsPanel } from "./AttemptsPanel";
 import { CompositionLink } from "./CompositionLink";
+import { ImagesPanel } from "./ImagesPanel";
 import { strategyApi, isWireError } from "../../services/strategyApi";
 import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../../contracts/types";
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
@@ -14,11 +16,30 @@ function draftOf(s: Strategy): StrategyDraft {
   return { name: s.name, map: s.map, side: s.side, objective: s.objective, noteMarkdown: s.noteMarkdown };
 }
 
-export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: (id: string) => void }) {
+export function StrategyEditor({
+  id,
+  onOpenBoard,
+  onDuplicated,
+}: {
+  id: string;
+  onOpenBoard?: (id: string) => void;
+  onDuplicated?: (copyId: string) => void;
+}) {
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const duplicate = async () => {
+    setDuplicateError(null);
+    try {
+      const copy = await strategyApi.duplicate(id);
+      onDuplicated?.(copy.id);
+    } catch (e: unknown) {
+      setDuplicateError(isWireError(e) ? e.message : "Could not duplicate the strategy.");
+    }
+  };
   const [loaded, setLoaded] = useState<Strategy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StrategyDraft | null>(null);
   const [status, setStatus] = useState<SaveStatus | null>(null);
+  const [recovery, setRecovery] = useState<DraftRecovery>({ kind: "none" });
 
   // Refs hold what the save loop needs without re-rendering on every keystroke.
   const revisionRef = useRef(0);
@@ -35,6 +56,7 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
     setDraft(null);
     setStatus(null);
     setLoadError(null);
+    setRecovery({ kind: "none" });
     dirtyRef.current = false;
     strategyApi
       .get(id)
@@ -45,6 +67,7 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
         setLoaded(s);
         setDraft(draftOf(s));
         setStatus({ kind: "saved", revision: s.revision });
+        setRecovery(classifyDraft(readDraft(id), s.revision));
       })
       .catch((e: unknown) => {
         if (!cancelled) setLoadError(isWireError(e) ? e.message : "This strategy could not be opened.");
@@ -70,6 +93,12 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
       const saved = await strategyApi.saveDraft(id, revisionRef.current, toSave);
       revisionRef.current = saved.revision;
       setLoaded(saved);
+      // Edits that arrived during the save stay in the local draft, now based on the new revision.
+      if (dirtyRef.current && draftRef.current) {
+        writeDraft(id, { baseRevision: saved.revision, savedAtMs: Date.now(), draft: draftRef.current });
+      } else {
+        clearDraft(id);
+      }
       setStatus(reduceSave({ kind: "saving", revision: saved.revision }, { type: "saveSucceeded", revision: saved.revision }));
     } catch (e: unknown) {
       dirtyRef.current = true; // keep the text; the user can retry
@@ -94,6 +123,7 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
       if (!prev) return prev;
       const next = { ...prev, ...patch };
       draftRef.current = next;
+      writeDraft(id, { baseRevision: revisionRef.current, savedAtMs: Date.now(), draft: next });
       return next;
     });
     dirtyRef.current = true;
@@ -129,19 +159,60 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
   if (!loaded || !draft || !status) return <p className={styles.muted}>Opening strategy…</p>;
 
   const errors = validateDraft(draft);
+  const recoverBanner =
+    recovery.kind === "recoverable" ? (
+      <div role="alert" className={styles.error} style={{ display: "grid", gap: 6 }}>
+        <p>Unsaved edits from {new Date(recovery.stored.savedAtMs).toLocaleString()} were found on this computer.</p>
+        <Button onClick={() => {
+          setDraft(recovery.stored.draft);
+          draftRef.current = recovery.stored.draft;
+          dirtyRef.current = true;
+          setRecovery({ kind: "none" });
+          setStatus((st) => (st ? reduceSave(st, { type: "edited" }) : st));
+          window.clearTimeout(timerRef.current);
+          timerRef.current = window.setTimeout(() => void flush(), AUTOSAVE_IDLE_MS);
+        }}>Recover unsaved edits</Button>
+        <Button onClick={() => { clearDraft(id); setRecovery({ kind: "none" }); }}>Discard them</Button>
+      </div>
+    ) : recovery.kind === "newerRevisionExists" ? (
+      <div role="alert" className={styles.error} style={{ display: "grid", gap: 6 }}>
+        <p>
+          Unsaved edits from revision {recovery.stored.baseRevision} were kept, but this strategy has been saved since
+          (now revision {recovery.currentRevision}). They were not applied, so the newer saved text is unchanged.
+        </p>
+        <label>
+          Kept name
+          <input aria-label="Kept unsaved name" readOnly value={recovery.stored.draft.name} />
+        </label>
+        <label>
+          Kept note
+          <textarea aria-label="Kept unsaved note text" readOnly rows={5} value={recovery.stored.draft.noteMarkdown} />
+        </label>
+        <Button onClick={() => { clearDraft(id); setRecovery({ kind: "none" }); }}>Discard the kept edits</Button>
+      </div>
+    ) : null;
   return (
     <form className={styles.editor} onSubmit={(e) => e.preventDefault()} aria-label="Strategy">
+      {recoverBanner}
       <header className={styles.header}>
         <h1 className={styles.title}>{loaded.name || "Untitled"}</h1>
         <span role="status" aria-live="polite" className={styles.status} data-kind={status.kind}>
           {saveLabel(status)}
         </span>
         <Button onClick={() => onOpenBoard?.(id)}>Open board</Button>
+        <Button onClick={() => void duplicate()}>Duplicate</Button>
         {status.kind === "failed" && status.retryable && (
           <Button onClick={() => { dirtyRef.current = true; void flush(); }}>Retry save</Button>
         )}
       </header>
       {status.kind === "failed" && <p role="alert" className={styles.error}>{status.message}</p>}
+      {duplicateError && <p role="alert" className={styles.error}>{duplicateError}</p>}
+      {loaded.copiedFromRevision !== null && (
+        <p style={{ margin: 0, color: "#a0a7b4", fontSize: 13 }}>
+          Copied from another strategy at its revision {loaded.copiedFromRevision}. Changes here do not affect the original.
+        </p>
+      )}
+      <ImagesPanel strategyId={id} />
       <CompositionLink
         strategyId={id}
         map={draft.map}

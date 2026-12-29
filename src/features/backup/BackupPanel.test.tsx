@@ -31,7 +31,7 @@ describe("BackupPanel", () => {
 
   it("stages a restore only after confirmation and says a restart is needed", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    api.stageRestore.mockResolvedValue({ schemaVersion: 5, bytes: 10 });
+    api.stageRestore.mockResolvedValue({ info: { schemaVersion: 5, bytes: 10 }, checksumVerified: true });
     render(<BackupPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
     await waitFor(() => expect(api.stageRestore).toHaveBeenCalledWith("coach-1.sqlite3"));

@@ -2,14 +2,23 @@
 //! registers the narrow command set. Domain logic lives in the `coach-core` crate.
 
 mod commands;
+mod commands_analytics;
+mod commands_assets;
 mod commands_attempts;
 mod commands_backup;
 mod commands_board;
 mod commands_comp;
+mod commands_development;
+mod commands_export;
+mod commands_film;
 mod commands_match;
 mod commands_notes;
+mod commands_observations;
+mod commands_practice;
 mod commands_roster;
 mod commands_scoreboard;
+mod commands_search;
+mod commands_settings;
 mod commands_startup;
 mod worker;
 
@@ -35,6 +44,7 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let path = database_path(app)?;
             match coach_core::startup::open_for_startup(&path) {
@@ -46,7 +56,12 @@ pub fn run() {
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_secs())
                         .unwrap_or(0);
-                    if let Err(e) = coach_core::backup::automatic_backup(&store, &backups, now) {
+                    if let Err(e) = coach_core::backup::automatic_backup(
+                        &store,
+                        &backups,
+                        &app.path().app_data_dir()?.join("assets"),
+                        now,
+                    ) {
                         tracing::warn!("automatic backup skipped: {e}");
                     }
                     app.manage(DbWorker::spawn(store)?);
@@ -62,10 +77,63 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands_analytics::analytics_summary,
+            commands_analytics::analytics_drill,
+            commands_analytics::analytics_rate_records,
+            commands_practice::practice_list,
+            commands_practice::practice_get,
+            commands_practice::practice_create,
+            commands_practice::practice_from_template,
+            commands_practice::practice_save,
+            commands_practice::practice_save_activities,
+            commands_practice::practice_set_attendance,
+            commands_practice::practice_set_objectives,
+            commands_practice::practice_set_status,
+            commands_practice::practice_add_followup,
+            commands_practice::practice_set_followup_done,
+            commands_practice::practice_suggestions,
+            commands_export::export_strategy_json,
+            commands_export::export_strategy_pdf,
+            commands_export::export_write_png,
+            commands_export::export_save_copy,
+            commands_search::search_global,
+            commands_settings::app_info,
+            commands_export::strategy_import_json,
+            commands_development::rubric_info,
+            commands_development::player_profile,
+            commands_development::assessment_create,
+            commands_development::objective_create,
+            commands_development::objective_update,
+            commands_development::objective_status,
+            commands_development::objective_link_clip,
+            commands_film::film_videos_list,
+            commands_film::film_video_add,
+            commands_film::film_video_rename,
+            commands_film::film_video_remove,
+            commands_film::film_segments_list,
+            commands_film::film_segment_add,
+            commands_film::film_segment_remove,
+            commands_film::film_markers_list,
+            commands_film::film_markers_for_player,
+            commands_film::film_markers_all,
+            commands_film::film_marker_save,
+            commands_film::film_marker_delete,
+            commands_observations::observation_create,
+            commands_observations::observation_update,
+            commands_observations::observation_get,
+            commands_observations::observation_needing_review,
+            commands_observations::observation_reconcile,
+            commands_observations::observation_by_tag,
+            commands_observations::attempt_clips,
+            commands_observations::clip_attempts,
             commands::strategy_list,
             commands::strategy_get,
             commands::strategy_create,
             commands::strategy_save_draft,
+            commands::strategy_duplicate,
+            commands_assets::strategy_attach_image,
+            commands_assets::strategy_images,
+            commands_assets::strategy_image_data,
             commands::strategy_publish,
             commands::strategy_versions,
             commands::strategy_restore_version,

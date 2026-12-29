@@ -424,6 +424,260 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE note ADD COLUMN archived_at_ms INTEGER;
         "#,
     },
+    Migration {
+        version: 21,
+        sql: r#"
+        -- Film Room. A video is one YouTube source, stored by its 11-character ID only.
+        CREATE TABLE film_video (
+            id            TEXT PRIMARY KEY NOT NULL,
+            youtube_id    TEXT NOT NULL UNIQUE CHECK (length(youtube_id) = 11),
+            title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        -- Which map a video covers, from a start offset. Several rows may point at one match map.
+        CREATE TABLE film_map (
+            id            TEXT PRIMARY KEY NOT NULL,
+            video_id      TEXT NOT NULL REFERENCES film_video (id) ON DELETE CASCADE,
+            map_name      TEXT NOT NULL CHECK (length(map_name) BETWEEN 1 AND 64),
+            match_map_id  TEXT REFERENCES match_map (id) ON DELETE SET NULL,
+            start_ms      INTEGER NOT NULL CHECK (start_ms BETWEEN 0 AND 36000000)
+        ) STRICT;
+        CREATE INDEX film_map_video_idx ON film_map (video_id, start_ms);
+        CREATE INDEX film_map_match_idx ON film_map (match_map_id);
+        -- A timestamp in one video, in milliseconds from its start.
+        CREATE TABLE film_marker (
+            id            TEXT PRIMARY KEY NOT NULL,
+            video_id      TEXT NOT NULL REFERENCES film_video (id) ON DELETE CASCADE,
+            at_ms         INTEGER NOT NULL CHECK (at_ms BETWEEN 0 AND 36000000),
+            note          TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            tags          TEXT NOT NULL DEFAULT '',
+            strategy_id   TEXT REFERENCES strategy (id) ON DELETE SET NULL,
+            player_id     TEXT REFERENCES player (id) ON DELETE SET NULL,
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX film_marker_video_idx ON film_marker (video_id, at_ms);
+        CREATE INDEX film_marker_player_idx ON film_marker (player_id);
+        "#,
+    },
+    Migration {
+        version: 22,
+        sql: r#"
+        -- Observations. Design and execution quality are rated separately and never inferred from
+        -- the round result. Hero flags are per team and may stay unknown.
+        CREATE TABLE observation (
+            id              TEXT PRIMARY KEY NOT NULL,
+            title           TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            category        TEXT NOT NULL CHECK (category IN ('strategy_design', 'execution', 'communication', 'utility', 'spacing_trades', 'individual_mistake', 'opponent_adaptation', 'exceptional_play')),
+            detail          TEXT NOT NULL DEFAULT '' CHECK (length(detail) <= 2000),
+            execution_stage TEXT CHECK (execution_stage IS NULL OR length(execution_stage) <= 64),
+            follow_up       TEXT NOT NULL DEFAULT '' CHECK (length(follow_up) <= 2000),
+            hero_ours       TEXT CHECK (hero_ours IS NULL OR hero_ours IN ('yes', 'no', 'unknown')),
+            hero_theirs     TEXT CHECK (hero_theirs IS NULL OR hero_theirs IN ('yes', 'no', 'unknown')),
+            revision        INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms   INTEGER NOT NULL,
+            updated_at_ms   INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE observation_player (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            player_id      TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            PRIMARY KEY (observation_id, player_id)
+        ) STRICT;
+        CREATE INDEX observation_player_player_idx ON observation_player (player_id);
+        CREATE TABLE observation_tag (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            tag            TEXT NOT NULL CHECK (length(tag) BETWEEN 1 AND 32),
+            PRIMARY KEY (observation_id, tag)
+        ) STRICT;
+        CREATE INDEX observation_tag_tag_idx ON observation_tag (tag);
+        -- Evidence links. Deleting an attempt or a clip removes only the link, never the observation.
+        CREATE TABLE observation_attempt (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            attempt_id     TEXT NOT NULL REFERENCES strategy_attempt (id) ON DELETE CASCADE,
+            PRIMARY KEY (observation_id, attempt_id)
+        ) STRICT;
+        CREATE INDEX observation_attempt_attempt_idx ON observation_attempt (attempt_id);
+        CREATE TABLE observation_marker (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            marker_id      TEXT NOT NULL REFERENCES film_marker (id) ON DELETE CASCADE,
+            PRIMARY KEY (observation_id, marker_id)
+        ) STRICT;
+        CREATE INDEX observation_marker_marker_idx ON observation_marker (marker_id);
+        CREATE TABLE observation_quality (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            axis           TEXT NOT NULL CHECK (axis IN ('design', 'execution')),
+            rating         TEXT NOT NULL CHECK (rating IN ('good', 'mixed', 'poor', 'unknown')),
+            rationale      TEXT NOT NULL DEFAULT '' CHECK (length(rationale) <= 2000),
+            PRIMARY KEY (observation_id, axis)
+        ) STRICT;
+        "#,
+    },
+    Migration {
+        version: 23,
+        sql: r#"
+        -- Source-reported rates kept beside the raw totals. A raw total always wins when both exist.
+        ALTER TABLE player_map_stat ADD COLUMN reported_adr REAL CHECK (reported_adr IS NULL OR reported_adr >= 0);
+        ALTER TABLE player_map_stat ADD COLUMN reported_acs REAL CHECK (reported_acs IS NULL OR reported_acs >= 0);
+        -- Set when a coach changes an observation's evidence. Reconciling clears it.
+        ALTER TABLE observation ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1));
+        ALTER TABLE observation ADD COLUMN reconciled_at_ms INTEGER;
+        "#,
+    },
+    Migration {
+        version: 24,
+        sql: r#"
+        -- Dated assessments on a rubric version. Every criterion of the role is rated once, 1 to 4.
+        CREATE TABLE player_assessment (
+            id             TEXT PRIMARY KEY NOT NULL,
+            player_id      TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            rubric_version TEXT NOT NULL,
+            role           TEXT NOT NULL CHECK (role IN ('duelist', 'controller', 'initiator', 'sentinel', 'flex')),
+            rationale      TEXT NOT NULL DEFAULT '' CHECK (length(rationale) <= 2000),
+            review_on      TEXT NOT NULL CHECK (length(review_on) = 10),
+            created_at_ms  INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX player_assessment_player_idx ON player_assessment (player_id, created_at_ms);
+        CREATE TABLE assessment_rating (
+            assessment_id TEXT NOT NULL REFERENCES player_assessment (id) ON DELETE CASCADE,
+            criterion     TEXT NOT NULL CHECK (length(criterion) BETWEEN 1 AND 64),
+            score         INTEGER NOT NULL CHECK (score BETWEEN 1 AND 4),
+            PRIMARY KEY (assessment_id, criterion)
+        ) STRICT;
+        CREATE TABLE assessment_observation (
+            assessment_id  TEXT NOT NULL REFERENCES player_assessment (id) ON DELETE CASCADE,
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE RESTRICT,
+            PRIMARY KEY (assessment_id, observation_id)
+        ) STRICT;
+        -- Objectives: baseline, target, measure and drill. Status changes are kept in the event log.
+        CREATE TABLE objective (
+            id            TEXT PRIMARY KEY NOT NULL,
+            player_id     TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            baseline      TEXT NOT NULL DEFAULT '' CHECK (length(baseline) <= 2000),
+            target        TEXT NOT NULL CHECK (length(target) BETWEEN 1 AND 2000),
+            measure       TEXT NOT NULL CHECK (length(measure) BETWEEN 1 AND 2000),
+            due_on        TEXT CHECK (due_on IS NULL OR length(due_on) = 10),
+            drill         TEXT NOT NULL DEFAULT '' CHECK (length(drill) <= 2000),
+            status        TEXT NOT NULL CHECK (status IN ('active', 'completed', 'reopened')),
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX objective_player_idx ON objective (player_id, created_at_ms);
+        CREATE TABLE objective_event (
+            seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+            objective_id TEXT NOT NULL REFERENCES objective (id) ON DELETE CASCADE,
+            status       TEXT NOT NULL CHECK (status IN ('active', 'completed', 'reopened')),
+            note         TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            at_ms        INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE objective_marker (
+            objective_id TEXT NOT NULL REFERENCES objective (id) ON DELETE CASCADE,
+            marker_id    TEXT NOT NULL REFERENCES film_marker (id) ON DELETE CASCADE,
+            PRIMARY KEY (objective_id, marker_id)
+        ) STRICT;
+        "#,
+    },
+    Migration {
+        version: 25,
+        sql: r#"
+        -- Practice plans and reusable templates (T22). A template has no date and no attendance.
+        -- Completing a plan keeps its debrief; reopening keeps it too, so nothing is lost.
+        CREATE TABLE practice_plan (
+            id            TEXT PRIMARY KEY NOT NULL,
+            title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            is_template   INTEGER NOT NULL DEFAULT 0 CHECK (is_template IN (0, 1)),
+            played_on     TEXT CHECK (played_on IS NULL OR length(played_on) = 10),
+            team_id       TEXT REFERENCES team (id) ON DELETE RESTRICT,
+            status        TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'completed')),
+            debrief       TEXT NOT NULL DEFAULT '' CHECK (length(debrief) <= 4000),
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL,
+            CHECK (is_template = 0 OR (played_on IS NULL AND status = 'planned'))
+        ) STRICT;
+        CREATE INDEX practice_plan_date_idx ON practice_plan (is_template, played_on DESC, id);
+        -- Ordered, timed items. Positions run 1..n with no gaps; a save replaces the whole list.
+        CREATE TABLE practice_activity (
+            id           TEXT PRIMARY KEY NOT NULL,
+            plan_id      TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            position     INTEGER NOT NULL CHECK (position >= 1),
+            title        TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            duration_min INTEGER NOT NULL CHECK (duration_min BETWEEN 0 AND 1440),
+            kind         TEXT NOT NULL CHECK (kind IN ('warmup', 'drill', 'strategy', 'review', 'scrim', 'other')),
+            strategy_id  TEXT REFERENCES strategy (id) ON DELETE RESTRICT,
+            marker_id    TEXT REFERENCES film_marker (id) ON DELETE SET NULL,
+            note         TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            done         INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
+        ) STRICT;
+        CREATE INDEX practice_activity_plan_idx ON practice_activity (plan_id, position);
+        CREATE INDEX practice_activity_strategy_idx ON practice_activity (strategy_id);
+        CREATE TABLE practice_activity_player (
+            activity_id TEXT NOT NULL REFERENCES practice_activity (id) ON DELETE CASCADE,
+            player_id   TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            PRIMARY KEY (activity_id, player_id)
+        ) STRICT;
+        CREATE INDEX practice_activity_player_idx ON practice_activity_player (player_id);
+        CREATE TABLE practice_attendance (
+            plan_id   TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            player_id TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            status    TEXT NOT NULL CHECK (status IN ('present', 'late', 'absent', 'excused')),
+            PRIMARY KEY (plan_id, player_id)
+        ) STRICT;
+        -- Goals this practice works on. A goal can be linked here by the coach only.
+        CREATE TABLE practice_plan_objective (
+            plan_id      TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            objective_id TEXT NOT NULL REFERENCES objective (id) ON DELETE RESTRICT,
+            PRIMARY KEY (plan_id, objective_id)
+        ) STRICT;
+        CREATE TABLE practice_followup (
+            id            TEXT PRIMARY KEY NOT NULL,
+            plan_id       TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            text          TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 500),
+            done          INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+            created_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX practice_followup_plan_idx ON practice_followup (plan_id, created_at_ms);
+        -- Append-only status history: every completion and reopening is kept.
+        CREATE TABLE practice_event (
+            seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id TEXT NOT NULL REFERENCES practice_plan (id) ON DELETE CASCADE,
+            status  TEXT NOT NULL CHECK (status IN ('planned', 'completed')),
+            at_ms   INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX practice_event_plan_idx ON practice_event (plan_id, seq);
+        "#,
+    },
+    Migration {
+        version: 26,
+        sql: r#"
+        -- A duplicate records where it came from. The source may be deleted later, so no foreign key.
+        ALTER TABLE strategy ADD COLUMN copied_from_id TEXT;
+        ALTER TABLE strategy ADD COLUMN copied_from_revision INTEGER
+            CHECK (copied_from_revision IS NULL OR copied_from_revision >= 1);
+    "#,
+    },
+    Migration {
+        version: 27,
+        sql: r#"
+        -- Images attached to a strategy (map screenshots, lineup pictures). The file lives in the
+        -- assets folder under its SHA-256; a strategy can hold a given picture once.
+        CREATE TABLE strategy_asset (
+            id            TEXT PRIMARY KEY NOT NULL,
+            strategy_id   TEXT NOT NULL REFERENCES strategy (id) ON DELETE RESTRICT,
+            sha256        TEXT NOT NULL CHECK (length(sha256) = 64),
+            bytes         INTEGER NOT NULL CHECK (bytes > 0),
+            width         INTEGER NOT NULL CHECK (width > 0),
+            height        INTEGER NOT NULL CHECK (height > 0),
+            display_name  TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 120),
+            created_at_ms INTEGER NOT NULL,
+            UNIQUE (strategy_id, sha256)
+        ) STRICT;
+    "#,
+    },
 ];
 
 impl Store {
@@ -499,6 +753,45 @@ impl Store {
         self.get_strategy(&id)
     }
 
+    /// Makes an independent copy of a strategy: its text, its board, and its objective. The copy
+    /// starts at revision 1 with no published versions, and records the source and the source
+    /// revision it was copied from. Changing either afterwards does not affect the other.
+    pub fn duplicate_strategy(&mut self, source: &StrategyId, now_ms: i64) -> CoreResult<Strategy> {
+        let src = self.get_strategy(source)?;
+        let board = self.get_board(source)?;
+        let draft = StrategyDraft {
+            name: format!("{} (copy)", src.summary.name),
+            map: src.summary.map.clone(),
+            side: src.summary.side,
+            objective: src.objective.clone(),
+            note_markdown: src.note_markdown.clone(),
+        }
+        .validated()?;
+        let id = StrategyId::generate();
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO strategy (id, name, map, side, objective, note_markdown,
+                                   revision, created_at_ms, updated_at_ms, copied_from_id, copied_from_revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8, ?9)",
+            params![
+                id.as_str(),
+                draft.name,
+                draft.map,
+                draft.side.as_db_str(),
+                draft.objective,
+                draft.note_markdown,
+                now_ms,
+                source.as_str(),
+                src.summary.revision
+            ],
+        )?;
+        tx.commit()?;
+        if let Some(board) = board {
+            self.save_board(&id, 0, &board.document_json, now_ms)?;
+        }
+        self.get_strategy(&id)
+    }
+
     /// Commits a draft only if the stored revision still equals `expected_revision`.
     /// A mismatch returns `StaleRevision` and writes nothing.
     pub fn save_draft(
@@ -544,7 +837,8 @@ impl Store {
     pub fn get_strategy(&self, id: &StrategyId) -> CoreResult<Strategy> {
         self.conn
             .query_row(
-                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown, composition_id
+                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown, composition_id,
+                        copied_from_id, copied_from_revision
                    FROM strategy WHERE id = ?1",
                 params![id.as_str()],
                 |row| {
@@ -553,6 +847,8 @@ impl Store {
                         objective: row.get(6)?,
                         note_markdown: row.get(7)?,
                         composition_id: row.get(8)?,
+                        copied_from_id: row.get(9)?,
+                        copied_from_revision: row.get(10)?,
                     })
                 },
             )

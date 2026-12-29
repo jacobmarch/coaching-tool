@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
-use coach_core::backup::{BackupInfo, is_backup_name, stage_restore, write_backup};
+use coach_core::backup::{BackupInfo, is_backup_name, stage_restore, write_backup_with_assets};
 use coach_core::{CoreError, WireError};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -55,8 +55,9 @@ pub async fn backup_create(app: AppHandle, db: State<'_, DbWorker>) -> R<BackupC
     let dir = backup_dir(&app)?;
     let name = format!("coach-{}.sqlite3", unix_seconds());
     let dest = dir.join(&name);
+    let assets = app_dir(&app)?.join("assets");
     let info = db
-        .run(move |s| write_backup(s, &dest))
+        .run(move |s| write_backup_with_assets(s, &dest, Some(&assets)))
         .await
         .map_err(|e| e.to_wire())?;
     Ok(BackupCreated { name, info })
@@ -95,10 +96,18 @@ pub async fn backup_list(app: AppHandle) -> R<Vec<BackupEntry>> {
     Ok(out)
 }
 
+/// The staged restore, and whether its checksums were checked against a manifest.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedRestore {
+    pub info: BackupInfo,
+    pub checksum_verified: bool,
+}
+
 /// Stages a restore. The swap happens the next time the app starts, so the open database is
 /// never replaced underneath the running worker.
 #[tauri::command]
-pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<BackupInfo> {
+pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<StagedRestore> {
     if !is_backup_name(&name) {
         return Err(CoreError::Validation {
             field: "backup",
@@ -108,8 +117,13 @@ pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<BackupInfo>
     }
     let src: PathBuf = backup_dir(&app)?.join(&name);
     let live: PathBuf = app_dir(&app)?.join(LIVE_DB);
-    tauri::async_runtime::spawn_blocking(move || stage_restore(&src, &live))
-        .await
-        .map_err(|_| CoreError::Unavailable.to_wire())?
-        .map_err(|e| e.to_wire())
+    let (info, checksum_verified) =
+        tauri::async_runtime::spawn_blocking(move || stage_restore(&src, &live))
+            .await
+            .map_err(|_| CoreError::Unavailable.to_wire())?
+            .map_err(|e| e.to_wire())?;
+    Ok(StagedRestore {
+        info,
+        checksum_verified,
+    })
 }

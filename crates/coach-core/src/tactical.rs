@@ -11,6 +11,8 @@ pub const BOARD_SCHEMA_VERSION: i64 = 1;
 pub const MAX_ENTITIES: usize = 1_000;
 pub const MAX_KEYS: usize = 10_000;
 pub const MAX_DURATION_MS: i64 = 3_600_000;
+/// Longest activation delay or ability duration (T12). Ten minutes is far beyond any real ability.
+pub const MAX_ABILITY_MS: i64 = 600_000;
 pub const MAX_DOCUMENT_BYTES: usize = 2_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,14 +66,70 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
                 ));
             }
         }
+        if let Some(ability) = a.get("ability") {
+            check_ability(ability)?;
+        }
     }
-    if let Some(calibration) = value.get("calibration") {
+    if let Some(calibration) = value.get("calibration").filter(|v| !v.is_null()) {
         check_calibration(calibration)?;
+    }
+    if let Some(background) = value.get("background").filter(|v| !v.is_null()) {
+        check_background(background)?;
+    }
+    for picture in optional_array(&value, "pictures")? {
+        check_picture(picture)?;
     }
     if let Some(timeline) = value.get("timeline") {
         check_timeline(timeline)?;
     }
     Ok(value)
+}
+
+/// An agent ability on an area (T12). Times are whole milliseconds; an unknown duration is null.
+fn check_ability(a: &serde_json::Value) -> CoreResult<()> {
+    let text = |key: &str, max: usize, required: bool| -> CoreResult<()> {
+        match a.get(key).and_then(serde_json::Value::as_str) {
+            Some(t) if t.chars().count() <= max && (!required || !t.trim().is_empty()) => Ok(()),
+            _ => Err(invalid(
+                "ability",
+                "an ability name, patch or note is missing or too long",
+            )),
+        }
+    };
+    text("agentName", 120, true)?;
+    text("abilityName", 120, true)?;
+    text("patchLabel", 120, false)?;
+    text("note", 500, false)?;
+    match a.get("slot").and_then(serde_json::Value::as_str) {
+        Some("C" | "Q" | "E" | "X") => {}
+        _ => return Err(invalid("ability", "the slot must be C, Q, E or X")),
+    }
+    let in_range = |v: &serde_json::Value| {
+        v.as_i64()
+            .is_some_and(|ms| (0..=MAX_ABILITY_MS).contains(&ms))
+    };
+    if !a.get("delayMs").is_some_and(in_range) {
+        return Err(invalid("ability", "the delay must be 0 to 600000 ms"));
+    }
+    match a.get("durationMs") {
+        Some(serde_json::Value::Null) => {}
+        Some(v) if in_range(v) => {}
+        _ => {
+            return Err(invalid(
+                "ability",
+                "the duration must be 0 to 600000 ms, or null",
+            ));
+        }
+    }
+    for flag in ["estimate", "verified"] {
+        if !a.get(flag).is_some_and(serde_json::Value::is_boolean) {
+            return Err(invalid(
+                "ability",
+                "estimate and verified must be true or false",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn optional_array<'a>(
@@ -102,6 +160,63 @@ fn check_point(p: Option<&serde_json::Value>) -> CoreResult<()> {
 
 /// Map calibration (see docs/DECISIONS.md, D006). Distances are only shown when `scale` is set.
 /// Facing is in degrees, 0 pointing up the image (toward the top edge) and increasing clockwise.
+/// A lineup picture placed on the board: an attached picture, at a point, with a width as a
+/// fraction of the map. Its height follows the picture's own shape.
+fn check_picture(p: &serde_json::Value) -> CoreResult<()> {
+    let id_ok = p
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| !s.is_empty() && s.chars().count() <= 64);
+    if !id_ok {
+        return Err(invalid("picture", "a picture on the board has no valid id"));
+    }
+    check_background(&serde_json::json!({
+        "assetSha256": p.get("assetSha256").cloned().unwrap_or(serde_json::Value::Null),
+        "widthPx": 1,
+        "heightPx": 1,
+    }))
+    .map_err(|_| invalid("picture", "a picture reference on the board is malformed"))?;
+    check_point(p.get("position"))?;
+    match p.get("width").and_then(serde_json::Value::as_f64) {
+        Some(w) if w > 0.0 && w <= 1.0 => Ok(()),
+        _ => Err(invalid(
+            "picture",
+            "a picture width must be above 0 and at most 1",
+        )),
+    }
+}
+
+/// The map picture behind the board: a picture attached to the strategy, by its SHA-256, at its
+/// pixel size. The picture bytes are never in the board document itself.
+fn check_background(b: &serde_json::Value) -> CoreResult<()> {
+    let sha = b
+        .get("assetSha256")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if sha.len() != 64
+        || !sha
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return Err(invalid(
+            "background",
+            "the map picture reference is malformed",
+        ));
+    }
+    for key in ["widthPx", "heightPx"] {
+        match b.get(key).and_then(serde_json::Value::as_i64) {
+            Some(v) if (1..=20_000).contains(&v) => {}
+            _ => {
+                return Err(invalid(
+                    "background",
+                    "the map picture size is out of range",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_calibration(c: &serde_json::Value) -> CoreResult<()> {
     let text = |key: &str, max: usize| -> CoreResult<()> {
         match c.get(key).and_then(serde_json::Value::as_str) {
@@ -320,6 +435,36 @@ impl Store {
             .get("schemaVersion")
             .and_then(serde_json::Value::as_i64)
             .unwrap_or(1);
+        // A map picture must be attached to this strategy, so that backups carry its bytes.
+        let mut used: Vec<&str> = Vec::new();
+        if let Some(sha) = value
+            .get("background")
+            .and_then(|b| b.get("assetSha256"))
+            .and_then(serde_json::Value::as_str)
+        {
+            used.push(sha);
+        }
+        for picture in optional_array(&value, "pictures")? {
+            if let Some(sha) = picture
+                .get("assetSha256")
+                .and_then(serde_json::Value::as_str)
+            {
+                used.push(sha);
+            }
+        }
+        for sha in used {
+            let attached: i64 = self.conn().query_row(
+                "SELECT COUNT(*) FROM strategy_asset WHERE strategy_id = ?1 AND sha256 = ?2",
+                params![strategy.as_str(), sha],
+                |r| r.get(0),
+            )?;
+            if attached == 0 {
+                return Err(invalid(
+                    "picture",
+                    "attach each picture to this strategy before using it on the board",
+                ));
+            }
+        }
         let tx = self.conn_mut().transaction()?;
         let owner: Option<String> = tx
             .query_row(

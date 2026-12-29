@@ -16,12 +16,20 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T09 | partial | Playbook / versions | Publish freezes the draft, board, calibration (inside the board), composition and referenced ability definitions. Restore as a new draft. Versions are immutable (database triggers). Older versions read as not recorded. Version history panel in the editor. Not done: revision notes, compare, duplicate, archive, search. |
 | T10 | partial | Editor / board | Board with markers, lines, areas, layers, multi-select, copy/paste, undo. Not checked against all section 5 items (snapping options, group, lock, precise inspector, waypoints). |
 | T11 | partial | Editor / timeline | Stages, sync points (cycle refused), key time trim inputs in the board document and UI. Speed and per-player tracks not built. |
-| T12 to T13 | queued | see brief section 8 | Not started, except agent import (see T13 below). |
-| T13 | partial | Catalog / agents | Agents with per-patch source and confidence, ability lines with range, radius and duration (unknown by default, unverified), renames without touching published versions. No live source lookup: proxy refuses the Riot and fandom hosts. |
+| T12 | review | Tactical / abilities | Abilities on the board: a placed area can carry an ability (slot C/Q/E/X, agent, delay, duration, radius). Values are copied into the area, so catalog edits never rewrite published versions. Unverified by default, shown dashed as an estimate. Native check: placed, inspected and persisted after relaunch (`docs/evidence/ability-placed-on-board.png`). Migration: none; validated in `tactical.rs` (`MAX_ABILITY_MS` 600000). Tests: `tests/tactical.rs`, `tests/ability_versions.rs`, `abilities.test.ts`. |
+| T13 | review | Tactical / presentation and exports | Presentation mode (full screen, Space and arrows, layer toggles, title and instructions). Exports: PNG (2560×1440, rendered in the webview), vector one-page A4 landscape PDF, and JSON (`coaching-strategy` v1). Private notes are left out by default; players, observations, film links and round results are never exported. JSON import validates before creating anything. Files go to `<app data>/exports/`. Native checks: presentation playing, export panel saved all three files, PDF rendered with pdftoppm. Not checked natively: JSON import through the UI, and the save dialog (deferred, see D019). Evidence: `docs/evidence/presentation-playing.png`, `export-panel-saved.png`, `strategy-sheet-sample.pdf`. |
+| T09 agent catalog | partial | Catalog / agents | Agents with per-patch source and confidence, ability lines with range, radius and duration (unknown by default, unverified), renames without touching published versions. No live source lookup: proxy refuses the Riot and fandom hosts. |
 | T14 | partial | Matches / attempts | Matches and sessions (migration 5), quick W/L entry with undo, correction, resume (native checked). Attempts store kind, stage, outcome and round link, one primary per round, version link, unassigned and free labels. Not done: attempts UI, detailed rounds, side and overtime correction beyond the existing overtime toggle. |
 | T15 | partial | Matches / quick entry | Quick entry with a 400 ms repeat guard and visible cue, native check (eight rounds, double press, undo, correction, restart). Not done: side correction, detailed rounds, scoreboard totals. |
 | T25 | partial | Backup | Backup folder (VACUUM INTO), verified copies, restore staged and applied at startup with a `.before-restore` copy, snapshot before each migration, daily automatic backups keeping seven, recovery screen when the workspace cannot open. Native checks done: backup, change, restore, relaunch; clean profile restore; corrupted backup refused. Not done: restore to a fresh profile through the installer, and a Windows run. |
-| T16, T17, T18 to T24, T26, T27 | queued | see brief section 8 | Not started. T16 (scoreboard import) is next after T14/T15 gaps. |
+| T16 | partial | Import / imports | Keyboard grid and tab-separated paste into the preview (see handoff). CSV pipeline not yet reviewed against section 4. |
+| T17 | partial | Media / film | Film Room library in migration 21: videos by validated 11-character ID, several maps per video, several recordings per map (segments may share a recorded map), timestamped markers in ms, marker links to strategies and players, stale-edit checks, offline. Player uses the YouTube widget API with a readiness wait and a silent-failure message. Not verified: real playback in the packaged app (this container cannot reach youtube.com). |
+| T18 | partial | Coaching / observations | Migration 22. Observations with players, normalized tags (the brief's defaults plus custom), hero flags per team (unknown allowed), separate design and execution ratings, and evidence links to attempts and Film Room markers in both directions. Film Room has an "Observe" form per clip. Not built: reconciliation after later edits, and an attempt-side jump to its clip in the playbook. |
+| T19 | review (reported rates added) | Analytics / metrics | `analytics.rs`: win/loss with raw, excluded and friendly-hero views, ADR with coverage, K/D, KDA, opening success, sample standard deviation, filters with rolling last-N maps, mistake tag counts. Both golden fixtures pass with exact figures (21 tests in `tests/analytics.rs`). Tauri command `analytics_summary`. Charts and dashboards are T20. |
+| T20 | review | Analytics / reports | Analytics tab with filters; win and loss by version, map, team and composition; per-player rates with coverage; each group row drills into the same records (`analytics_drill` with `group`, `analytics_rate_records`). Composition and team IDs come from stored data, not names (D017). Tests: `tests/dashboards.rs` (4), `analyticsApi.test.ts`. Not checked: performance on the 5,000-strategy synthetic dataset. |
+| T21 | review | Coaching / development | Player profile screen (Profiles tab): measured ADR, ACS and KAST with coverage, map splits by map name (D018), observations, coach assessments against rubric 2026.1, objectives with status history and clip linking. Core in `development.rs` (5 tests) and `dashboards.rs`; migration 24. Composition breakdowns are on the Analytics tab (T20). |
+| T22 | review | Coaching / practice | Practice plans (Practice tab, migration 25): dated plans and templates, ordered activities with minutes, kind, players, strategy and clip links, attendance, goals, debrief with status history (kept on reopen), follow-ups. Templates copy activities and assignments only. Suggestions show goals due and mistakes repeated on two or more primary attempts; nothing is added without the coach choosing it (D020). Tests: `tests/practice.rs` (10), `practice.test.ts` (7). Native checks: template to practice, activity save, complete, follow-up, reopen with debrief kept (`docs/evidence/practice-*.png`). Not checked natively: attendance and goal linking (test data had no roster players or open goals; core-tested). |
+| T23, T24, T26, T27 | queued | see brief section 8 | Not started. |
 
 ## Commands that were run
 
@@ -124,3 +132,124 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Windows installed-app behaviour and installer.
 - Performance budgets and the synthetic 5,000-strategy and 20,000-round datasets.
 - Layout at 1920×1080 and at 125/150% scaling.
+
+
+## Handoff: Film Room, observations and analytics (T17, T18, T19)
+
+- Base: `e43a5ee`, which passed CI on Ubuntu and Windows. Next free migration number: **23**.
+- Migration 21 (`film_video`, `film_map`, `film_marker`), migration 22 (`observation` and its link tables). Migration files are never edited after release.
+- Core modules: `film.rs`, `observations.rs`, `analytics.rs`. Tauri commands: `commands_film.rs`, `commands_observations.rs`, `commands_analytics.rs`. TS clients: `src/services/filmApi.ts`, `observationApi.ts`, `analyticsApi.ts`.
+- Film Room screen: `src/features/film/FilmRoom.tsx`, `VideoPlayer.tsx`, `ObservationForm.tsx`, `clock.ts`.
+- Commands: `cargo test -p coach-core` (152 passing, including `analytics`, `film`, `observations`); `npx vitest run` (136 passing); `npx tsc --noEmit`; `npm run build`; `cargo clippy --workspace --all-targets -- -D warnings`.
+- Unverified: real YouTube playback in the packaged app and seeking through the widget API (no network to youtube.com here); Windows installed-app behaviour.
+- Deferred: observation reconciliation; reported ADR and KAST columns (the table stores raw damage only, so the source-reported ADR fallback in section 7 is not used yet); attempt-side jump to its clip in the playbook UI; analytics screens (T20).
+
+## Checks on the final commit (T17 to T19)
+
+- CI run 52414968401 on the lint-fix commit: Ubuntu checks passed, and the Windows package job passed (MSI and NSIS built; not installed on a Windows machine).
+- Native window under Xvfb: Film Room added a synthetic video, a map segment and a typed-time marker (90000 ms); the player showed the silent-failure message; data survived a quit and relaunch. Notes: create with Markdown preview, archive and restore checked.
+- Not checked in the native window in this pass: round detail fields, note promotion, playback and seeking (youtube.com is refused by this session's network), observation form submission.
+
+
+## Handoff: T17 to T20 gaps (reported rates, reconciliation, analytics screen, clip jump)
+
+- Migration 23: reported ACS and ADR per map, observation review flag and reconciliation time. Next free migration: **24**.
+- Core: `analytics::rate` with raw-first, estimated aggregates; `drill`, `win_loss_by`; `observations_needing_review`, `reconcile_observation`; `set_reported_rates`.
+- Tests: `analytics` 23 (both fixtures exact), `rates_and_reconcile` 9, `film` 11, `observations` 7. Frontend: 140 Vitest tests.
+- Screens: Analytics tab (`src/features/analytics/AnalyticsScreen.tsx`); clip jump (`src/shell/clipJump.ts`, `src/features/playbook/AttemptClips.tsx`).
+- Unverified: playback and seeking in the packaged app (youtube.com refused here); the clip jump and the analytics screen in the native window until checked below.
+
+## Handoff: T20 and T21 (analytics screens, development)
+
+- Migration 24: assessments (with ratings and linked observations), objectives with history and linked clips. Next free migration: **25**.
+- Core: `development.rs` with `RUBRIC_VERSION` 2026.1, `create_assessment` (every criterion once, score 1–4, review date), `create_objective`, `set_objective_status` (each change appends to history), `link_objective_clip`, `list_objectives`. Profile composed in `src-tauri/src/commands_development.rs` from `rate_facts` (player filter), observations, assessments and objectives.
+- Screens: Analytics tab (T20, drill-down and table equivalents) and Profiles tab (`src/features/development/ProfileScreen.tsx`, T21).
+- Checks run locally: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p coach-core`, `cargo build -p coaching-tool`, `npx tsc --noEmit`, `npx vitest run` (142), `npm run build`.
+- Unverified natively: the Profiles screen and the attempt-to-clip jump (not yet run in the window); playback in the packaged app (youtube.com refused here); reconciliation UI (core done, no screen yet).
+- Deferred: map splits in the profile (the rate facts do not carry map names), composition and team breakdowns, dashboards beyond version and map.
+
+### Native checks, Profiles (run on Xvfb 1280x800)
+
+- Profiles tab opens with the empty state; after adding a player in Roster it appears in the picker and the profile shows measured rates as "— (coverage 0 of 0 rounds)", the empty observation and assessment states, and the rubric 2026.1 form with roles and criteria.
+- Saving an assessment with no criteria rated shows the core message "invalid score: must be from 1 to 4" in red. The wording is raw and should be made friendlier.
+- Not yet checked: a valid assessment saved end to end, objective create and status change, the attempt-to-clip jump, the reconciliation screen.
+
+### Native checks, second pass
+
+- Valid assessment saved: duelist, four criteria rated 3, 3, 4 and 2, rationale, reassess date 2027-01-31. The profile lists it with its rubric version and scores.
+- Objective opened with baseline, target, measure and drill, then marked complete with a note. History reads "active (Opened) → completed (note)".
+- Assessment validation now names the unrated criteria and checks the date format before saving.
+- Needs review screen (`src/features/observations/ReconciliationScreen.tsx`, commands `observation_needing_review` and `observation_reconcile`): empty state checked. The mark-reconciled action is not yet exercised, because it needs a flagged observation.
+- Not yet checked: attempt to clip and back in the window; reconciliation of a flagged observation.
+
+## Handoff: T12, T13 exports, T20, T21, T22 (dashboards, abilities, exports, practice)
+
+- Base: `9a6e8a6`. Branch `claude/project-thread-6q2wiu`. Last pushed commit before this handoff: `d793fe9`.
+- **Next free migration number: 26.** Migration 25 creates `practice_plan`, `practice_activity`, `practice_activity_player`, `practice_attendance`, `practice_plan_objective`, `practice_followup` and `practice_event`. Templates cannot have a date and new plans start as `planned` (CHECK constraints).
+- Ticket ids follow the brief: T13 is presentation and exports. The agent catalog row now sits under T09 (agent catalog).
+- Core: `analytics.rs` (`player_rates`, `player_map_splits`, `drill_group`), `tactical.rs` (ability check), `export.rs` and `export_pdf.rs` (JSON and PDF), `practice.rs` (plans, activities, attendance, goals, status, follow-ups, suggestions, template copy).
+- Commands: `commands_analytics.rs`, `commands_export.rs`, `commands_practice.rs`, all registered in `lib.rs`.
+- Frontend: `features/analytics`, `features/development/ProfileScreen.tsx`, `features/tactical` (abilities, `sheet.ts`, `png.ts`, `PresentView.tsx`, `ExportPanel.tsx`), `features/practice/` (screen, helpers and tests), `shell/App.tsx` (Practice tab).
+- Checks run: `cargo test --workspace` passes; `cargo clippy --workspace --all-targets -D warnings` clean; `cargo fmt` clean; `npx tsc --noEmit` clean; Vitest 165 passing; `npm run build` passes.
+- Native checks (Xvfb, the app as built here): attempt to clip and back, Needs review reconciliation, ability placement, export panel (PNG, PDF, JSON), presentation mode, practice template to practice, activity save, complete, follow-up, reopen with debrief kept.
+- Not verified: YouTube playback (youtube.com is unreachable from this container); a real Windows install; the Windows CI package job (see the final report); performance budgets and 5,000-strategy synthetic datasets; layout at 1920×1080 and at 125% and 150% scaling; JSON import through the UI; attendance and goal linking through the UI.
+- Known gaps: the save-file dialog for exports is deferred (D019), so files are written to the app data `exports/` folder.
+
+## Handoff: continuation (native checks, save dialog, T24)
+
+- Commit after `a9e5809`. Seeded synthetic data for the checks: two players and one open goal in `workspace.sqlite3` (scratch profile only).
+- Native checks done: practice attendance saved (2 rows in the DB), goal linked and saved (1 row), reopen keeps debrief, JSON import through the export panel (creates "… (imported)" and leaves the original alone), save-copy dialog writes a byte-identical copy.
+- Save dialog: `tauri-plugin-dialog` 2.9 (Rust side only, no new webview permissions; capability remains `core:default`). `export_save_copy` accepts only files inside the exports folder with png, pdf or json extensions. Cancel is handled in code and not yet tested natively.
+- Known gap: the Playbook list does not refresh after an import until the app restarts.
+- T24 is blocked: Riot and video hosts are refused by the proxy here. See `docs/research/replay-feasibility.md`.
+- Not started: T23 (local OCR), T26 (search, home, settings, journeys), T27 (dataset, performance, layouts, upgrade test, guide). T26 is not in a Windows build yet.
+
+## Handoff: T26 slices (search, Home, Settings, scope, import refresh)
+
+- Done: global search over strategies, players, practice plans and match sessions (`crates/coach-core/src/search.rs`, tests in `tests/search.rs`, palette in `App.tsx`); scope filter per D021; Home (recent strategies and practices, goals due); Settings (version, data and exports folders, and what backups do not yet contain); the Playbook list refreshes after an import; "Save a copy as…" for exports (Rust dialog, `tauri-plugin-dialog`).
+- Not built: draft recovery after an interrupted save (brief section 2 and journey 5; T02 already notes it is missing), backup assets and manifest with checksums (backups copy the database only; Settings says so), recovery of newer local drafts, and the five journeys in section 9.
+- Native checks: palette search and scope label, Home and Settings with seeded data, save-copy dialog byte-identical.
+- Still unverified here: team scope in the native palette (no teams in the scratch profile), Windows packaging and CI for these changes.
+
+## Handoff: T26 finished in code, journeys run (see docs/research/journeys.md)
+
+- Added: draft recovery in the strategy editor (`src/services/draftStore.ts`, banner in `StrategyEditor.tsx`); backup manifest with SHA-256, row counts and asset checks (`backup.rs`, `Manifest`); note, tag and observation search (`search.rs`).
+- Journey 1 fails on duplicate personal strategy: not built. Journey 3 is blocked: YouTube is unreachable. Journeys 2 and 4 are mostly covered by core tests, not run natively. Full results in `docs/research/journeys.md`.
+- Restore to a fresh profile and asset hashes are not verified; the build has no asset files.
+- Backups from before the manifest change cannot be restored and must be remade.
+
+## Handoff: duplicate, images, older-backup restore (2026-12-29)
+
+- Duplicate personal strategy: migration 26, `duplicate_strategy` in `storage.rs`, editor button. Copies text, objective and board; records source id and revision. Native pass.
+- Attached PNG images: migration 27, `assets.rs` (hash-named files, `strategy_asset` rows), backups copy and list them, staged restore moves them back. Native attach and backup pass.
+- Older backups without a manifest restore after integrity and schema checks, with a warning and a rollback copy. Native pass.
+- Not built: placing images on the board, map file import, fresh-profile restore run, journeys 2 and 4 run through the screens.
+- Windows CI on the latest commit is still to check.
+
+## Handoff: map background and two-point scale (2026-12-29)
+
+- Board document: optional `background` (attached picture's SHA-256 and pixel size). Save refuses a picture that is not attached to the strategy, so backups carry its bytes. Board shape follows the picture's aspect ratio. Native check: 160x80 picture drew at 2:1.
+- Two-point scale: two clicks on the picture, then a distance in metres, stored in `calibration` (D006 fields; `facingDegrees` is 0 because the scale tool does not measure facing). Native check: 10 m over 148 px saved as 0.067568 m per pixel.
+- Not done: lineup images placed on the board; picture bytes in the JSON export and import into another profile; publish check of the background; journeys 1, 2, 4; fresh-profile restore for journey 5; T23; T27.
+
+## Handoff: lineup pictures, picture export and import, publish (2026-12-29)
+
+Commits: `a98e0c7` (map background), `2b6e75a` (two-point scale), `de4a3d3` (lineup pictures), and `ed72a1c` (picture export and import, CI green on Ubuntu and the Windows package job).
+Next migration number: 28. Migration 27 added `strategy_asset`; migration 26 added the source columns for duplicates.
+
+Native checks, passed:
+- Map background (160x80 picture drew at 2:1).
+- Two-point scale (10 m over 148 px saved as 0.067568 m per pixel, and it survived a restart).
+- Lineup pictures placed by click, saved, and drawn above the map after a restart.
+- JSON export carries the pictures, background and calibration.
+- Import into a fresh profile: the strategy, both pictures and the board, with scale, drew correctly.
+- Publish: version 1 holds the background, pictures and calibration in its snapshot.
+
+Unverified or not built:
+- PNG and PDF exports do not draw the map picture or lineup pictures. The export preview shows the placeholder map only.
+- Pictures cannot be moved or resized after placing; they can only be removed and placed again.
+- The scale tool does not measure facing (stored as 0).
+- A picture on a published version is read from the strategy's attachments, not from the version; restore of a version that uses a picture removed later is untested.
+- Windows: the package job builds the app; nothing has been installed or run on Windows.
+- Journeys 1, 2 and 4, the fresh-profile restore for journey 5, T23 and T27 are not done.
+

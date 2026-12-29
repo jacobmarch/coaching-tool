@@ -218,3 +218,63 @@ fn sync_points_must_not_loop_and_stages_must_fit() {
     let stages_past_end = r#"[{"name":"A","startMs":0,"endMs":11000}]"#;
     assert!(validate_board_json(&timeline_doc(&ok_sync, stages_past_end)).is_err());
 }
+
+// ---------- Agent abilities on the board (T12) ----------
+
+fn board_with_ability(ability: serde_json::Value) -> String {
+    serde_json::json!({
+        "schemaVersion": 1,
+        "markers": [],
+        "lines": [],
+        "areas": [{
+            "id": "a1", "label": "Smoke (C)", "color": "#7cd992", "layer": 0,
+            "center": {"x": 0.5, "y": 0.5}, "radius": 0.06, "ability": ability
+        }],
+        "timeline": {"durationMs": 10000, "tracks": []}
+    })
+    .to_string()
+}
+
+fn good_ability() -> serde_json::Value {
+    serde_json::json!({
+        "agentName": "Synthetic Alpha", "patchLabel": "Synthetic 1.0", "slot": "C",
+        "abilityName": "Smoke", "delayMs": 1000, "durationMs": null,
+        "estimate": true, "verified": false, "note": "Synthetic note"
+    })
+}
+
+#[test]
+fn an_ability_with_valid_fields_is_accepted_and_unknown_duration_is_allowed() {
+    let raw = board_with_ability(good_ability());
+    assert!(coach_core::tactical::validate_board_json(&raw).is_ok());
+    let mut timed = good_ability();
+    timed["durationMs"] = serde_json::json!(7000);
+    assert!(coach_core::tactical::validate_board_json(&board_with_ability(timed)).is_ok());
+}
+
+#[test]
+fn bad_ability_fields_are_refused_before_saving() {
+    let cases: Vec<(&str, serde_json::Value)> = vec![
+        ("slot", serde_json::json!("Z")),
+        ("delayMs", serde_json::json!(-1)),
+        ("delayMs", serde_json::json!(600_001)),
+        ("delayMs", serde_json::json!(1.5)),
+        ("durationMs", serde_json::json!(-5)),
+        ("estimate", serde_json::json!("yes")),
+        ("verified", serde_json::Value::Null),
+        ("agentName", serde_json::json!("")),
+        ("abilityName", serde_json::json!("x".repeat(121))),
+        ("note", serde_json::json!("x".repeat(501))),
+    ];
+    for (field, bad) in cases {
+        let mut ability = good_ability();
+        ability[field] = bad;
+        assert!(
+            coach_core::tactical::validate_board_json(&board_with_ability(ability)).is_err(),
+            "{field} should be refused"
+        );
+    }
+    let mut missing = good_ability();
+    missing.as_object_mut().unwrap().remove("delayMs");
+    assert!(coach_core::tactical::validate_board_json(&board_with_ability(missing)).is_err());
+}

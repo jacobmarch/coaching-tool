@@ -2,6 +2,8 @@
 // in BoardView.tsx. One drag or one command is one undo step; a cancelled drag leaves no history.
 
 import { clamp01, roundPoint, type Point } from "./geometry";
+import type { AbilityInfo } from "./abilities";
+import { checkAbilityInfo } from "./abilities";
 import { moveKeyTime, positionAt as positionAtSafe, resolveOffsets, setKey, validateStages, type Stage, type SyncedTrack, type Timeline, type Track } from "./timeline";
 
 export const BOARD_SCHEMA_VERSION = 1;
@@ -32,13 +34,53 @@ export interface Area {
   center: Point;
   /** Radius as a fraction of the map width. */
   radius: number;
+  /** Set when the area is an agent ability. Plain areas leave this out. */
+  ability?: AbilityInfo;
+}
+
+/** The map picture behind the board. The picture is attached to the strategy; only its hash is here. */
+export interface BoardBackground {
+  assetSha256: string;
+  widthPx: number;
+  heightPx: number;
+}
+
+/** A lineup picture placed on the board. Position is its top-left corner, a fraction of the map. */
+export interface BoardPicture {
+  id: string;
+  assetSha256: string;
+  widthPx: number;
+  heightPx: number;
+  position: { x: number; y: number };
+  /** Width as a fraction of the map. Height follows the picture's own shape. */
+  width: number;
+}
+
+export type ScaleConfidence = "high" | "medium" | "low" | "unknown";
+
+/** Map calibration (D006). A null scale means the map shows no world distances. */
+export interface BoardCalibration {
+  mapId: string;
+  mapRevision: number;
+  floor: number;
+  imageWidthPx: number;
+  imageHeightPx: number;
+  scaleMetresPerPixel: number | null;
+  scaleSource: string;
+  scaleConfidence: ScaleConfidence;
+  /** Degrees from 0 (up the image), clockwise. The two-point scale does not measure it, so it is 0. */
+  facingDegrees: number;
 }
 
 export interface BoardDoc {
   schemaVersion: number;
+  calibration: BoardCalibration | null;
   markers: Marker[];
   lines: Line[];
   areas: Area[];
+  /** The map picture, or null for the plain placeholder map. Its aspect ratio sets the board's shape. */
+  background: BoardBackground | null;
+  pictures: BoardPicture[];
   /** Layers the coach has hidden. Hidden entities are kept, just not drawn or selectable. */
   hiddenLayers: number[];
   timeline: Timeline;
@@ -50,14 +92,157 @@ export type Entity = { kind: "marker"; item: Marker } | { kind: "line"; item: Li
 
 export const emptyBoard = (): BoardDoc => ({
   schemaVersion: BOARD_SCHEMA_VERSION,
+  calibration: null,
   markers: [],
   lines: [],
   areas: [],
+  background: null,
+  pictures: [],
   hiddenLayers: [],
   timeline: { durationMs: DEFAULT_DURATION_MS, tracks: [] },
 });
 
+/** Width over height of the map area: the picture's own shape, or the placeholder's 16:9. */
+export function mapAspect(doc: BoardDoc, placeholder = 16 / 9): number {
+  const bg = doc.background;
+  return bg && bg.widthPx > 0 && bg.heightPx > 0 ? bg.widthPx / bg.heightPx : placeholder;
+}
+
+/**
+ * Metres per pixel from two picked points and the distance between them in metres. Points are
+ * fractions of the picture, so the pixel distance uses the picture's size.
+ */
+export function calibrationFromTwoPoints(
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  metres: number,
+  bg: BoardBackground,
+): { ok: true; calibration: BoardCalibration } | { ok: false; reason: string } {
+  if (!Number.isFinite(metres) || metres <= 0) return { ok: false, reason: "enter a distance above zero" };
+  const px = Math.hypot((p2.x - p1.x) * bg.widthPx, (p2.y - p1.y) * bg.heightPx);
+  if (px < 2) return { ok: false, reason: "the two points are too close together" };
+  const scale = metres / px;
+  if (scale > 100) return { ok: false, reason: "that distance is too large for these two points" };
+  return {
+    ok: true,
+    calibration: {
+      mapId: `picture-${bg.assetSha256.slice(0, 12)}`,
+      mapRevision: 1,
+      floor: 0,
+      imageWidthPx: bg.widthPx,
+      imageHeightPx: bg.heightPx,
+      scaleMetresPerPixel: Math.round(scale * 1e6) / 1e6,
+      scaleSource: "two points picked on the map",
+      scaleConfidence: "medium",
+      facingDegrees: 0,
+    },
+  };
+}
+
+export function withCalibration(doc: BoardDoc, calibration: BoardCalibration | null): BoardDoc {
+  return { ...doc, calibration };
+}
+
+export function withBackground(doc: BoardDoc, background: BoardBackground | null): BoardDoc {
+  return { ...doc, background };
+}
+
 /** Reads a stored document. A newer schema is refused rather than guessed at (read-only in the UI). */
+function isPicture(raw: unknown): boolean {
+  if (typeof raw !== "object" || raw === null) return false;
+  const p = raw as Partial<BoardPicture>;
+  return (
+    typeof p.id === "string" &&
+    typeof p.assetSha256 === "string" &&
+    typeof p.widthPx === "number" &&
+    typeof p.heightPx === "number" &&
+    typeof p.width === "number" &&
+    typeof p.position === "object" &&
+    p.position !== null &&
+    typeof p.position.x === "number" &&
+    typeof p.position.y === "number"
+  );
+}
+
+export function addPicture(doc: BoardDoc, pic: BoardPicture): BoardDoc {
+  if (doc.pictures.some((x) => x.id === pic.id)) return doc;
+  return { ...doc, pictures: [...doc.pictures, pic] };
+}
+
+/** Narrowest a lineup picture may be, as a fraction of the board width. */
+export const MIN_PICTURE_WIDTH = 0.02;
+
+/**
+ * The widest a picture may be and still fit on the board. Its height follows its own shape and the
+ * map's aspect ratio, so a very tall picture cannot be wider than the board allows.
+ */
+export function maxPictureWidth(doc: BoardDoc, pic: Pick<BoardPicture, "widthPx" | "heightPx">): number {
+  const heightPerWidth = mapAspect(doc) * (pic.heightPx / pic.widthPx);
+  return Math.max(MIN_PICTURE_WIDTH, Math.min(1, 1 / heightPerWidth));
+}
+
+/**
+ * Moves and resizes a picture. Width is clamped to the board, and the picture is kept fully on the
+ * board: its right and bottom edges may not pass the board's edges. Unknown IDs and non-finite
+ * values leave the picture as it was. Returns the same document when nothing changes.
+ */
+export function setPicture(doc: BoardDoc, id: string, patch: { position?: { x: number; y: number }; width?: number }): BoardDoc {
+  const pic = doc.pictures.find((x) => x.id === id);
+  if (!pic) return doc;
+  // A value that is not finite keeps the current one.
+  const requestedWidth = Number.isFinite(patch.width) ? (patch.width as number) : pic.width;
+  const width = clampRange(requestedWidth, MIN_PICTURE_WIDTH, maxPictureWidth(doc, pic));
+  const height = width * mapAspect(doc) * (pic.heightPx / pic.widthPx);
+  const from = {
+    x: Number.isFinite(patch.position?.x) ? (patch.position?.x as number) : pic.position.x,
+    y: Number.isFinite(patch.position?.y) ? (patch.position?.y as number) : pic.position.y,
+  };
+  const position = {
+    x: clampRange(from.x, 0, Math.max(0, 1 - width)),
+    y: clampRange(from.y, 0, Math.max(0, 1 - height)),
+  };
+  // Rounded to a millionth so repeated nudges do not leave float noise in the saved document.
+  const round = (v: number) => Math.round(v * 1e6) / 1e6;
+  const next: BoardPicture = { ...pic, width: round(width), position: { x: round(position.x), y: round(position.y) } };
+  if (next.width === pic.width && next.position.x === pic.position.x && next.position.y === pic.position.y) return doc;
+  return { ...doc, pictures: doc.pictures.map((x) => (x.id === id ? next : x)) };
+}
+
+/** Clamps a finite value into [lo, hi]. Callers pass only finite values. */
+function clampRange(value: number, lo: number, hi: number): number {
+  return Math.min(Math.max(value, lo), hi);
+}
+
+export function removePicture(doc: BoardDoc, id: string): BoardDoc {
+  return { ...doc, pictures: doc.pictures.filter((x) => x.id !== id) };
+}
+
+function parseCalibration(raw: unknown): BoardCalibration | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const c = raw as Partial<BoardCalibration>;
+  if (typeof c.mapId !== "string" || typeof c.imageWidthPx !== "number" || typeof c.imageHeightPx !== "number") return null;
+  return {
+    mapId: c.mapId,
+    mapRevision: typeof c.mapRevision === "number" ? c.mapRevision : 1,
+    floor: typeof c.floor === "number" ? c.floor : 0,
+    imageWidthPx: c.imageWidthPx,
+    imageHeightPx: c.imageHeightPx,
+    scaleMetresPerPixel: typeof c.scaleMetresPerPixel === "number" ? c.scaleMetresPerPixel : null,
+    scaleSource: typeof c.scaleSource === "string" ? c.scaleSource : "",
+    scaleConfidence: (["high", "medium", "low", "unknown"] as const).includes(c.scaleConfidence as ScaleConfidence)
+      ? (c.scaleConfidence as ScaleConfidence)
+      : "unknown",
+    facingDegrees: typeof c.facingDegrees === "number" ? c.facingDegrees : 0,
+  };
+}
+
+function parseBackground(raw: unknown): BoardBackground | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const b = raw as Partial<BoardBackground>;
+  if (typeof b.assetSha256 !== "string" || typeof b.widthPx !== "number" || typeof b.heightPx !== "number") return null;
+  return { assetSha256: b.assetSha256, widthPx: b.widthPx, heightPx: b.heightPx };
+}
+
 export function parseBoard(raw: unknown): { ok: true; doc: BoardDoc } | { ok: false; reason: string } {
   if (typeof raw !== "object" || raw === null) return { ok: false, reason: "not a board document" };
   const r = raw as Partial<BoardDoc>;
@@ -73,6 +258,11 @@ export function parseBoard(raw: unknown): { ok: true; doc: BoardDoc } | { ok: fa
       markers: r.markers,
       lines: Array.isArray(r.lines) ? r.lines : [],
       areas: Array.isArray(r.areas) ? r.areas : [],
+      background: parseBackground((r as { background?: unknown }).background),
+      pictures: Array.isArray((r as { pictures?: unknown }).pictures)
+        ? ((r as { pictures: unknown[] }).pictures.filter(isPicture) as BoardPicture[])
+        : [],
+      calibration: parseCalibration((r as { calibration?: unknown }).calibration),
       hiddenLayers: Array.isArray(r.hiddenLayers) ? r.hiddenLayers : [],
       timeline: r.timeline && Array.isArray(r.timeline.tracks)
         ? r.timeline
@@ -91,6 +281,15 @@ export function addMarker(doc: BoardDoc, marker: Marker): BoardDoc {
 export function addLine(doc: BoardDoc, line: Line): BoardDoc {
   if (ids(doc).has(line.id)) return doc;
   return { ...doc, lines: [...doc.lines, { ...line, from: roundPoint(clamp01(line.from)), to: roundPoint(clamp01(line.to)) }] };
+}
+
+/** Replaces an ability's recorded values. Returns a message instead when the values are invalid. */
+export function setAbilityInfo(doc: BoardDoc, id: string, info: AbilityInfo): BoardDoc | string {
+  const problem = checkAbilityInfo(info);
+  if (problem) return problem;
+  const target = doc.areas.find((a) => a.id === id);
+  if (!target?.ability) return "That area is not an ability.";
+  return { ...doc, areas: doc.areas.map((a) => (a.id === id ? { ...a, ability: { ...info } } : a)) };
 }
 
 export function addArea(doc: BoardDoc, area: Area): BoardDoc {
