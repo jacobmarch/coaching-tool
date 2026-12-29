@@ -241,12 +241,24 @@ export function NotesScreen({
             <div style={{ color: "#a0a7b4", fontSize: 12 }}>
               {selected.kind === "idea" ? "Idea" : "Note"} · revision {selected.revision} · last changed {new Date(selected.updatedAtMs).toLocaleString()}
             </div>
-            <input aria-label="Edit title" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
-            <textarea aria-label="Edit body" rows={10} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
-            <div aria-label="Rendered note" style={{ border: "1px solid #303641", borderRadius: 6, padding: 10, fontSize: 14 }}>
-              {parseMarkdown(edit.body).map(renderBlock)}
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Title</span>
+              <input aria-label="Edit title" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Text (Markdown: # heading, **bold**, - list)</span>
+              <textarea aria-label="Edit body" rows={10} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+            </label>
+            <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Preview</span>
+              <div aria-label="Rendered note" style={{ border: "1px solid #303641", borderRadius: 6, padding: 10, fontSize: 14 }}>
+                {parseMarkdown(edit.body).map(renderBlock)}
+              </div>
             </div>
-            <input aria-label="Edit tags" value={edit.tags} onChange={(e) => setEdit({ ...edit, tags: e.target.value })} />
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+              <span>Tags, separated by commas</span>
+              <input aria-label="Edit tags" value={edit.tags} onChange={(e) => setEdit({ ...edit, tags: e.target.value })} />
+            </label>
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" onClick={() => void save()}>Save</button>
               <button type="button" onClick={() => void archiveToggle()}>{selected.archived ? "Restore" : "Archive"}</button>
