@@ -339,8 +339,69 @@ fn board_abilities(board: &Value) -> Vec<Value> {
 }
 
 impl Store {
+    /// The map picture and lineup pictures of a board, decoded for the sheet. A picture that cannot
+    /// be read fails the export: a sheet must never leave a picture out without saying so.
+    fn sheet_pictures(
+        &self,
+        id: &StrategyId,
+        board: Option<&Value>,
+        assets_dir: &std::path::Path,
+    ) -> CoreResult<Vec<crate::export_pdf::PlacedImage>> {
+        let Some(board) = board else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        let mut decoded: std::collections::HashMap<String, crate::picture::RasterImage> =
+            std::collections::HashMap::new();
+        let mut place = |store: &Store, sha: &str, x: f64, y: f64, w: f64| -> CoreResult<()> {
+            if !decoded.contains_key(sha) {
+                let bytes = store.read_attached_image(assets_dir, id, sha)?;
+                decoded.insert(sha.to_owned(), crate::picture::decode_png(&bytes)?);
+            }
+            let raster = decoded[sha].clone();
+            out.push(crate::export_pdf::PlacedImage { raster, x, y, w });
+            Ok(())
+        };
+        if let Some(sha) = board
+            .get("background")
+            .and_then(|bg| bg.get("assetSha256"))
+            .and_then(Value::as_str)
+        {
+            place(self, sha, 0.0, 0.0, 1.0)?;
+        }
+        for pic in board
+            .get("pictures")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(sha) = pic.get("assetSha256").and_then(Value::as_str) else {
+                continue;
+            };
+            let x = pic
+                .pointer("/position/x")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let y = pic
+                .pointer("/position/y")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let w = pic.get("width").and_then(Value::as_f64).unwrap_or(0.0);
+            if !(x.is_finite() && y.is_finite() && w.is_finite()) {
+                continue;
+            }
+            place(self, sha, x, y, w)?;
+        }
+        Ok(out)
+    }
+
     /// A one-page PDF sheet for a strategy's current draft and board. Notes appear only when asked.
-    pub fn export_strategy_pdf(&self, id: &StrategyId, opts: ExportOptions) -> CoreResult<Vec<u8>> {
+    pub fn export_strategy_pdf(
+        &self,
+        id: &StrategyId,
+        opts: ExportOptions,
+        assets_dir: &std::path::Path,
+    ) -> CoreResult<Vec<u8>> {
         let strategy = self.get_strategy(id)?;
         let board: Option<Value> = match self.get_board(id)? {
             Some(stored) => Some(
@@ -357,7 +418,16 @@ impl Store {
             .then_some(strategy.note_markdown.as_str())
             .filter(|n| !n.trim().is_empty());
         let side = strategy.summary.side.as_db_str();
+        let images = self.sheet_pictures(id, board.as_ref(), assets_dir)?;
+        let board_aspect = board
+            .as_ref()
+            .and_then(|b| b.get("background"))
+            .and_then(|bg| Some(bg.get("widthPx")?.as_f64()? / bg.get("heightPx")?.as_f64()?))
+            .filter(|a| a.is_finite() && *a > 0.0)
+            .unwrap_or(16.0 / 9.0);
         let content = crate::export_pdf::SheetContent {
+            board_aspect,
+            images: &images,
             title: &strategy.summary.name,
             map: &strategy.summary.map,
             side,

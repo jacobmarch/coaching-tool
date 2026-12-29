@@ -3,7 +3,7 @@
 // Private notes are never an input here, so they cannot appear on a sheet.
 
 import { abilityActiveAt } from "./abilities";
-import type { BoardDoc } from "./board";
+import { mapAspect, type BoardDoc } from "./board";
 
 export interface SheetOptions {
   title: string;
@@ -17,6 +17,14 @@ export interface SheetOptions {
   hiddenLayers: number[];
   width: number;
   height: number;
+  /** Picture bytes as data URLs, keyed by SHA-256. Missing entries are left out of the sheet. */
+  images?: SheetImages;
+}
+
+/** Map and lineup pictures for a sheet, as `data:image/png;base64,...` URLs. */
+export interface SheetImages {
+  background?: string;
+  pictures: Record<string, string>;
 }
 
 const SAFE_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -35,17 +43,20 @@ function color(raw: string, fallback: string): string {
   return SAFE_COLOR.test(raw) ? raw : fallback;
 }
 
-/** The 16:9 board rectangle inside the sheet, below the title band and above the instructions. */
-export function boardRect(opts: Pick<SheetOptions, "width" | "height" | "showTitle" | "showInstructions">) {
+/**
+ * The board rectangle inside the sheet, below the title band and above the instructions. It keeps the
+ * map's aspect ratio (16:9 when there is no map picture), so a picture is never stretched.
+ */
+export function boardRect(opts: Pick<SheetOptions, "width" | "height" | "showTitle" | "showInstructions">, aspect = 16 / 9) {
   const top = opts.showTitle ? opts.height * 0.12 : opts.height * 0.04;
   const bottom = opts.showInstructions ? opts.height * 0.16 : opts.height * 0.04;
   const availH = opts.height - top - bottom;
   const availW = opts.width * 0.96;
   let w = availW;
-  let h = (w * 9) / 16;
+  let h = w / aspect;
   if (h > availH) {
     h = availH;
-    w = (h * 16) / 9;
+    w = h * aspect;
   }
   return { x: (opts.width - w) / 2, y: top + (availH - h) / 2, w, h };
 }
@@ -53,7 +64,7 @@ export function boardRect(opts: Pick<SheetOptions, "width" | "height" | "showTit
 /** A complete SVG document string for the board. */
 export function boardSvg(doc: BoardDoc, opts: SheetOptions): string {
   const hidden = new Set([...doc.hiddenLayers, ...opts.hiddenLayers]);
-  const r = boardRect(opts);
+  const r = boardRect(opts, mapAspect(doc));
   const out: string[] = [];
   const at = (p: { x: number; y: number }) => ({ x: r.x + p.x * r.w, y: r.y + p.y * r.h });
   const playhead = opts.playheadMs ?? 0;
@@ -67,6 +78,16 @@ export function boardSvg(doc: BoardDoc, opts: SheetOptions): string {
     out.push(label(opts.width * 0.04, opts.height * 0.07, Math.round(opts.height * 0.045), opts.title.trim(), "start", "600"));
   }
   out.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="#20242c" stroke="#303641" stroke-width="2"/>`);
+  // Map picture, then lineup pictures, then the grid and entities on top, as on the board.
+  if (opts.images?.background && doc.background) {
+    out.push(sheetImage(opts.images.background, r.x, r.y, r.w, r.h, "map-picture"));
+  }
+  for (const pic of doc.pictures) {
+    const href = opts.images?.pictures[pic.assetSha256];
+    if (!href) continue;
+    const w = pic.width * r.w;
+    out.push(sheetImage(href, r.x + pic.position.x * r.w, r.y + pic.position.y * r.h, w, w * (pic.heightPx / pic.widthPx), "lineup-picture"));
+  }
   for (let i = 1; i < 4; i++) {
     const t = i / 4;
     out.push(`<line x1="${(r.x + t * r.w).toFixed(1)}" y1="${r.y.toFixed(1)}" x2="${(r.x + t * r.w).toFixed(1)}" y2="${(r.y + r.h).toFixed(1)}" stroke="#303641" stroke-dasharray="4 6"/>`);
@@ -121,6 +142,10 @@ export function boardSvg(doc: BoardDoc, opts: SheetOptions): string {
   }
   out.push("</svg>");
   return out.join("\n");
+}
+
+function sheetImage(href: string, x: number, y: number, w: number, h: number, name: string): string {
+  return `<image data-name="${name}" href="${xmlEscape(href)}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" preserveAspectRatio="none"/>`;
 }
 
 /** A data URL for showing the sheet in an image element. It runs no script. */

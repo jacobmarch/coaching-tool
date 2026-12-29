@@ -131,10 +131,11 @@ pub async fn export_strategy_pdf(
     let opts = ExportOptions {
         include_private_notes,
     };
+    let assets = crate::commands_assets::assets_dir(&app)?;
     let (stem, bytes) = db
         .run(move |s| {
             let name = s.get_strategy(&id)?.summary.name;
-            Ok((name, s.export_strategy_pdf(&id, opts)?))
+            Ok((name, s.export_strategy_pdf(&id, opts, &assets)?))
         })
         .await
         .map_err(|e| e.to_wire())?;

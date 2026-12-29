@@ -5,11 +5,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../ui/Button";
 import type { BoardDoc } from "./board";
-import { boardSvg, svgDataUrl, type SheetOptions } from "./sheet";
+import { boardSvg, svgDataUrl, type SheetImages, type SheetOptions } from "./sheet";
 
 const REDRAW_MS = 50;
 
-export function PresentView({ doc, title, onExit }: { doc: BoardDoc; title: string; onExit: () => void }) {
+export function PresentView({ doc, title, images, onExit }: { doc: BoardDoc; title: string; images: SheetImages; onExit: () => void }) {
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [hidden, setHidden] = useState<number[]>([]);
@@ -86,6 +86,7 @@ export function PresentView({ doc, title, onExit }: { doc: BoardDoc; title: stri
     hiddenLayers: hidden,
     width: 1920,
     height: 1080,
+    images,
   };
   const svg = boardSvg(doc, sheetOpts);
 

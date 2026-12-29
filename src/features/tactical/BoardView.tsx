@@ -46,6 +46,7 @@ import { ABILITY_DEFAULT_RADIUS, abilityActiveAt, abilityLabel, checkAbilityInfo
 import { AbilityEditor, AbilityFields, useCatalogNames } from "./AbilityForm";
 import { ExportPanel } from "./ExportPanel";
 import { PresentView } from "./PresentView";
+import { useSheetImages } from "./boardImages";
 import { strategyApi } from "../../services/strategyApi";
 
 const SAVE_IDLE_MS = 750;
@@ -142,6 +143,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
   presentRef.current = history.present;
   const writable = loadState === "ready";
   const doc = history.present;
+  // Presentation mode draws the same pictures as the sheet exports.
+  const presentImages = useSheetImages(strategyId, doc);
 
   const newId = () => `m${nextId.current++}`;
 
@@ -546,7 +549,7 @@ export function BoardView({ strategyId }: { strategyId: string }) {
 
   return (
     <section aria-label="Tactical board" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {presenting && <PresentView doc={doc} title={strategyName} onExit={() => setPresenting(false)} />}
+      {presenting && presentImages.ready && <PresentView doc={doc} title={strategyName} images={presentImages.images} onExit={() => setPresenting(false)} />}
       {exportOpen && (
         <ExportPanel strategyId={strategyId} strategyName={strategyName} doc={doc} saved={saveText === "Saved"} />
       )}

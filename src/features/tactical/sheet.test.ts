@@ -86,3 +86,40 @@ describe("board sheet", () => {
     expect(xmlEscape(`a"b'c<d>&`)).toBe("a&quot;b&apos;c&lt;d&gt;&amp;");
   });
 });
+
+describe("board sheet pictures", () => {
+  const bg = { assetSha256: "a".repeat(64), widthPx: 200, heightPx: 100 };
+  const lineup = { id: "p1", assetSha256: "b".repeat(64), widthPx: 80, heightPx: 40, position: { x: 0.1, y: 0.2 }, width: 0.25 };
+  const images = { background: "data:image/png;base64,BG", pictures: { [lineup.assetSha256]: "data:image/png;base64,LU" } };
+
+  it("uses the map's own aspect ratio so a picture is never stretched", () => {
+    const doc = board({ background: bg });
+    const r = boardRect(opts(), 2);
+    expect(r.w / r.h).toBeCloseTo(2, 5);
+    expect(boardSvg(doc, opts())).not.toContain('data-name="map-picture"');
+  });
+
+  it("draws the map picture over the board and lineup pictures above it", () => {
+    const svg = boardSvg(board({ background: bg, pictures: [lineup] }), opts({ images }));
+    const map = svg.indexOf('data-name="map-picture"');
+    const lineupAt = svg.indexOf('data-name="lineup-picture"');
+    const grid = svg.indexOf('stroke-dasharray="4 6"');
+    expect(map).toBeGreaterThan(-1);
+    expect(lineupAt).toBeGreaterThan(map);
+    expect(grid).toBeGreaterThan(lineupAt);
+    expect(svg).toContain('href="data:image/png;base64,LU"');
+  });
+
+  it("places a lineup picture by its top-left fraction and width fraction of the board", () => {
+    const doc = board({ background: bg, pictures: [lineup] });
+    const r = boardRect(opts(), 2);
+    const svg = boardSvg(doc, opts({ images }));
+    expect(svg).toContain(`x="${(r.x + 0.1 * r.w).toFixed(1)}" y="${(r.y + 0.2 * r.h).toFixed(1)}" width="${(0.25 * r.w).toFixed(1)}" height="${(0.25 * r.w * 0.5).toFixed(1)}"`);
+  });
+
+  it("leaves out a picture whose bytes were not supplied, without failing the sheet", () => {
+    const svg = boardSvg(board({ background: bg, pictures: [lineup] }), opts());
+    expect(svg).not.toContain("lineup-picture");
+    expect(svg).toContain("</svg>");
+  });
+});

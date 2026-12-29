@@ -215,7 +215,7 @@ fn import_refuses_files_it_cannot_read_safely() {
 fn pdf_sheet_is_a_well_formed_single_page_and_keeps_notes_out_by_default() {
     let (store, id) = fixture();
     let pdf = store
-        .export_strategy_pdf(&id, ExportOptions::default())
+        .export_strategy_pdf(&id, ExportOptions::default(), &std::env::temp_dir())
         .unwrap();
     let text = String::from_utf8_lossy(&pdf).to_string();
     assert!(text.starts_with("%PDF-1.4"));
@@ -236,6 +236,7 @@ fn pdf_sheet_is_a_well_formed_single_page_and_keeps_notes_out_by_default() {
             ExportOptions {
                 include_private_notes: true,
             },
+            &std::env::temp_dir(),
         )
         .unwrap();
     assert!(String::from_utf8_lossy(&with_note).contains("review the rotation timing"));

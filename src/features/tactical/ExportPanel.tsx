@@ -9,6 +9,7 @@ import type { BoardDoc } from "./board";
 import { svgToPngBytes } from "./png";
 import { notifyStrategiesChanged } from "../../shell/strategyEvents";
 import { boardSvg, svgDataUrl } from "./sheet";
+import { useSheetImages } from "./boardImages";
 
 function messageOf(e: unknown): string {
   return e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "The export failed. Nothing was changed.";
@@ -37,9 +38,10 @@ export function ExportPanel({
   const [importNote, setImportNote] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState<string | null>(null);
 
+  const { images, ready: imagesReady, error: imageError } = useSheetImages(strategyId, doc);
   const preview = useMemo(
-    () => svgDataUrl(boardSvg(doc, { title: strategyName, instructions, showTitle, showInstructions, playheadMs: null, hiddenLayers: [], width: 1920, height: 1080 })),
-    [doc, strategyName, instructions, showTitle, showInstructions],
+    () => svgDataUrl(boardSvg(doc, { title: strategyName, instructions, showTitle, showInstructions, playheadMs: null, hiddenLayers: [], width: 1920, height: 1080, images })),
+    [doc, strategyName, instructions, showTitle, showInstructions, images],
   );
 
   const run = async (kind: string, task: () => Promise<ExportedFile>) => {
@@ -54,10 +56,11 @@ export function ExportPanel({
     }
   };
 
-  const sheetSvg = () => boardSvg(doc, { title: strategyName, instructions, showTitle, showInstructions, playheadMs: null, hiddenLayers: [], width: 1920, height: 1080 });
+  const sheetSvg = () => boardSvg(doc, { title: strategyName, instructions, showTitle, showInstructions, playheadMs: null, hiddenLayers: [], width: 1920, height: 1080, images });
 
   const stem = strategyName.trim() || "strategy";
-  const disabled = !saved || busy !== null;
+  // Exports wait until every picture is loaded, so a sheet never leaves one out by accident.
+  const disabled = !saved || busy !== null || !imagesReady;
 
   const saveCopy = async (path: string) => {
     setCopyNote(null);
@@ -117,6 +120,7 @@ export function ExportPanel({
         </div>
       )}
       {error && <p role="alert" style={{ margin: 0, color: "#ff8a80" }}>{error}</p>}
+      {imageError && <p role="alert" style={{ margin: 0, color: "#ff8a80" }}>{imageError}</p>}
 
       <details>
         <summary>Import a strategy file</summary>

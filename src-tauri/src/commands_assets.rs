@@ -31,7 +31,7 @@ fn parse_id(raw: &str) -> R<StrategyId> {
     })
 }
 
-fn assets_dir(app: &AppHandle) -> R<PathBuf> {
+pub(crate) fn assets_dir(app: &AppHandle) -> R<PathBuf> {
     Ok(app
         .path()
         .app_data_dir()
