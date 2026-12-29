@@ -204,3 +204,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - T24 is blocked: Riot and video hosts are refused by the proxy here. See `docs/research/replay-feasibility.md`.
 - Not started: T23 (local OCR), T26 (search, home, settings, journeys), T27 (dataset, performance, layouts, upgrade test, guide). T26 is not in a Windows build yet.
 
+## Handoff: T26 slices (search, Home, Settings, scope, import refresh)
+
+- Done: global search over strategies, players, practice plans and match sessions (`crates/coach-core/src/search.rs`, tests in `tests/search.rs`, palette in `App.tsx`); scope filter per D021; Home (recent strategies and practices, goals due); Settings (version, data and exports folders, and what backups do not yet contain); the Playbook list refreshes after an import; "Save a copy as…" for exports (Rust dialog, `tauri-plugin-dialog`).
+- Not built: draft recovery after an interrupted save (brief section 2 and journey 5; T02 already notes it is missing), backup assets and manifest with checksums (backups copy the database only; Settings says so), recovery of newer local drafts, and the five journeys in section 9.
+- Native checks: palette search and scope label, Home and Settings with seeded data, save-copy dialog byte-identical.
+- Still unverified here: team scope in the native palette (no teams in the scratch profile), Windows packaging and CI for these changes.
+

@@ -6,10 +6,18 @@ export interface SearchHit {
   id: string;
   title: string;
   detail: string;
+  scope: string;
 }
 
+export type SearchScope = { scope: "all" } | { scope: "personal" } | { scope: "team"; teamId: string };
+
 export const searchApi = {
-  global: (query: string) => invoke<SearchHit[]>("search_global", { query }),
+  global: (query: string, scope: SearchScope) =>
+    invoke<SearchHit[]>("search_global", {
+      query,
+      scope: scope.scope,
+      teamId: scope.scope === "team" ? scope.teamId : null,
+    }),
 };
 
 export const KIND_LABELS: Record<SearchHit["kind"], string> = {

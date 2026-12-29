@@ -12,7 +12,8 @@ import { PracticeScreen } from "../features/practice/PracticeScreen";
 import { ReconciliationScreen } from "../features/observations/ReconciliationScreen";
 import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
 import { STRATEGIES_CHANGED_EVENT } from "./strategyEvents";
-import { KIND_LABELS, searchApi, type SearchHit } from "../services/searchApi";
+import { KIND_LABELS, searchApi, type SearchHit, type SearchScope } from "../services/searchApi";
+import { rosterApi, type Team } from "../services/rosterApi";
 import { HomeScreen, type HomeTarget } from "../features/home/HomeScreen";
 import { SettingsScreen } from "../features/settings/SettingsScreen";
 import { RosterScreen } from "../features/roster/RosterScreen";
@@ -92,6 +93,8 @@ function Workspace() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searchScopeValue, setSearchScopeValue] = useState("all");
+  const [teams, setTeams] = useState<Team[]>([]);
   const [paletteIndex, setPaletteIndex] = useState(0);
 
   const refresh = async () => {
@@ -146,9 +149,15 @@ function Workspace() {
       return;
     }
     let cancelled = false;
+    const scope: SearchScope =
+      searchScopeValue === "personal"
+        ? { scope: "personal" }
+        : searchScopeValue.startsWith("team:")
+          ? { scope: "team", teamId: searchScopeValue.slice(5) }
+          : { scope: "all" };
     const timer = window.setTimeout(() => {
       searchApi
-        .global(q)
+        .global(q, scope)
         .then((hits) => {
           if (!cancelled) setSearchHits(hits);
         })
@@ -160,7 +169,13 @@ function Workspace() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [paletteQuery]);
+  }, [paletteQuery, searchScopeValue]);
+
+  useEffect(() => {
+    if (paletteOpen && teams.length === 0) {
+      void rosterApi.listTeams().then(setTeams).catch(() => setTeams([]));
+    }
+  }, [paletteOpen, teams.length]);
 
   // Scoped shortcuts. Ctrl+N creates, Ctrl+B toggles the sidebar, Ctrl+W closes the active tab.
   useEffect(() => {
@@ -214,7 +229,7 @@ function Workspace() {
       : searchHits.map((hit) => ({
           key: `${hit.kind}-${hit.id}`,
           title: hit.title,
-          detail: hit.detail && hit.detail !== KIND_LABELS[hit.kind] ? `${KIND_LABELS[hit.kind]} · ${hit.detail}` : KIND_LABELS[hit.kind],
+          detail: [KIND_LABELS[hit.kind], hit.detail && hit.detail !== KIND_LABELS[hit.kind] ? hit.detail : null, hit.scope].filter(Boolean).join(" · "),
           open: () => openHit(hit),
         }));
 
@@ -266,14 +281,24 @@ function Workspace() {
           >
             <input
               autoFocus
-              aria-label="Search strategies"
-              placeholder="Open a strategy…"
+              aria-label="Search"
+              placeholder="Search strategies, players, practice and matches…"
               value={paletteQuery}
               onChange={(e) => {
                 setPaletteQuery(e.target.value);
                 setPaletteIndex(0);
               }}
             />
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, margin: "6px 0" }}>
+              Scope
+              <select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
+                <option value="all">Everything</option>
+                <option value="personal">Personal library</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={`team:${t.id}`}>Team: {t.name}</option>
+                ))}
+              </select>
+            </label>
             <ul role="listbox" aria-label="Matches">
               {paletteItems.map((item, i) => (
                 <li

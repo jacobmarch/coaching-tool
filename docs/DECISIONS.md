@@ -124,3 +124,11 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 - Completing and reopening keep the debrief and add to the status history, so nothing already recorded is lost.
 - Plan edits use the same revision check as the rest of the app. A stale save is refused and the screen reloads.
 
+## D021: Search scope
+
+- Search has three scopes: everything, personal library, and one team. Every hit shows where it lives (Personal library, Roster or the team name).
+- Strategies have no team, so they appear in everything and personal library, and never in a team scope.
+- Players appear in everything and personal library. A team scope shows only players with a membership in one of that team's seasons.
+- Sessions and practice plans follow their own team. Records with no team count as personal.
+- Alternative considered: filter strategies by the team of their composition. Rejected for now, because a strategy can serve several teams and the link would be guessed.
+

@@ -168,7 +168,7 @@ fn required(field: &'static str, raw: &str, max: usize) -> CoreResult<String> {
 }
 
 impl Store {
-    fn exists(&self, sql: &str, id: &str) -> CoreResult<bool> {
+    pub(crate) fn exists(&self, sql: &str, id: &str) -> CoreResult<bool> {
         let wrapped = format!("SELECT EXISTS({sql})");
         let found: bool = self.conn().query_row(&wrapped, params![id], |r| r.get(0))?;
         Ok(found)
