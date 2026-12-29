@@ -2,12 +2,15 @@
 //! registers the narrow command set. Domain logic lives in the `coach-core` crate.
 
 mod commands;
+mod commands_analytics;
 mod commands_attempts;
 mod commands_backup;
 mod commands_board;
 mod commands_comp;
+mod commands_film;
 mod commands_match;
 mod commands_notes;
+mod commands_observations;
 mod commands_roster;
 mod commands_scoreboard;
 mod commands_startup;
@@ -62,6 +65,24 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands_analytics::analytics_summary,
+            commands_film::film_videos_list,
+            commands_film::film_video_add,
+            commands_film::film_video_rename,
+            commands_film::film_video_remove,
+            commands_film::film_segments_list,
+            commands_film::film_segment_add,
+            commands_film::film_segment_remove,
+            commands_film::film_markers_list,
+            commands_film::film_markers_for_player,
+            commands_film::film_marker_save,
+            commands_film::film_marker_delete,
+            commands_observations::observation_create,
+            commands_observations::observation_update,
+            commands_observations::observation_get,
+            commands_observations::observation_by_tag,
+            commands_observations::attempt_clips,
+            commands_observations::clip_attempts,
             commands::strategy_list,
             commands::strategy_get,
             commands::strategy_create,

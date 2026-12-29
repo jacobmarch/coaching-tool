@@ -41,3 +41,27 @@ Reason: the coach picked this default so that a finished tie is not miscounted. 
 An imported map score is compared with the recorded round score only where both are known. A difference shows a warning with both numbers. It never blocks a commit and never changes recorded rounds.
 
 Reason: an import can be wrong, and a coach may have recorded the round correctly. Blocking would hide the import, and overwriting would destroy a correct record.
+
+## D009: Analytics windows, flags and denominators
+
+- A primary attempt counts as completed only when its round has a recorded outcome. Unfinished attempts are counted separately and are in no rate.
+- An excluded view removes only records with a hero flag (either side), counting each record once. Execution mistakes and missing tags never exclude a record.
+- A `lastMaps` window is the newest N maps that match the map, kind and date filters, ordered by session date, then session id, then map number. Strategy and version filters apply inside that window.
+- An unassigned attempt (no map) appears only when no map-level filter applies.
+- ADR is total damage over rounds where damage is recorded. A known zero counts in the denominator. A map with no round count sits outside it. The source-reported ADR fallback is deferred because the table stores no reported ADR column.
+- Reason: the brief's golden fixtures need exact figures, and every number has to show what it was divided by.
+
+## D010: Film Room stores IDs, not links, and drives the widget API
+
+- A video is saved by its validated 11-character YouTube ID. The address is rebuilt from it, so nothing else from the pasted text is kept.
+- Several maps per video and several recordings per map: a map segment has a start offset and may link to a recorded match map. Several segments may share one map.
+- Marker times are whole milliseconds from the start of the video, never round or tactical clocks. The player's time is read from its widget messages. If it reports none, the coach types the time.
+- The player posts commands only after it has answered. A seek requested before then waits. A player that never answers after eight seconds is reported, and typed timestamps are the fallback.
+- Reason: the brief rules out downloads and the official IFrame API needs no keys. The widget messages work without loading any YouTube script into the app's CSP.
+
+## D011: Observations keep quality axes apart
+
+- Design and execution each have one rating, set by the coach. Neither is filled from the round result, and the result never implies fault.
+- Hero flags are per team and may stay unknown. Tags are normalized like note tags. The brief's defaults are listed in code and the coach may add more.
+- Reason: section 6 asks for independent assessments. Storing the two axes apart avoids a single overall rating.
+- Deferred: reconciliation of an observation after later edits and attempt-side navigation.

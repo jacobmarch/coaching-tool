@@ -21,7 +21,11 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T14 | partial | Matches / attempts | Matches and sessions (migration 5), quick W/L entry with undo, correction, resume (native checked). Attempts store kind, stage, outcome and round link, one primary per round, version link, unassigned and free labels. Not done: attempts UI, detailed rounds, side and overtime correction beyond the existing overtime toggle. |
 | T15 | partial | Matches / quick entry | Quick entry with a 400 ms repeat guard and visible cue, native check (eight rounds, double press, undo, correction, restart). Not done: side correction, detailed rounds, scoreboard totals. |
 | T25 | partial | Backup | Backup folder (VACUUM INTO), verified copies, restore staged and applied at startup with a `.before-restore` copy, snapshot before each migration, daily automatic backups keeping seven, recovery screen when the workspace cannot open. Native checks done: backup, change, restore, relaunch; clean profile restore; corrupted backup refused. Not done: restore to a fresh profile through the installer, and a Windows run. |
-| T16, T17, T18 to T24, T26, T27 | queued | see brief section 8 | Not started. T16 (scoreboard import) is next after T14/T15 gaps. |
+| T16 | partial | Import / imports | Keyboard grid and tab-separated paste into the preview (see handoff). CSV pipeline not yet reviewed against section 4. |
+| T17 | partial | Media / film | Film Room library in migration 21: videos by validated 11-character ID, several maps per video, several recordings per map (segments may share a recorded map), timestamped markers in ms, marker links to strategies and players, stale-edit checks, offline. Player uses the YouTube widget API with a readiness wait and a silent-failure message. Not verified: real playback in the packaged app (this container cannot reach youtube.com). |
+| T18 | partial | Coaching / observations | Migration 22. Observations with players, normalized tags (the brief's defaults plus custom), hero flags per team (unknown allowed), separate design and execution ratings, and evidence links to attempts and Film Room markers in both directions. Film Room has an "Observe" form per clip. Not built: reconciliation after later edits, and an attempt-side jump to its clip in the playbook. |
+| T19 | review | Analytics / metrics | `analytics.rs`: win/loss with raw, excluded and friendly-hero views, ADR with coverage, K/D, KDA, opening success, sample standard deviation, filters with rolling last-N maps, mistake tag counts. Both golden fixtures pass with exact figures (21 tests in `tests/analytics.rs`). Tauri command `analytics_summary`. Charts and dashboards are T20. |
+| T20 to T24, T26, T27 | queued | see brief section 8 | Not started. |
 
 ## Commands that were run
 
@@ -124,3 +128,14 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Windows installed-app behaviour and installer.
 - Performance budgets and the synthetic 5,000-strategy and 20,000-round datasets.
 - Layout at 1920×1080 and at 125/150% scaling.
+
+
+## Handoff: Film Room, observations and analytics (T17, T18, T19)
+
+- Base: `e43a5ee`, which passed CI on Ubuntu and Windows. Next free migration number: **23**.
+- Migration 21 (`film_video`, `film_map`, `film_marker`), migration 22 (`observation` and its link tables). Migration files are never edited after release.
+- Core modules: `film.rs`, `observations.rs`, `analytics.rs`. Tauri commands: `commands_film.rs`, `commands_observations.rs`, `commands_analytics.rs`. TS clients: `src/services/filmApi.ts`, `observationApi.ts`, `analyticsApi.ts`.
+- Film Room screen: `src/features/film/FilmRoom.tsx`, `VideoPlayer.tsx`, `ObservationForm.tsx`, `clock.ts`.
+- Commands: `cargo test -p coach-core` (152 passing, including `analytics`, `film`, `observations`); `npx vitest run` (136 passing); `npx tsc --noEmit`; `npm run build`; `cargo clippy --workspace --all-targets -- -D warnings`.
+- Unverified: real YouTube playback in the packaged app and seeking through the widget API (no network to youtube.com here); Windows installed-app behaviour.
+- Deferred: observation reconciliation; reported ADR and KAST columns (the table stores raw damage only, so the source-reported ADR fallback in section 7 is not used yet); attempt-side jump to its clip in the playbook UI; analytics screens (T20).

@@ -424,6 +424,97 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE note ADD COLUMN archived_at_ms INTEGER;
         "#,
     },
+    Migration {
+        version: 21,
+        sql: r#"
+        -- Film Room. A video is one YouTube source, stored by its 11-character ID only.
+        CREATE TABLE film_video (
+            id            TEXT PRIMARY KEY NOT NULL,
+            youtube_id    TEXT NOT NULL UNIQUE CHECK (length(youtube_id) = 11),
+            title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        -- Which map a video covers, from a start offset. Several rows may point at one match map.
+        CREATE TABLE film_map (
+            id            TEXT PRIMARY KEY NOT NULL,
+            video_id      TEXT NOT NULL REFERENCES film_video (id) ON DELETE CASCADE,
+            map_name      TEXT NOT NULL CHECK (length(map_name) BETWEEN 1 AND 64),
+            match_map_id  TEXT REFERENCES match_map (id) ON DELETE SET NULL,
+            start_ms      INTEGER NOT NULL CHECK (start_ms BETWEEN 0 AND 36000000)
+        ) STRICT;
+        CREATE INDEX film_map_video_idx ON film_map (video_id, start_ms);
+        CREATE INDEX film_map_match_idx ON film_map (match_map_id);
+        -- A timestamp in one video, in milliseconds from its start.
+        CREATE TABLE film_marker (
+            id            TEXT PRIMARY KEY NOT NULL,
+            video_id      TEXT NOT NULL REFERENCES film_video (id) ON DELETE CASCADE,
+            at_ms         INTEGER NOT NULL CHECK (at_ms BETWEEN 0 AND 36000000),
+            note          TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            tags          TEXT NOT NULL DEFAULT '',
+            strategy_id   TEXT REFERENCES strategy (id) ON DELETE SET NULL,
+            player_id     TEXT REFERENCES player (id) ON DELETE SET NULL,
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX film_marker_video_idx ON film_marker (video_id, at_ms);
+        CREATE INDEX film_marker_player_idx ON film_marker (player_id);
+        "#,
+    },
+    Migration {
+        version: 22,
+        sql: r#"
+        -- Observations. Design and execution quality are rated separately and never inferred from
+        -- the round result. Hero flags are per team and may stay unknown.
+        CREATE TABLE observation (
+            id              TEXT PRIMARY KEY NOT NULL,
+            title           TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            category        TEXT NOT NULL CHECK (category IN ('strategy_design', 'execution', 'communication', 'utility', 'spacing_trades', 'individual_mistake', 'opponent_adaptation', 'exceptional_play')),
+            detail          TEXT NOT NULL DEFAULT '' CHECK (length(detail) <= 2000),
+            execution_stage TEXT CHECK (execution_stage IS NULL OR length(execution_stage) <= 64),
+            follow_up       TEXT NOT NULL DEFAULT '' CHECK (length(follow_up) <= 2000),
+            hero_ours       TEXT CHECK (hero_ours IS NULL OR hero_ours IN ('yes', 'no', 'unknown')),
+            hero_theirs     TEXT CHECK (hero_theirs IS NULL OR hero_theirs IN ('yes', 'no', 'unknown')),
+            revision        INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms   INTEGER NOT NULL,
+            updated_at_ms   INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE observation_player (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            player_id      TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            PRIMARY KEY (observation_id, player_id)
+        ) STRICT;
+        CREATE INDEX observation_player_player_idx ON observation_player (player_id);
+        CREATE TABLE observation_tag (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            tag            TEXT NOT NULL CHECK (length(tag) BETWEEN 1 AND 32),
+            PRIMARY KEY (observation_id, tag)
+        ) STRICT;
+        CREATE INDEX observation_tag_tag_idx ON observation_tag (tag);
+        -- Evidence links. Deleting an attempt or a clip removes only the link, never the observation.
+        CREATE TABLE observation_attempt (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            attempt_id     TEXT NOT NULL REFERENCES strategy_attempt (id) ON DELETE CASCADE,
+            PRIMARY KEY (observation_id, attempt_id)
+        ) STRICT;
+        CREATE INDEX observation_attempt_attempt_idx ON observation_attempt (attempt_id);
+        CREATE TABLE observation_marker (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            marker_id      TEXT NOT NULL REFERENCES film_marker (id) ON DELETE CASCADE,
+            PRIMARY KEY (observation_id, marker_id)
+        ) STRICT;
+        CREATE INDEX observation_marker_marker_idx ON observation_marker (marker_id);
+        CREATE TABLE observation_quality (
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE CASCADE,
+            axis           TEXT NOT NULL CHECK (axis IN ('design', 'execution')),
+            rating         TEXT NOT NULL CHECK (rating IN ('good', 'mixed', 'poor', 'unknown')),
+            rationale      TEXT NOT NULL DEFAULT '' CHECK (length(rationale) <= 2000),
+            PRIMARY KEY (observation_id, axis)
+        ) STRICT;
+        "#,
+    },
 ];
 
 impl Store {
