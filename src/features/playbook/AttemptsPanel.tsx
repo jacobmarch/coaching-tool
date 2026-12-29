@@ -127,7 +127,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
           </label>
           <label style={attemptField}>
             <span>Call order</span>
-            <input aria-label="Call order" type="number" min={1} value={order} onChange={(e) => setOrder(Math.max(1, Number(e.target.value) || 1))} style={{ minHeight: 34, width: 96 }} />
+            <input aria-label="Call order" type="number" min={1} value={order} onChange={(e) => setOrder(Math.max(1, Number(e.target.value) || 1))} style={{ minHeight: 34, width: "100%", boxSizing: "border-box" }} />
           </label>
           <label style={attemptField}>
             <span>Stage reached</span>
