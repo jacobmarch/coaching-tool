@@ -11,6 +11,8 @@ pub const BOARD_SCHEMA_VERSION: i64 = 1;
 pub const MAX_ENTITIES: usize = 1_000;
 pub const MAX_KEYS: usize = 10_000;
 pub const MAX_DURATION_MS: i64 = 3_600_000;
+/// Longest activation delay or ability duration (T12). Ten minutes is far beyond any real ability.
+pub const MAX_ABILITY_MS: i64 = 600_000;
 pub const MAX_DOCUMENT_BYTES: usize = 2_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +66,9 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
                 ));
             }
         }
+        if let Some(ability) = a.get("ability") {
+            check_ability(ability)?;
+        }
     }
     if let Some(calibration) = value.get("calibration") {
         check_calibration(calibration)?;
@@ -72,6 +77,42 @@ pub fn validate_board_json(raw: &str) -> CoreResult<serde_json::Value> {
         check_timeline(timeline)?;
     }
     Ok(value)
+}
+
+/// An agent ability on an area (T12). Times are whole milliseconds; an unknown duration is null.
+fn check_ability(a: &serde_json::Value) -> CoreResult<()> {
+    let text = |key: &str, max: usize, required: bool| -> CoreResult<()> {
+        match a.get(key).and_then(serde_json::Value::as_str) {
+            Some(t) if t.chars().count() <= max && (!required || !t.trim().is_empty()) => Ok(()),
+            _ => Err(invalid("ability", "an ability name, patch or note is missing or too long")),
+        }
+    };
+    text("agentName", 120, true)?;
+    text("abilityName", 120, true)?;
+    text("patchLabel", 120, false)?;
+    text("note", 500, false)?;
+    match a.get("slot").and_then(serde_json::Value::as_str) {
+        Some("C" | "Q" | "E" | "X") => {}
+        _ => return Err(invalid("ability", "the slot must be C, Q, E or X")),
+    }
+    let in_range = |v: &serde_json::Value| {
+        v.as_i64()
+            .is_some_and(|ms| (0..=MAX_ABILITY_MS).contains(&ms))
+    };
+    if !a.get("delayMs").is_some_and(in_range) {
+        return Err(invalid("ability", "the delay must be 0 to 600000 ms"));
+    }
+    match a.get("durationMs") {
+        Some(serde_json::Value::Null) => {}
+        Some(v) if in_range(v) => {}
+        _ => return Err(invalid("ability", "the duration must be 0 to 600000 ms, or null")),
+    }
+    for flag in ["estimate", "verified"] {
+        if !a.get(flag).is_some_and(serde_json::Value::is_boolean) {
+            return Err(invalid("ability", "estimate and verified must be true or false"));
+        }
+    }
+    Ok(())
 }
 
 fn optional_array<'a>(

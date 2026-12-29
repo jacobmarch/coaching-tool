@@ -2,6 +2,8 @@
 // in BoardView.tsx. One drag or one command is one undo step; a cancelled drag leaves no history.
 
 import { clamp01, roundPoint, type Point } from "./geometry";
+import type { AbilityInfo } from "./abilities";
+import { checkAbilityInfo } from "./abilities";
 import { moveKeyTime, positionAt as positionAtSafe, resolveOffsets, setKey, validateStages, type Stage, type SyncedTrack, type Timeline, type Track } from "./timeline";
 
 export const BOARD_SCHEMA_VERSION = 1;
@@ -32,6 +34,8 @@ export interface Area {
   center: Point;
   /** Radius as a fraction of the map width. */
   radius: number;
+  /** Set when the area is an agent ability. Plain areas leave this out. */
+  ability?: AbilityInfo;
 }
 
 export interface BoardDoc {
@@ -91,6 +95,15 @@ export function addMarker(doc: BoardDoc, marker: Marker): BoardDoc {
 export function addLine(doc: BoardDoc, line: Line): BoardDoc {
   if (ids(doc).has(line.id)) return doc;
   return { ...doc, lines: [...doc.lines, { ...line, from: roundPoint(clamp01(line.from)), to: roundPoint(clamp01(line.to)) }] };
+}
+
+/** Replaces an ability's recorded values. Returns a message instead when the values are invalid. */
+export function setAbilityInfo(doc: BoardDoc, id: string, info: AbilityInfo): BoardDoc | string {
+  const problem = checkAbilityInfo(info);
+  if (problem) return problem;
+  const target = doc.areas.find((a) => a.id === id);
+  if (!target?.ability) return "That area is not an ability.";
+  return { ...doc, areas: doc.areas.map((a) => (a.id === id ? { ...a, ability: { ...info } } : a)) };
 }
 
 export function addArea(doc: BoardDoc, area: Area): BoardDoc {

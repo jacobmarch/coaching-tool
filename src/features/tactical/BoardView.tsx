@@ -5,6 +5,7 @@ import { isWireError } from "../../services/strategyApi";
 import {
   addArea,
   addLine,
+  setAbilityInfo,
   addMarker,
   beginDrag,
   bringToFront,
@@ -38,6 +39,8 @@ import {
   type Marker,
 } from "./board";
 import { clampTime, sceneAt, sceneWithSync, type Stage } from "./timeline";
+import { ABILITY_DEFAULT_RADIUS, abilityActiveAt, abilityLabel, checkAbilityInfo, type AbilityInfo } from "./abilities";
+import { AbilityEditor, AbilityFields, useCatalogNames } from "./AbilityForm";
 
 const SAVE_IDLE_MS = 750;
 const SNAP_STEP = 0.025;
@@ -45,7 +48,7 @@ const W = 960;
 const H = 540;
 const RADIUS = 14;
 
-export type Tool = "select" | "marker" | "line" | "arrow" | "area";
+export type Tool = "select" | "marker" | "line" | "arrow" | "area" | "ability";
 
 type Action =
   | { type: "commit"; fn: (doc: BoardDoc) => BoardDoc }
@@ -84,11 +87,19 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "line", label: "Line", hint: "Drag to draw a line." },
   { id: "arrow", label: "Arrow", hint: "Drag to draw an arrow." },
   { id: "area", label: "Area", hint: "Drag from the centre to set an area's radius." },
+  { id: "ability", label: "Ability", hint: "Fill in the ability below, then click the board to place it as an estimated area." },
 ];
+
+function blankAbility(): AbilityInfo {
+  return { agentName: "", patchLabel: "", slot: "C", abilityName: "", delayMs: 0, durationMs: null, estimate: true, verified: false, note: "" };
+}
 
 export function BoardView({ strategyId }: { strategyId: string }) {
   const [history, dispatch] = useReducer(reducer, undefined, () => startHistory(emptyBoard()));
   const [tool, setTool] = useState<Tool>("marker");
+  const [abilityDraft, setAbilityDraft] = useState<AbilityInfo>(blankAbility);
+  const [abilityProblem, setAbilityProblem] = useState<string | null>(null);
+  const catalog = useCatalogNames();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -242,6 +253,20 @@ export function BoardView({ strategyId }: { strategyId: string }) {
     if (!writable || !(e.target as SVGElement).dataset.bg) return;
     const p = pointer(e, true);
     if (!inside(p)) return;
+    if (tool === "ability") {
+      const problem = checkAbilityInfo(abilityDraft);
+      if (problem) {
+        setAbilityProblem(problem);
+        return;
+      }
+      setAbilityProblem(null);
+      const id = newId();
+      const info: AbilityInfo = { ...abilityDraft, estimate: true };
+      dispatch({ type: "commit", fn: (d) => addArea(d, { id, label: abilityLabel(info), color: "#7cd992", layer: 0, center: p, radius: ABILITY_DEFAULT_RADIUS, ability: info }) });
+      scheduleSave();
+      select(new Set([id]));
+      return;
+    }
     if (tool === "marker") {
       const id = newId();
       const marker: Marker = { id, label: `P${doc.markers.length + 1}`, color: "#67a8ff", layer: 0, position: p };
@@ -392,8 +417,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
       } else if (e.key === " " && !mod) {
         e.preventDefault();
         setPlaying((p) => !p);
-      } else if (!mod && "vmlaq".includes(e.key.toLowerCase()) && e.key.length === 1) {
-        const map: Record<string, Tool> = { v: "select", m: "marker", l: "line", a: "arrow", q: "area" };
+      } else if (!mod && "vmlaqb".includes(e.key.toLowerCase()) && e.key.length === 1) {
+        const map: Record<string, Tool> = { v: "select", m: "marker", l: "line", a: "arrow", q: "area", b: "ability" };
         setTool(map[e.key.toLowerCase()] ?? "select");
       }
     };
@@ -480,6 +505,8 @@ export function BoardView({ strategyId }: { strategyId: string }) {
             </g>
           ))}
           {visibleEntities(doc).map((ent) => {
+            // Abilities drop out of the board once they expire, while the timeline is past their start.
+            if (ent.kind === "area" && ent.item.ability && playhead > 0 && !abilityActiveAt(ent.item.ability, playhead)) return null;
             const isSel = selected.has(ent.item.id);
             if (ent.kind === "line") {
               const a = toScreen(ent.item.from);
@@ -493,10 +520,11 @@ export function BoardView({ strategyId }: { strategyId: string }) {
             }
             if (ent.kind === "area") {
               const c = toScreen(ent.item.center);
+              const estimated = ent.item.ability?.estimate === true;
               return (
                 <g key={ent.item.id} onPointerDown={(e) => onEntityDown(e, ent.item.id)} style={{ cursor: "move" }}>
-                  <circle cx={c.x} cy={c.y} r={ent.item.radius * rect.width} fill={ent.item.color} fillOpacity={0.22} stroke={isSel ? "#ffffff" : ent.item.color} strokeWidth={isSel ? 3 : 1.5} />
-                  <text x={c.x} y={c.y + 4} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{ent.item.label}</text>
+                  <circle cx={c.x} cy={c.y} r={ent.item.radius * rect.width} fill={ent.item.color} fillOpacity={0.22} stroke={isSel ? "#ffffff" : ent.item.color} strokeWidth={isSel ? 3 : 1.5} strokeDasharray={estimated ? "6 4" : undefined} />
+                  <text x={c.x} y={c.y + 4} textAnchor="middle" fill="#e8eaed" fontSize={12} pointerEvents="none">{ent.item.label}{estimated ? " (est.)" : ""}</text>
                 </g>
               );
             }
@@ -635,6 +663,28 @@ export function BoardView({ strategyId }: { strategyId: string }) {
                 </div>
               );
             })()}
+            {singleEntity?.kind === "area" && singleEntity.item.ability && writable && (
+              <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
+                <legend>Ability</legend>
+                <AbilityEditor
+                  key={singleEntity.item.id}
+                  info={singleEntity.item.ability}
+                  catalog={catalog}
+                  onSave={(next) => {
+                    const id = singleEntity.item.id;
+                    dispatch({ type: "commit", fn: (d) => { const r = setAbilityInfo(d, id, next); return typeof r === "string" ? d : r; } });
+                    scheduleSave();
+                  }}
+                />
+              </fieldset>
+            )}
+            {tool === "ability" && writable && (
+              <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
+                <legend>Next ability</legend>
+                <AbilityFields value={abilityDraft} onChange={setAbilityDraft} catalog={catalog} />
+                {abilityProblem && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{abilityProblem}</p>}
+              </fieldset>
+            )}
             {singleEntity?.kind === "area" && writable && (
               <label>Radius (fraction of map width)
                 <input type="number" step="0.005" min={0.005} max={0.5} value={singleEntity.item.radius.toFixed(3)} onChange={(e) => { const r = Number(e.target.value); dispatch({ type: "commit", fn: (d) => ({ ...d, areas: d.areas.map((a) => (a.id === singleEntity.item.id ? { ...a, radius: Math.min(0.5, Math.max(0.005, r)) } : a)) }) }); scheduleSave(); }} style={{ width: 90 }} />
