@@ -15,14 +15,24 @@ export type TabAction =
 
 export const initialTabs: TabState = { openIds: [], activeId: null };
 
+/** Screens from the sidebar. They show in the main pane without taking a tab; only records get tabs. */
+const SCREEN_IDS = new Set([
+  "home", "matches", "film_room", "analytics", "profiles", "practice",
+  "notes", "compositions", "roster", "settings", "backup", "reconcile",
+]);
+export function isScreenId(id: string): boolean {
+  return SCREEN_IDS.has(id);
+}
+
 export function reduceTabs(state: TabState, action: TabAction): TabState {
   switch (action.type) {
     case "open": {
+      if (isScreenId(action.id)) return { ...state, activeId: action.id };
       const openIds = state.openIds.includes(action.id) ? state.openIds : [...state.openIds, action.id];
       return { openIds, activeId: action.id };
     }
     case "activate":
-      return state.openIds.includes(action.id) ? { ...state, activeId: action.id } : state;
+      return state.openIds.includes(action.id) || isScreenId(action.id) ? { ...state, activeId: action.id } : state;
     case "close": {
       const index = state.openIds.indexOf(action.id);
       if (index === -1) return state;
@@ -36,7 +46,8 @@ export function reduceTabs(state: TabState, action: TabAction): TabState {
       return state.activeId ? reduceTabs(state, { type: "close", id: state.activeId }) : state;
     case "restore": {
       const openIds = [...new Set(action.openIds)];
-      const activeId = action.activeId && openIds.includes(action.activeId) ? action.activeId : (openIds[0] ?? null);
+      const saved = action.activeId;
+      const activeId = saved && (openIds.includes(saved) || isScreenId(saved)) ? saved : (openIds[0] ?? null);
       return { openIds, activeId };
     }
   }

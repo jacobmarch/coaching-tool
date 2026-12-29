@@ -13,6 +13,9 @@ export interface AttemptRow {
   executionOutcome: ExecutionOutcome | null;
   objectiveAchieved: boolean | null;
   siteTaken: boolean | null;
+  /** The map and round the attempt was made in, when linked. */
+  mapId: string | null;
+  roundNo: number | null;
 }
 
 export interface NewAttempt {

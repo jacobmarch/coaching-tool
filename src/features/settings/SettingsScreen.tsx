@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { isWireError } from "../../services/strategyApi";
 import { settingsApi, type AppInfo } from "../../services/settingsApi";
+import { Button } from "../../ui/Button";
 
-export function SettingsScreen() {
+export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,6 +17,11 @@ export function SettingsScreen() {
   return (
     <div style={{ padding: 16, display: "grid", gap: 14, maxWidth: 820 }}>
       <h2 style={{ margin: 0 }}>Settings</h2>
+      {onOpenBackup && (
+        <p style={{ margin: 0 }}>
+          <Button onClick={onOpenBackup}>Open backups and restore</Button>
+        </p>
+      )}
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
       {!info && !error && <p style={{ color: "#a0a7b4" }}>Loading…</p>}
       {info && (

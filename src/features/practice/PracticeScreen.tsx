@@ -24,6 +24,11 @@ import {
   totalMinutes,
 } from "./practice";
 import styles from "./PracticeScreen.module.css";
+import { RecordLink } from "../../ui/blocks";
+import { Dialog } from "../../ui/dialog";
+import { Select, DateField } from "../../ui/controls";
+import { PageHeader } from "../../ui/blocks";
+import { formatDate } from "../../ui/format";
 
 const ATTENDANCE_OPTIONS = ["", "present", "late", "absent", "excused"] as const;
 
@@ -53,7 +58,14 @@ function blankActivity(seq: number): ActivityRow {
   };
 }
 
-export function PracticeScreen() {
+export function PracticeScreen({
+  onOpenStrategy,
+  initialPlanId,
+}: {
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  /** A plan a link asked for, opened when the screen mounts. */
+  initialPlanId?: string | null;
+} = {}) {
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PlanDetail | null>(null);
@@ -80,6 +92,7 @@ export function PracticeScreen() {
   const [newTitle, setNewTitle] = useState("");
   const [newDate, setNewDate] = useState(todayIso());
   const [newIsTemplate, setNewIsTemplate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [seq, setSeq] = useState(0);
 
   const loadPlans = useCallback(async () => {
@@ -135,6 +148,12 @@ export function PracticeScreen() {
     setError(null);
   };
 
+  // Opens the plan a link asked for. Runs once per requested plan.
+  useEffect(() => {
+    if (initialPlanId) void open(initialPlanId);
+    // open reads only stable state setters, so it is safe to leave out of the dependencies.
+  }, [initialPlanId]);
+
   const open = async (id: string) => {
     try {
       applyDetail(await practiceApi.get(id));
@@ -154,6 +173,7 @@ export function PracticeScreen() {
         isTemplate,
       });
       setNewTitle("");
+      setCreating(false);
       applyDetail(d);
       await loadPlans();
     } catch (e: unknown) {
@@ -281,6 +301,11 @@ export function PracticeScreen() {
     }
   };
 
+  // Suggestions follow the date: changing it updates the list, so there is no Check button.
+  useEffect(() => {
+    void refreshSuggestions();
+  }, [suggestionDate]);
+
   const templates = plans?.filter((p) => p.isTemplate) ?? [];
   const practices = plans?.filter((p) => !p.isTemplate) ?? [];
   const goalTitle = (id: string) => goals.find((g) => g.id === id)?.title ?? "Goal";
@@ -289,25 +314,28 @@ export function PracticeScreen() {
   return (
     <div className={styles.screen}>
       <aside className={styles.side} aria-label="Practice plans">
-        <h2 className={styles.heading}>Practice</h2>
-        <div className={styles.newBox}>
-          <input
-            aria-label="New plan title"
-            placeholder="Title"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-          />
-          <label className={styles.inline}>
-            <input type="checkbox" checked={newIsTemplate} onChange={(e) => setNewIsTemplate(e.target.checked)} />
-            Template (no date)
-          </label>
-          {!newIsTemplate && (
-            <input type="date" aria-label="Practice date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
-          )}
-          <Button variant="primary" onClick={() => void createPlan()}>
-            {newIsTemplate ? "New template" : "New practice"}
-          </Button>
-        </div>
+        <PageHeader title="Practice" subtitle="Plans, templates and what is due." />
+        <Button variant="primary" onClick={() => setCreating(true)}>New practice or template</Button>
+        <Dialog open={creating} title="New practice or template" onClose={() => setCreating(false)}>
+          <div className={styles.newBox}>
+            <input
+              aria-label="New plan title"
+              placeholder="Title"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+            />
+            <label className={styles.inline}>
+              <input type="checkbox" checked={newIsTemplate} onChange={(e) => setNewIsTemplate(e.target.checked)} />
+              Template (no date)
+            </label>
+            {!newIsTemplate && (
+              <DateField aria-label="Practice date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+            )}
+            <Button variant="primary" onClick={() => void createPlan()}>
+              {newIsTemplate ? "New template" : "New practice"}
+            </Button>
+          </div>
+        </Dialog>
 
         {plans === null && <p className={styles.muted}>Loading…</p>}
         {plans?.length === 0 && <p className={styles.muted}>No practice plans yet.</p>}
@@ -326,8 +354,7 @@ export function PracticeScreen() {
                 <span className={styles.meta}>{formatMinutes(t.totalMinutes)} · {t.activityCount} activities</span>
               </button>
               <div className={styles.row}>
-                <input
-                  type="date"
+                <DateField
                   aria-label={`Date for a practice from ${t.title}`}
                   value={templateDate}
                   onChange={(e) => setTemplateDate(e.target.value)}
@@ -350,7 +377,7 @@ export function PracticeScreen() {
               >
                 <span>{p.title}</span>
                 <span className={styles.meta}>
-                  {p.playedOn ?? "No date"} · {p.status === "completed" ? "Completed" : "Planned"}
+                  {p.playedOn ? formatDate(p.playedOn) : "No date"} · {p.status === "completed" ? "Completed" : "Planned"}
                 </span>
               </button>
             </li>
@@ -370,9 +397,8 @@ export function PracticeScreen() {
             </p>
             <label className={styles.inline}>
               Goals due on or before
-              <input type="date" value={suggestionDate} onChange={(e) => setSuggestionDate(e.target.value)} />
+              <DateField value={suggestionDate} onChange={(e) => setSuggestionDate(e.target.value)} />
             </label>
-            <Button onClick={() => void refreshSuggestions()}>Check</Button>
             <SuggestionList suggestions={suggestions} onAdd={(id) => addSuggestedGoal(id)} />
           </div>
         )}
@@ -388,17 +414,17 @@ export function PracticeScreen() {
               {!detail.isTemplate && (
                 <label className={styles.field}>
                   Date
-                  <input type="date" value={playedOn} onChange={(e) => setPlayedOn(e.target.value)} />
+                  <DateField value={playedOn} onChange={(e) => setPlayedOn(e.target.value)} />
                 </label>
               )}
               <label className={styles.field}>
                 Team
-                <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+                <Select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
                   <option value="">No team</option>
                   {teams.map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
-                </select>
+                </Select>
               </label>
               <Button onClick={savePlanFields}>Save details</Button>
               <p className={styles.muted}>
@@ -426,7 +452,7 @@ export function PracticeScreen() {
                         value={r.durationMin}
                         onChange={(e) => updateRow(i, { durationMin: Number(e.target.value) })}
                       />
-                      <select
+                      <Select
                         aria-label={`Activity ${i + 1} kind`}
                         value={r.kind}
                         onChange={(e) => updateRow(i, { kind: e.target.value })}
@@ -434,13 +460,13 @@ export function PracticeScreen() {
                         {Object.entries(ACTIVITY_KIND_LABELS).map(([k, label]) => (
                           <option key={k} value={k}>{label}</option>
                         ))}
-                      </select>
+                      </Select>
                       <Button onClick={() => setRows((l) => moveItem(l, i, -1))} aria-label={`Move activity ${i + 1} up`}>Up</Button>
                       <Button onClick={() => setRows((l) => moveItem(l, i, 1))} aria-label={`Move activity ${i + 1} down`}>Down</Button>
                       <Button onClick={() => setRows((l) => l.filter((_, j) => j !== i))} aria-label={`Remove activity ${i + 1}`}>Remove</Button>
                     </div>
                     <div className={styles.row}>
-                      <select
+                      <Select
                         aria-label={`Activity ${i + 1} strategy`}
                         value={r.strategyId ?? ""}
                         onChange={(e) => updateRow(i, { strategyId: e.target.value === "" ? null : e.target.value })}
@@ -449,8 +475,11 @@ export function PracticeScreen() {
                         {strategies.map((s) => (
                           <option key={s.id} value={s.id}>{s.name}</option>
                         ))}
-                      </select>
-                      <select
+                      </Select>
+                      {r.strategyId && (
+                        <RecordLink label="Open strategy" onOpen={onOpenStrategy ? () => onOpenStrategy(r.strategyId as string) : undefined} />
+                      )}
+                      <Select
                         aria-label={`Activity ${i + 1} clip`}
                         value={r.markerId ?? ""}
                         onChange={(e) => updateRow(i, { markerId: e.target.value === "" ? null : e.target.value })}
@@ -459,7 +488,7 @@ export function PracticeScreen() {
                         {markers.map((m) => (
                           <option key={m.id} value={m.id}>{m.note || `Marker at ${Math.round(m.atMs / 1000)} s`}</option>
                         ))}
-                      </select>
+                      </Select>
                       <label className={styles.inline}>
                         <input
                           type="checkbox"
@@ -508,7 +537,7 @@ export function PracticeScreen() {
                         <tr key={p.id}>
                           <td>{p.displayName}</td>
                           <td>
-                            <select
+                            <Select
                               aria-label={`Attendance for ${p.displayName}`}
                               value={attendance[p.id] ?? ""}
                               onChange={(e) => setAttendance({ ...attendance, [p.id]: e.target.value })}
@@ -516,7 +545,7 @@ export function PracticeScreen() {
                               {ATTENDANCE_OPTIONS.map((o) => (
                                 <option key={o} value={o}>{o === "" ? "Not recorded" : ATTENDANCE_LABELS[o]}</option>
                               ))}
-                            </select>
+                            </Select>
                           </td>
                         </tr>
                       ))}
@@ -535,7 +564,7 @@ export function PracticeScreen() {
                       </li>
                     ))}
                   </ul>
-                  <select
+                  <Select
                     aria-label="Add a goal"
                     value=""
                     onChange={(e) => e.target.value && addSuggestedGoal(e.target.value)}
@@ -546,7 +575,7 @@ export function PracticeScreen() {
                       .map((g) => (
                         <option key={g.id} value={g.id}>{g.playerName}: {g.title}</option>
                       ))}
-                  </select>
+                  </Select>
                   <Button onClick={saveGoals}>Save goals</Button>
                 </div>
 

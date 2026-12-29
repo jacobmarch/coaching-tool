@@ -9,6 +9,9 @@ import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
 import { Button } from "../../ui/Button";
 import styles from "./StrategyEditor.module.css";
+import { StrategyUsage } from "./StrategyUsage";
+import type { ClipTarget } from "../../shell/clipJump";
+import { Select } from "../../ui/controls";
 
 const AUTOSAVE_IDLE_MS = 750;
 
@@ -20,10 +23,14 @@ export function StrategyEditor({
   id,
   onOpenBoard,
   onDuplicated,
+  onOpenClip,
+  onOpenPractice,
 }: {
   id: string;
   onOpenBoard?: (id: string) => void;
   onDuplicated?: (copyId: string) => void;
+  onOpenClip?: ((target: ClipTarget) => void) | undefined;
+  onOpenPractice?: ((planId: string) => void) | undefined;
 }) {
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
   const duplicate = async () => {
@@ -227,6 +234,9 @@ export function StrategyEditor({
         onRestored={() => setReloadTick((t) => t + 1)}
       />
       <AttemptsPanelWithVersions strategyId={id} />
+      {onOpenClip && onOpenPractice && (
+        <StrategyUsage strategyId={id} onOpenClip={onOpenClip} onOpenPractice={onOpenPractice} />
+      )}
 
       <label className={styles.field}>
         <span>Name</span>
@@ -240,10 +250,10 @@ export function StrategyEditor({
         </label>
         <label className={styles.field}>
           <span>Side</span>
-          <select value={draft.side} onChange={(e) => update({ side: e.target.value as Side })}>
+          <Select value={draft.side} onChange={(e) => update({ side: e.target.value as Side })}>
             <option value="attack">Attack</option>
             <option value="defense">Defense</option>
-          </select>
+          </Select>
         </label>
       </div>
       <label className={styles.field}>

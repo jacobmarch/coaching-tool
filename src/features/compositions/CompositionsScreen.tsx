@@ -4,6 +4,8 @@ import { isWireError } from "../../services/strategyApi";
 import { compApi, describeWarning, type AbilityChange, type CompKind, type Composition, type Warning } from "../../services/compApi";
 import { rosterApi, type Player } from "../../services/rosterApi";
 import { Button } from "../../ui/Button";
+import { Dialog } from "../../ui/dialog";
+import { Select } from "../../ui/controls";
 
 const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 
@@ -20,6 +22,7 @@ export function CompositionsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", kind: "primary" as CompKind, patchId: "" });
+  const [creating, setCreating] = useState(false);
 
   const names = new Map<string, string>([
     ...agents.map(([id, name]) => [id, name] as [string, string]),
@@ -106,6 +109,7 @@ export function CompositionsScreen() {
     run(async () => {
       const id = await compApi.create({ name: draft.name, map, kind: draft.kind, patchId: draft.patchId });
       setDraft((d) => ({ ...d, name: "" }));
+      setCreating(false);
       await refreshList();
       open(id);
     }, "Could not create the composition.");
@@ -136,6 +140,20 @@ export function CompositionsScreen() {
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>Map
             <input value={map} onChange={(e) => setMap(e.target.value)} />
           </label>
+          <Button variant="primary" onClick={() => setCreating(true)}>New composition</Button>
+          <Dialog open={creating} title="New composition" onClose={() => setCreating(false)}>
+          <fieldset style={{ border: "none", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+            <input aria-label="Composition name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            <Select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
+              <option value="primary">Primary</option>
+              <option value="alternate">Alternate</option>
+            </Select>
+            <Select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
+              {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </Select>
+            <Button variant="primary" onClick={() => void create()} disabled={!draft.name.trim() || !draft.patchId}>Create</Button>
+          </fieldset>
+          </Dialog>
           <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {list.map(([id, name, kind]) => (
               <li key={id}>
@@ -146,18 +164,6 @@ export function CompositionsScreen() {
             ))}
             {list.length === 0 && <li style={{ color: "#a0a7b4" }}>No compositions for this map yet.</li>}
           </ul>
-          <fieldset style={{ border: "1px solid #303641", borderRadius: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-            <legend style={{ color: "#a0a7b4" }}>New composition</legend>
-            <input aria-label="Composition name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
-              <option value="primary">Primary</option>
-              <option value="alternate">Alternate</option>
-            </select>
-            <select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
-              {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-            <Button onClick={() => void create()} disabled={!draft.name.trim() || !draft.patchId}>Create</Button>
-          </fieldset>
         </aside>
 
         {comp && (
@@ -174,13 +180,13 @@ export function CompositionsScreen() {
                   <tr key={s.slotNo} style={{ borderTop: "1px solid #303641" }}>
                     <td>{s.slotNo}</td>
                     <td>
-                      <select aria-label={`Player for slot ${s.slotNo}`} value={s.playerId ?? ""} onChange={(e) => setSlot(s.slotNo, e.target.value || null, s.agentId)}>
+                      <Select aria-label={`Player for slot ${s.slotNo}`} value={s.playerId ?? ""} onChange={(e) => setSlot(s.slotNo, e.target.value || null, s.agentId)}>
                         <option value="">Unassigned</option>
                         {players.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
-                      </select>
+                      </Select>
                     </td>
                     <td>
-                      <select aria-label={`Agent for slot ${s.slotNo}`} value={s.agentId ?? ""} onChange={(e) => {
+                      <Select aria-label={`Agent for slot ${s.slotNo}`} value={s.agentId ?? ""} onChange={(e) => {
                         const next = e.target.value;
                         if (!next) setSlot(s.slotNo, s.playerId, null);
                         else if (s.agentId) swap(s.slotNo, next);
@@ -188,7 +194,7 @@ export function CompositionsScreen() {
                       }}>
                         <option value="">Unassigned</option>
                         {agents.map(([id, name, role]) => <option key={id} value={id}>{name} ({role})</option>)}
-                      </select>
+                      </Select>
                       <span style={{ color: "#a0a7b4", marginLeft: 6 }}>{agentName(s.agentId)}</span>
                     </td>
                   </tr>

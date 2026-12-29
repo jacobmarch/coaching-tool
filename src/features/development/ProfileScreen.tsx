@@ -11,6 +11,9 @@ import {
   type RubricInfo,
 } from "../../services/developmentApi";
 import { CATEGORY_LABELS } from "../../services/observationApi";
+import { RecordLink } from "../../ui/blocks";
+import { filmApi } from "../../services/filmApi";
+import { Select } from "../../ui/controls";
 
 const fieldStyle = {
   font: "inherit",
@@ -42,7 +45,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * Player profile. Measured rates come from the analytics and sit apart from the coach's assessments,
  * so a rating never reads as a statistic. Objectives keep their history when their status changes.
  */
-export function ProfileScreen() {
+export function ProfileScreen({
+  initialPlayerId,
+  onOpenClip,
+}: {
+  /** A player to show when the screen opens, for example from a link on a marker or roster row. */
+  initialPlayerId?: string | null;
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  /** Opens a clip in Film Room from an objective. */
+  onOpenClip?: ((target: { videoId: string; atMs: number }) => void) | undefined;
+} = {}) {
   const [players, setPlayers] = useState<Player[]>([]);
   const [playerId, setPlayerId] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -72,6 +84,13 @@ export function ProfileScreen() {
     if (id) void load(id);
   };
 
+  // A link can ask for a specific player. Show that player once the list is available.
+  useEffect(() => {
+    if (initialPlayerId) choose(initialPlayerId);
+    // choose only reads stable setters and load, so it is safe to leave out of the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPlayerId]);
+
   const fail = (e: unknown) => {
     setNotice(null);
     setError(errorText(e));
@@ -82,12 +101,12 @@ export function ProfileScreen() {
       <h1 style={{ fontSize: 18, margin: 0 }}>Profiles</h1>
       <div style={{ maxWidth: 280 }}>
         <Field label="Player">
-          <select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
+          <Select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
             <option value="">Choose a player</option>
             {players.map((p) => (
               <option key={p.id} value={p.id}>{p.displayName}</option>
             ))}
-          </select>
+          </Select>
         </Field>
       </div>
       {players.length === 0 && <p style={muted}>Add players in Roster first.</p>}
@@ -166,6 +185,7 @@ export function ProfileScreen() {
             <h2 style={{ fontSize: 14, margin: 0 }}>Objectives</h2>
             <ObjectiveList
               objectives={profile.objectives}
+              onOpenClip={onOpenClip}
               onChanged={() => {
                 setNotice("Objective updated.");
                 void load(playerId);
@@ -251,15 +271,15 @@ function AssessmentForm({
       <legend style={{ fontSize: 13, padding: "0 4px" }}>New assessment (rubric {rubric.version})</legend>
       <div style={{ maxWidth: 220 }}>
         <Field label="Role">
-          <select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
+          <Select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
             {rubric.roles.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       {criteria.map((c) => (
         <label key={c} style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <span style={{ minWidth: 220 }}>{c}</span>
-          <select
+          <Select
             value={scores[c] ?? ""}
             onChange={(e) => setScores({ ...scores, [c]: Number(e.target.value) })}
             style={fieldStyle}
@@ -267,7 +287,7 @@ function AssessmentForm({
           >
             <option value="">Not rated</option>
             {rubric.anchors.map((a, i) => <option key={a} value={i + 1}>{i + 1}: {a}</option>)}
-          </select>
+          </Select>
         </label>
       ))}
       <Field label="Rationale">
@@ -283,11 +303,20 @@ function AssessmentForm({
   );
 }
 
+/** Opens the first clip an objective points at, in Film Room at its time. */
+async function openFirstClip(markerIds: string[], onOpenClip: (t: { videoId: string; atMs: number }) => void) {
+  const all = await filmApi.allMarkers();
+  const first = all.find((m) => markerIds.includes(m.id));
+  if (first) onOpenClip({ videoId: first.videoId, atMs: first.atMs });
+}
+
 function ObjectiveList({
   objectives,
+  onOpenClip,
   onChanged,
   onError,
 }: {
+  onOpenClip?: ((target: { videoId: string; atMs: number }) => void) | undefined;
   objectives: ObjectiveRow[];
   onChanged: () => void;
   onError: (e: unknown) => void;
@@ -310,6 +339,12 @@ function ObjectiveList({
       {objectives.map((o) => (
         <li key={o.id}>
           <strong>{o.title}</strong> <span style={muted}>· {o.status}{o.dueOn ? ` · review by ${o.dueOn}` : ""}</span>
+          {o.markerIds.length > 0 && (
+            <RecordLink
+              label={`Clips (${o.markerIds.length})`}
+              onOpen={onOpenClip ? () => void openFirstClip(o.markerIds, onOpenClip) : undefined}
+            />
+          )}
           <div style={muted}>
             Baseline: {o.baseline || "not recorded"} · Target: {o.target} · Measure: {o.measure}
             {o.drill ? ` · Drill: ${o.drill}` : ""}

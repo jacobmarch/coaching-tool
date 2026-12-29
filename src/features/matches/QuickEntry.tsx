@@ -4,6 +4,12 @@ import { matchApi, MISTAKE_TAGS, newOpId, type MapReply, type Outcome, type Roun
 import { Button } from "../../ui/Button";
 import { ScoreboardPanel } from "./ScoreboardPanel";
 import { BacklinksPanel } from "../notes/BacklinksPanel";
+import { PageHeader } from "../../ui/blocks";
+import { MapAttempts } from "./MapAttempts";
+import type { ClipTarget } from "../../shell/clipJump";
+import { Dialog } from "../../ui/dialog";
+import { Select, DateField } from "../../ui/controls";
+import { formatDate } from "../../ui/format";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -15,7 +21,19 @@ const today = () => new Date().toISOString().slice(0, 10);
  * Quick round entry. One click or key press records a round and advances the next round once.
  * Double presses are guarded by a pending flag and by a per-click submission ID.
  */
-export function QuickEntry() {
+export function QuickEntry({
+  onOpenStrategy,
+  onOpenClip,
+  initialMapId,
+  onSelectMap,
+}: {
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  onOpenClip?: ((target: ClipTarget) => void) | undefined;
+  /** The map open when the coach last left this screen, so Back restores it. */
+  initialMapId?: string | null;
+  /** Tells the shell which map is open. */
+  onSelectMap?: ((mapId: string) => void) | undefined;
+} = {}) {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [mapId, setMapId] = useState<string | null>(null);
   const [reply, setReply] = useState<MapReply | null>(null);
@@ -25,6 +43,7 @@ export function QuickEntry() {
   const [newSession, setNewSession] = useState({ name: "", opponent: "", kind: "scrim" as SessionKind, playedOn: today() });
   const [newMap, setNewMap] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [creatingSession, setCreatingSession] = useState(false);
 
   const loadSessions = async () => {
     try {
@@ -49,8 +68,23 @@ export function QuickEntry() {
   const openMap = async (id: string) => {
     setMapId(id);
     setError(null);
+    onSelectMap?.(id);
     await loadMap(id);
   };
+  // Show the session that owns the open map, so Back shows the same session as before.
+  useEffect(() => {
+    if (!mapId) return;
+    const owner = sessions.find((s) => s.maps.some(([m]) => m === mapId));
+    if (owner && owner.id !== sessionId) setSessionId(owner.id);
+    // Runs when the session list loads or the map changes; the session choice itself is not a trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions, mapId]);
+  // Restore the map the coach had open before following a link away and back.
+  useEffect(() => {
+    if (initialMapId) void openMap(initialMapId);
+    // openMap reads only stable setters and props, so it is safe to leave out of the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMapId]);
 
   const run = async (fn: () => Promise<MapReply>) => {
     if (pendingRef.current) return; // double press while a submission is in flight
@@ -150,30 +184,66 @@ export function QuickEntry() {
 
   return (
     <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
-      <h1 style={{ fontSize: 18, margin: 0 }}>Matches</h1>
+      <PageHeader
+        title="Matches"
+        subtitle="Record each round as it happens. Each map keeps its own score."
+        action={<Button variant="primary" onClick={() => setCreatingSession(true)}>New session</Button>}
+      />
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
 
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <form onSubmit={createSession} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6, width: 260 }}>
-          <strong>New session</strong>
+      <Dialog open={creatingSession} title="New session" onClose={() => setCreatingSession(false)}>
+        <form onSubmit={(e) => { void createSession(e).then(() => setCreatingSession(false)); }} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
           <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
-          <select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
+          <Select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
             <option value="scrim">Scrim</option>
             <option value="official">Official</option>
             <option value="ranked">Ranked</option>
             <option value="other">Other</option>
-          </select>
-          <input aria-label="Date played" type="date" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
+          </Select>
+          <DateField aria-label="Date played" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
           <Button type="submit" disabled={!newSession.name.trim()}>Create session</Button>
         </form>
+      </Dialog>
 
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
           <strong>Sessions</strong>
-          <select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>
-            <option value="">Choose a session</option>
-            {sessions.map((s) => <option key={s.id} value={s.id}>{s.playedOn} · {s.name} vs {s.opponent || "?"}</option>)}
-          </select>
+          {sessions.length === 0 && <p style={{ color: "#a0a7b4", margin: 0 }}>No sessions yet. Use New session to add one.</p>}
+          <ul aria-label="Sessions" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            {sessions.map((s) => {
+              const on = sessionId === s.id;
+              return (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSessionId(s.id)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 2,
+                      padding: "8px 10px",
+                      borderRadius: 6,
+                      border: `1px solid ${on ? "#67a8ff" : "#303641"}`,
+                      background: on ? "#20242c" : "transparent",
+                      color: "#e8eaed",
+                      font: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{s.name} <span style={{ fontWeight: 400, color: "#a0a7b4" }}>vs {s.opponent || "unknown"}</span></span>
+                    <span style={{ fontSize: 12, color: "#a0a7b4" }}>
+                      {formatDate(s.playedOn)} · {s.kind} · {s.maps.length} {s.maps.length === 1 ? "map" : "maps"}
+                      {s.roundsWon + s.roundsLost > 0 && ` · rounds ${s.roundsWon}–${s.roundsLost}`}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
           {sessionId && (
             <form onSubmit={addMap} style={{ display: "flex", gap: 6 }}>
               <input aria-label="Map name" placeholder="Map name" value={newMap} onChange={(e) => setNewMap(e.target.value)} />
@@ -226,6 +296,7 @@ export function QuickEntry() {
           <BacklinksPanel kind="match_map" id={st.mapId} />
           <ScoreboardPanel mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
           {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
+          <MapAttempts mapId={st.mapId} onOpenStrategy={onOpenStrategy} onOpenClip={onOpenClip} />
           <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
         </div>
       )}
@@ -288,111 +359,111 @@ function RoundDetailPanel({
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <label>
             Round{" "}
-            <select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
+            <Select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
               {rounds.map((n) => (
                 <option key={n} value={n}>{n}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Side{" "}
-            <select aria-label="Side" value={draft.side ?? ""} onChange={(e) => pick("side", e.target.value)}>
+            <Select aria-label="Side" value={draft.side ?? ""} onChange={(e) => pick("side", e.target.value)}>
               <option value="">not recorded</option>
               <option value="attack">Attack</option>
               <option value="defense">Defense</option>
-            </select>
+            </Select>
           </label>
           <label>
             Reason{" "}
-            <select aria-label="Outcome reason" value={draft.reason ?? ""} onChange={(e) => pick("reason", e.target.value)}>
+            <Select aria-label="Outcome reason" value={draft.reason ?? ""} onChange={(e) => pick("reason", e.target.value)}>
               <option value="">not recorded</option>
               {reasons.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Our economy{" "}
-            <select aria-label="Our economy" value={draft.economyOurs ?? ""} onChange={(e) => pick("economyOurs", e.target.value)}>
+            <Select aria-label="Our economy" value={draft.economyOurs ?? ""} onChange={(e) => pick("economyOurs", e.target.value)}>
               <option value="">not recorded</option>
               {economy.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Their economy{" "}
-            <select aria-label="Their economy" value={draft.economyTheirs ?? ""} onChange={(e) => pick("economyTheirs", e.target.value)}>
+            <Select aria-label="Their economy" value={draft.economyTheirs ?? ""} onChange={(e) => pick("economyTheirs", e.target.value)}>
               <option value="">not recorded</option>
               {economy.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Plant{" "}
-            <select aria-label="Plant" value={draft.plant ?? ""} onChange={(e) => pick("plant", e.target.value)}>
+            <Select aria-label="Plant" value={draft.plant ?? ""} onChange={(e) => pick("plant", e.target.value)}>
               <option value="">not recorded</option>
               <option value="planted">planted</option>
               <option value="not_planted">not planted</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Defuse{" "}
-            <select aria-label="Defuse" value={draft.defuse ?? ""} onChange={(e) => pick("defuse", e.target.value)}>
+            <Select aria-label="Defuse" value={draft.defuse ?? ""} onChange={(e) => pick("defuse", e.target.value)}>
               <option value="">not recorded</option>
               <option value="defused">defused</option>
               <option value="not_defused">not defused</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Opening duel{" "}
-            <select aria-label="Opening duel" value={draft.openingDuel ?? ""} onChange={(e) => pick("openingDuel", e.target.value)}>
+            <Select aria-label="Opening duel" value={draft.openingDuel ?? ""} onChange={(e) => pick("openingDuel", e.target.value)}>
               <option value="">not recorded</option>
               <option value="ours">ours</option>
               <option value="theirs">theirs</option>
               <option value="none">none</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Communication{" "}
-            <select aria-label="Communication" value={draft.communication ?? ""} onChange={(e) => pick("communication", e.target.value)}>
+            <Select aria-label="Communication" value={draft.communication ?? ""} onChange={(e) => pick("communication", e.target.value)}>
               <option value="">not recorded</option>
               <option value="good">good</option>
               <option value="mixed">mixed</option>
               <option value="poor">poor</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Execution{" "}
-            <select aria-label="Execution" value={draft.execution ?? ""} onChange={(e) => pick("execution", e.target.value)}>
+            <Select aria-label="Execution" value={draft.execution ?? ""} onChange={(e) => pick("execution", e.target.value)}>
               <option value="">not recorded</option>
               <option value="clean">clean</option>
               <option value="mistake">mistake</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Our hero{" "}
-            <select aria-label="Our hero" value={draft.heroOurs ?? ""} onChange={(e) => pick("heroOurs", e.target.value)}>
+            <Select aria-label="Our hero" value={draft.heroOurs ?? ""} onChange={(e) => pick("heroOurs", e.target.value)}>
               <option value="">not recorded</option>
               <option value="yes">yes</option>
               <option value="no">no</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Their hero{" "}
-            <select aria-label="Their hero" value={draft.heroTheirs ?? ""} onChange={(e) => pick("heroTheirs", e.target.value)}>
+            <Select aria-label="Their hero" value={draft.heroTheirs ?? ""} onChange={(e) => pick("heroTheirs", e.target.value)}>
               <option value="">not recorded</option>
               <option value="yes">yes</option>
               <option value="no">no</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
         </div>
         <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>

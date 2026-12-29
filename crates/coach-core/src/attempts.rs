@@ -35,6 +35,9 @@ pub struct AttemptRow {
     pub execution_outcome: Option<String>,
     pub objective_achieved: Option<bool>,
     pub site_taken: Option<bool>,
+    /// The map and round the attempt was made in, when it is linked to one.
+    pub map_id: Option<String>,
+    pub round_no: Option<i64>,
 }
 
 /// Which attempts a list shows. Version-specific results are the default; combining is explicit.
@@ -156,7 +159,7 @@ impl Store {
             VersionScope::All => ("", None),
         };
         let sql = format!(
-            "SELECT id, version_id, free_label, call_order, kind, stage_reached, execution_outcome, objective_achieved, site_taken
+            "SELECT id, version_id, free_label, call_order, kind, stage_reached, execution_outcome, objective_achieved, site_taken, map_id, round_no
              FROM strategy_attempt WHERE strategy_id = ?1 {clause} ORDER BY map_id, round_no, call_order"
         );
         let mut stmt = self.conn().prepare(&sql)?;
@@ -171,6 +174,8 @@ impl Store {
                 execution_outcome: r.get(6)?,
                 objective_achieved: r.get::<_, Option<i64>>(7)?.map(|v| v == 1),
                 site_taken: r.get::<_, Option<i64>>(8)?.map(|v| v == 1),
+                map_id: r.get(9)?,
+                round_no: r.get(10)?,
             })
         };
         let rows = match bind {
