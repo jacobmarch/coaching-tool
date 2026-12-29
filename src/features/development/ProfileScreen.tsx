@@ -12,6 +12,7 @@ import {
 } from "../../services/developmentApi";
 import { CATEGORY_LABELS } from "../../services/observationApi";
 import { RecordLink } from "../../ui/blocks";
+import { filmApi } from "../../services/filmApi";
 
 const fieldStyle = {
   font: "inherit",
@@ -45,12 +46,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  */
 export function ProfileScreen({
   initialPlayerId,
-  onOpenFilm,
+  onOpenClip,
 }: {
   /** A player to show when the screen opens, for example from a link on a marker or roster row. */
   initialPlayerId?: string | null;
   onOpenStrategy?: ((strategyId: string) => void) | undefined;
-  onOpenFilm?: (() => void) | undefined;
+  /** Opens a clip in Film Room from an objective. */
+  onOpenClip?: ((target: { videoId: string; atMs: number }) => void) | undefined;
 } = {}) {
   const [players, setPlayers] = useState<Player[]>([]);
   const [playerId, setPlayerId] = useState("");
@@ -182,7 +184,7 @@ export function ProfileScreen({
             <h2 style={{ fontSize: 14, margin: 0 }}>Objectives</h2>
             <ObjectiveList
               objectives={profile.objectives}
-              onOpenFilm={onOpenFilm}
+              onOpenClip={onOpenClip}
               onChanged={() => {
                 setNotice("Objective updated.");
                 void load(playerId);
@@ -300,13 +302,20 @@ function AssessmentForm({
   );
 }
 
+/** Opens the first clip an objective points at, in Film Room at its time. */
+async function openFirstClip(markerIds: string[], onOpenClip: (t: { videoId: string; atMs: number }) => void) {
+  const all = await filmApi.allMarkers();
+  const first = all.find((m) => markerIds.includes(m.id));
+  if (first) onOpenClip({ videoId: first.videoId, atMs: first.atMs });
+}
+
 function ObjectiveList({
   objectives,
-  onOpenFilm,
+  onOpenClip,
   onChanged,
   onError,
 }: {
-  onOpenFilm?: (() => void) | undefined;
+  onOpenClip?: ((target: { videoId: string; atMs: number }) => void) | undefined;
   objectives: ObjectiveRow[];
   onChanged: () => void;
   onError: (e: unknown) => void;
@@ -330,7 +339,10 @@ function ObjectiveList({
         <li key={o.id}>
           <strong>{o.title}</strong> <span style={muted}>· {o.status}{o.dueOn ? ` · review by ${o.dueOn}` : ""}</span>
           {o.markerIds.length > 0 && (
-            <RecordLink label={`Clips (${o.markerIds.length})`} onOpen={onOpenFilm} />
+            <RecordLink
+              label={`Clips (${o.markerIds.length})`}
+              onOpen={onOpenClip ? () => void openFirstClip(o.markerIds, onOpenClip) : undefined}
+            />
           )}
           <div style={muted}>
             Baseline: {o.baseline || "not recorded"} · Target: {o.target} · Measure: {o.measure}

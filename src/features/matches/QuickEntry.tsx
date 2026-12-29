@@ -5,6 +5,8 @@ import { Button } from "../../ui/Button";
 import { ScoreboardPanel } from "./ScoreboardPanel";
 import { BacklinksPanel } from "../notes/BacklinksPanel";
 import { PageHeader } from "../../ui/blocks";
+import { MapAttempts } from "./MapAttempts";
+import type { ClipTarget } from "../../shell/clipJump";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -16,7 +18,19 @@ const today = () => new Date().toISOString().slice(0, 10);
  * Quick round entry. One click or key press records a round and advances the next round once.
  * Double presses are guarded by a pending flag and by a per-click submission ID.
  */
-export function QuickEntry() {
+export function QuickEntry({
+  onOpenStrategy,
+  onOpenClip,
+  initialMapId,
+  onSelectMap,
+}: {
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  onOpenClip?: ((target: ClipTarget) => void) | undefined;
+  /** The map open when the coach last left this screen, so Back restores it. */
+  initialMapId?: string | null;
+  /** Tells the shell which map is open. */
+  onSelectMap?: ((mapId: string) => void) | undefined;
+} = {}) {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [mapId, setMapId] = useState<string | null>(null);
   const [reply, setReply] = useState<MapReply | null>(null);
@@ -50,8 +64,15 @@ export function QuickEntry() {
   const openMap = async (id: string) => {
     setMapId(id);
     setError(null);
+    onSelectMap?.(id);
     await loadMap(id);
   };
+  // Restore the map the coach had open before following a link away and back.
+  useEffect(() => {
+    if (initialMapId) void openMap(initialMapId);
+    // openMap reads only stable setters and props, so it is safe to leave out of the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMapId]);
 
   const run = async (fn: () => Promise<MapReply>) => {
     if (pendingRef.current) return; // double press while a submission is in flight
@@ -227,6 +248,7 @@ export function QuickEntry() {
           <BacklinksPanel kind="match_map" id={st.mapId} />
           <ScoreboardPanel mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
           {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
+          <MapAttempts mapId={st.mapId} onOpenStrategy={onOpenStrategy} onOpenClip={onOpenClip} />
           <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
         </div>
       )}

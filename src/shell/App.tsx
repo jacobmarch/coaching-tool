@@ -119,6 +119,8 @@ function Workspace() {
   const [navStack, setNavStack] = useState<string[]>([]);
   // Player whose profile a link asked for. The profile screen reads it when it mounts.
   const [profileTarget, setProfileTarget] = useState<string | null>(null);
+  // The match map open in Matches, kept here so Back restores it after a link.
+  const [matchMapId, setMatchMapId] = useState<string | null>(null);
   // The practice plan a link asked for, so Back and links reopen the same plan.
   const [planTarget, setPlanTarget] = useState<string | null>(null);
   // The video open in Film Room, kept here so Back restores it after a link.
@@ -298,6 +300,13 @@ function Workspace() {
     if (profilePlayerId) setProfileTarget(profilePlayerId);
     dispatch({ type: "open", id });
   };
+  /** Opens a clip in Film Room from a link. Back returns to the tab the coach is on now. */
+  const openClipLinked = (target: ClipTarget) => {
+    setNavStack((stack) => pushBack(stack, tabs.activeId));
+    setFilmVideoId(target.videoId);
+    setClipTarget(target);
+    dispatch({ type: "open", id: FILM_ROOM_TAB });
+  };
   const goBack = () => {
     const { stack, target } = popBack(navStack);
     setNavStack(stack);
@@ -469,7 +478,12 @@ function Workspace() {
           ) : tabs.activeId === COMPS_TAB ? (
             <CompositionsScreen />
           ) : tabs.activeId === MATCHES_TAB ? (
-            <QuickEntry />
+            <QuickEntry
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenClip={openClipLinked}
+              initialMapId={matchMapId}
+              onSelectMap={setMatchMapId}
+            />
           ) : tabs.activeId === NOTES_TAB ? (
             <NotesScreen />
           ) : tabs.activeId === ANALYTICS_TAB ? (
@@ -478,7 +492,7 @@ function Workspace() {
             <ProfileScreen
               initialPlayerId={profileTarget}
               onOpenStrategy={(id) => openLinked(id)}
-              onOpenFilm={() => openLinked(FILM_ROOM_TAB)}
+              onOpenClip={openClipLinked}
             />
           ) : tabs.activeId === PRACTICE_TAB ? (
             <PracticeScreen onOpenStrategy={(id) => openLinked(id)} initialPlanId={planTarget} />
@@ -505,12 +519,7 @@ function Workspace() {
               key={tabs.activeId}
               id={tabs.activeId}
               onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
-              onOpenClip={(target) => {
-                setNavStack((stack) => pushBack(stack, tabs.activeId));
-                setFilmVideoId(target.videoId);
-                setClipTarget(target);
-                dispatch({ type: "open", id: FILM_ROOM_TAB });
-              }}
+              onOpenClip={openClipLinked}
               onOpenPractice={(planId) => {
                 setPlanTarget(planId);
                 openLinked(PRACTICE_TAB);

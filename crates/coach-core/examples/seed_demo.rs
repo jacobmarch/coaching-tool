@@ -68,13 +68,13 @@ fn main() {
             .unwrap();
     }
 
-    store
+    let attempt_id = store
         .add_attempt(
             &coach_core::attempts::AttemptInput {
                 strategy_id: sid.clone(),
                 version_id: None,
                 free_label: None,
-                round: None,
+                round: Some((map.clone(), 1)),
                 call_order: 1,
                 kind: "primary".into(),
                 stage_reached: None,
@@ -115,7 +115,7 @@ fn main() {
                 tags: vec!["peek".into()],
                 hero_ours: None,
                 hero_theirs: None,
-                attempt_ids: vec![],
+                attempt_ids: vec![attempt_id.clone()],
                 marker_ids: vec![marker.id.clone()],
                 quality: vec![],
             },
