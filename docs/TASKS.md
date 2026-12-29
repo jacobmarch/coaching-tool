@@ -211,3 +211,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Native checks: palette search and scope label, Home and Settings with seeded data, save-copy dialog byte-identical.
 - Still unverified here: team scope in the native palette (no teams in the scratch profile), Windows packaging and CI for these changes.
 
+## Handoff: T26 finished in code, journeys run (see docs/research/journeys.md)
+
+- Added: draft recovery in the strategy editor (`src/services/draftStore.ts`, banner in `StrategyEditor.tsx`); backup manifest with SHA-256, row counts and asset checks (`backup.rs`, `Manifest`); note, tag and observation search (`search.rs`).
+- Journey 1 fails on duplicate personal strategy: not built. Journey 3 is blocked: YouTube is unreachable. Journeys 2 and 4 are mostly covered by core tests, not run natively. Full results in `docs/research/journeys.md`.
+- Restore to a fresh profile and asset hashes are not verified; the build has no asset files.
+- Backups from before the manifest change cannot be restored and must be remade.
+
