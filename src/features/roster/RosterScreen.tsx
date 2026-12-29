@@ -4,7 +4,7 @@ import { rosterApi, todayIso, type Player, type Role, type RosterEntry, type Sea
 import { Button } from "../../ui/Button";
 import styles from "./RosterScreen.module.css";
 import { PageHeader } from "../../ui/blocks";
-import { RecordLink } from "../../ui/blocks";
+import { EmptyState, RecordLink } from "../../ui/blocks";
 import { Select, DateField } from "../../ui/controls";
 import { Dialog } from "../../ui/dialog";
 import { formatDate } from "../../ui/format";
@@ -148,6 +148,14 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
     <section aria-label="Roster and seasons" className={styles.screen}>
       <PageHeader title="Roster and seasons" subtitle="Teams, their seasons, and who is on each roster." />
       {error && <p role="alert" className={styles.error}>{error}</p>}
+
+      {teams.length === 0 && (
+        <EmptyState
+          title="Start with a team"
+          text="A team has seasons, and each season has its own roster of players. Add your team first."
+          action={<Button variant="primary" onClick={() => setDialog("team")}>New team</Button>}
+        />
+      )}
 
       <div className={styles.row}>
         <div className={styles.panel}>

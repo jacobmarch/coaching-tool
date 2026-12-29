@@ -14,6 +14,7 @@ import { CATEGORY_LABELS } from "../../services/observationApi";
 import { RecordLink } from "../../ui/blocks";
 import { filmApi } from "../../services/filmApi";
 import { Select } from "../../ui/controls";
+import { EmptyState } from "../../ui/blocks";
 
 const fieldStyle = {
   font: "inherit",
@@ -48,9 +49,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function ProfileScreen({
   initialPlayerId,
   onOpenClip,
+  onOpenRoster,
 }: {
   /** A player to show when the screen opens, for example from a link on a marker or roster row. */
   initialPlayerId?: string | null;
+  /** Opens Roster, where players are added. */
+  onOpenRoster?: (() => void) | undefined;
   onOpenStrategy?: ((strategyId: string) => void) | undefined;
   /** Opens a clip in Film Room from an objective. */
   onOpenClip?: ((target: { videoId: string; atMs: number }) => void) | undefined;
@@ -109,7 +113,13 @@ export function ProfileScreen({
           </Select>
         </Field>
       </div>
-      {players.length === 0 && <p style={muted}>Add players in Roster first.</p>}
+      {players.length === 0 && (
+        <EmptyState
+          title="No players yet"
+          text="A profile belongs to a player on a roster. Add players in Roster first, then come back here to rate them."
+          action={onOpenRoster ? <Button variant="primary" onClick={onOpenRoster}>Open Roster</Button> : undefined}
+        />
+      )}
       {error && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{error}</p>}
       {notice && <p role="status" style={{ color: "#a0a7b4", margin: 0 }}>{notice}</p>}
 

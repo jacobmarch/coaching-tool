@@ -27,7 +27,7 @@ import styles from "./PracticeScreen.module.css";
 import { RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
 import { Select, DateField } from "../../ui/controls";
-import { PageHeader } from "../../ui/blocks";
+import { EmptyState, PageHeader } from "../../ui/blocks";
 import { formatDate } from "../../ui/format";
 
 const ATTENDANCE_OPTIONS = ["", "present", "late", "absent", "excused"] as const;
@@ -338,7 +338,13 @@ export function PracticeScreen({
         </Dialog>
 
         {plans === null && <p className={styles.muted}>Loading…</p>}
-        {plans?.length === 0 && <p className={styles.muted}>No practice plans yet.</p>}
+        {plans?.length === 0 && (
+          <EmptyState
+            title="No practice plans yet"
+            text="A practice is a plan for the next session, with goals and drills. Create one, or a template you can reuse."
+            action={<Button variant="primary" onClick={() => setCreating(true)}>New practice or template</Button>}
+          />
+        )}
 
         <h3 className={styles.subheading}>Templates</h3>
         <ul className={styles.list}>

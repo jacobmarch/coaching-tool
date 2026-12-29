@@ -31,12 +31,15 @@ export function StrategyEditor({
   id,
   onOpenBoard,
   onDuplicated,
+  onSaved,
   onOpenClip,
   onOpenPractice,
 }: {
   id: string;
   onOpenBoard?: (id: string) => void;
   onDuplicated?: (copyId: string) => void;
+  /** Called after each successful save, so lists that show the name stay current. */
+  onSaved?: () => void;
   onOpenClip?: ((target: ClipTarget) => void) | undefined;
   onOpenPractice?: ((planId: string) => void) | undefined;
 }) {
@@ -116,6 +119,7 @@ export function StrategyEditor({
         clearDraft(id);
       }
       setStatus(reduceSave({ kind: "saving", revision: saved.revision }, { type: "saveSucceeded", revision: saved.revision }));
+      onSaved?.();
     } catch (e: unknown) {
       dirtyRef.current = true; // keep the text; the user can retry
       const wire = isWireError(e) ? e : { code: "storage" as const, message: "The save did not complete.", retryable: true };

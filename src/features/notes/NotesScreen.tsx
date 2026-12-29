@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { notesApi, type NoteRow } from "../../services/notesApi";
 import { parseMarkdown, type Block, type Inline } from "./markdown";
-import { RecordLink } from "../../ui/blocks";
+import { EmptyState, RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
 import { Select } from "../../ui/controls";
 import { Button } from "../../ui/Button";
@@ -235,7 +235,13 @@ export function NotesScreen({
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, maxWidth: 720 }}>
-        {!selected && <span style={{ color: "#a0a7b4" }}>Choose a note, or create one.</span>}
+        {!selected && (
+          <EmptyState
+            title="No note open"
+            text="Notes hold scouting findings and ideas. Pick one on the left, or start with a note on your next opponent."
+            action={<Button variant="primary" onClick={() => setCreatingNote(true)}>New note</Button>}
+          />
+        )}
         {selected && (
           <>
             <div style={{ color: "#a0a7b4", fontSize: 12 }}>
