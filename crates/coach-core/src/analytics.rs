@@ -238,7 +238,11 @@ pub fn adr(maps: &[DamageFact]) -> AdrReport {
 
 /// Kills per death. `None` with no deaths, shown as an em dash.
 pub fn kd(kills: i64, deaths: i64) -> Option<f64> {
-    (deaths > 0).then(|| kills as f64 / deaths as f64)
+    if deaths > 0 {
+        Some(kills as f64 / deaths as f64)
+    } else {
+        None
+    }
 }
 
 /// (kills + assists) / deaths. `None` with no deaths, and `None` when assists are not recorded:
@@ -251,7 +255,11 @@ pub fn kda(kills: i64, assists: Option<i64>, deaths: i64) -> Option<f64> {
 /// FK / (FK + FD). `None` when there were no opening duels.
 pub fn opening_success(first_kills: i64, first_deaths: i64) -> Option<f64> {
     let total = first_kills + first_deaths;
-    (total > 0).then(|| first_kills as f64 / total as f64)
+    if total > 0 {
+        Some(first_kills as f64 / total as f64)
+    } else {
+        None
+    }
 }
 
 /// Sample standard deviation (n - 1). Needs at least two values.
