@@ -173,7 +173,7 @@ export function FilmRoom({
                 }}
                 style={{ ...field, width: "100%", textAlign: "left", cursor: "pointer", background: selected?.id === v.id ? "#303641" : "#20242c" }}
               >
-                {v.title} <span style={muted}>· {v.mapCount} maps · {v.markerCount} markers</span>
+                {v.title} <span style={muted}>· {v.mapCount} {v.mapCount === 1 ? "map" : "maps"} · {v.markerCount} {v.markerCount === 1 ? "marker" : "markers"}</span>
               </button>
             </li>
           ))}
