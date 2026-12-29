@@ -526,6 +526,61 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE observation ADD COLUMN reconciled_at_ms INTEGER;
         "#,
     },
+    Migration {
+        version: 24,
+        sql: r#"
+        -- Dated assessments on a rubric version. Every criterion of the role is rated once, 1 to 4.
+        CREATE TABLE player_assessment (
+            id             TEXT PRIMARY KEY NOT NULL,
+            player_id      TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            rubric_version TEXT NOT NULL,
+            role           TEXT NOT NULL CHECK (role IN ('duelist', 'controller', 'initiator', 'sentinel', 'flex')),
+            rationale      TEXT NOT NULL DEFAULT '' CHECK (length(rationale) <= 2000),
+            review_on      TEXT NOT NULL CHECK (length(review_on) = 10),
+            created_at_ms  INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX player_assessment_player_idx ON player_assessment (player_id, created_at_ms);
+        CREATE TABLE assessment_rating (
+            assessment_id TEXT NOT NULL REFERENCES player_assessment (id) ON DELETE CASCADE,
+            criterion     TEXT NOT NULL CHECK (length(criterion) BETWEEN 1 AND 64),
+            score         INTEGER NOT NULL CHECK (score BETWEEN 1 AND 4),
+            PRIMARY KEY (assessment_id, criterion)
+        ) STRICT;
+        CREATE TABLE assessment_observation (
+            assessment_id  TEXT NOT NULL REFERENCES player_assessment (id) ON DELETE CASCADE,
+            observation_id TEXT NOT NULL REFERENCES observation (id) ON DELETE RESTRICT,
+            PRIMARY KEY (assessment_id, observation_id)
+        ) STRICT;
+        -- Objectives: baseline, target, measure and drill. Status changes are kept in the event log.
+        CREATE TABLE objective (
+            id            TEXT PRIMARY KEY NOT NULL,
+            player_id     TEXT NOT NULL REFERENCES player (id) ON DELETE RESTRICT,
+            title         TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+            baseline      TEXT NOT NULL DEFAULT '' CHECK (length(baseline) <= 2000),
+            target        TEXT NOT NULL CHECK (length(target) BETWEEN 1 AND 2000),
+            measure       TEXT NOT NULL CHECK (length(measure) BETWEEN 1 AND 2000),
+            due_on        TEXT CHECK (due_on IS NULL OR length(due_on) = 10),
+            drill         TEXT NOT NULL DEFAULT '' CHECK (length(drill) <= 2000),
+            status        TEXT NOT NULL CHECK (status IN ('active', 'completed', 'reopened')),
+            revision      INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX objective_player_idx ON objective (player_id, created_at_ms);
+        CREATE TABLE objective_event (
+            seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+            objective_id TEXT NOT NULL REFERENCES objective (id) ON DELETE CASCADE,
+            status       TEXT NOT NULL CHECK (status IN ('active', 'completed', 'reopened')),
+            note         TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            at_ms        INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE objective_marker (
+            objective_id TEXT NOT NULL REFERENCES objective (id) ON DELETE CASCADE,
+            marker_id    TEXT NOT NULL REFERENCES film_marker (id) ON DELETE CASCADE,
+            PRIMARY KEY (objective_id, marker_id)
+        ) STRICT;
+        "#,
+    },
 ];
 
 impl Store {

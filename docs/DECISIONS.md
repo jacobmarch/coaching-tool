@@ -87,3 +87,11 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 ## D015: Attempt to clip and back
 
 - An attempt lists its linked clips. Opening one moves to the Film Room, selects the video, and seeks once the player responds. "Back to the attempt" returns to the previous tab.
+
+## D016: Development records are versioned and kept apart from measured rates
+
+- Assessments store the rubric version they were scored against (2026.1). A later rubric does not change old assessments.
+- An assessment is a coach's judgement on a 1–4 anchor scale per criterion. It sits beside the measured ADR, ACS and KAST on the profile and never feeds them.
+- Objectives keep an append-only history: every status change records its status, note and time. Reopening adds an event; it does not erase the earlier completion.
+- Linking a clip to an objective stores the marker ID only, the same way observations do.
+- The player-API choice for T17 is explained in D010 (Basis and Not used), as the coordinator asked.

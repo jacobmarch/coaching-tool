@@ -7,6 +7,7 @@ mod commands_attempts;
 mod commands_backup;
 mod commands_board;
 mod commands_comp;
+mod commands_development;
 mod commands_film;
 mod commands_match;
 mod commands_notes;
@@ -67,6 +68,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands_analytics::analytics_summary,
             commands_analytics::analytics_drill,
+            commands_development::rubric_info,
+            commands_development::player_profile,
+            commands_development::assessment_create,
+            commands_development::objective_create,
+            commands_development::objective_update,
+            commands_development::objective_status,
+            commands_development::objective_link_clip,
             commands_film::film_videos_list,
             commands_film::film_video_add,
             commands_film::film_video_rename,

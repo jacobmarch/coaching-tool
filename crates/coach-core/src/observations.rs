@@ -383,6 +383,18 @@ impl Store {
         ids.iter().map(|id| self.observation_row(id)).collect()
     }
 
+    /// Observations that name a player, newest first.
+    pub fn observations_for_player(&self, player_id: &str) -> CoreResult<Vec<ObservationRow>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT o.id FROM observation o JOIN observation_player p ON p.observation_id = o.id
+             WHERE p.player_id = ?1 ORDER BY o.updated_at_ms DESC, o.id",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map(params![player_id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        ids.iter().map(|id| self.observation_row(id)).collect()
+    }
+
     /// Clips (markers) attached to an attempt. This is the step from an attempt to its evidence.
     pub fn clips_for_attempt(&self, attempt_id: &str) -> CoreResult<Vec<Marker>> {
         let mut stmt = self.conn().prepare(

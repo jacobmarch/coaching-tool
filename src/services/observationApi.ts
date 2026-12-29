@@ -38,6 +38,8 @@ export interface ObservationRow extends ObservationInput {
   id: string;
   revision: number;
   updatedAtMs: number;
+  needsReview: boolean;
+  reconciledAtMs: number | null;
 }
 
 export const DEFAULT_TAGS = [

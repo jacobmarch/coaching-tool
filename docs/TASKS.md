@@ -26,7 +26,7 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T18 | partial | Coaching / observations | Migration 22. Observations with players, normalized tags (the brief's defaults plus custom), hero flags per team (unknown allowed), separate design and execution ratings, and evidence links to attempts and Film Room markers in both directions. Film Room has an "Observe" form per clip. Not built: reconciliation after later edits, and an attempt-side jump to its clip in the playbook. |
 | T19 | review (reported rates added) | Analytics / metrics | `analytics.rs`: win/loss with raw, excluded and friendly-hero views, ADR with coverage, K/D, KDA, opening success, sample standard deviation, filters with rolling last-N maps, mistake tag counts. Both golden fixtures pass with exact figures (21 tests in `tests/analytics.rs`). Tauri command `analytics_summary`. Charts and dashboards are T20. |
 | T20 | partial | Analytics / reports | Analytics tab with filters, win and loss by version and map, rates with coverage and estimate labels, mistake tags, and a Records drill-down on each figure. Composition and team breakdowns not yet built. |
-| T21 | partial | Coaching / development | See the T21 handoff below. |
+| T21 | review | Coaching / development | Player profile screen (Profiles tab): measured ADR, ACS and KAST with coverage, observations, coach assessments against rubric 2026.1 (role, 1–4 anchors, rationale, reassess date, linked observations), objectives with status history and clip linking. Core in `development.rs` (5 tests in `tests/development.rs`); migration 24. Map splits in the profile and composition breakdowns are deferred. |
 | T22 to T24, T26, T27 | queued | see brief section 8 | Not started. |
 
 ## Commands that were run
@@ -156,3 +156,12 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Tests: `analytics` 23 (both fixtures exact), `rates_and_reconcile` 9, `film` 11, `observations` 7. Frontend: 140 Vitest tests.
 - Screens: Analytics tab (`src/features/analytics/AnalyticsScreen.tsx`); clip jump (`src/shell/clipJump.ts`, `src/features/playbook/AttemptClips.tsx`).
 - Unverified: playback and seeking in the packaged app (youtube.com refused here); the clip jump and the analytics screen in the native window until checked below.
+
+## Handoff: T20 and T21 (analytics screens, development)
+
+- Migration 24: assessments (with ratings and linked observations), objectives with history and linked clips. Next free migration: **25**.
+- Core: `development.rs` with `RUBRIC_VERSION` 2026.1, `create_assessment` (every criterion once, score 1–4, review date), `create_objective`, `set_objective_status` (each change appends to history), `link_objective_clip`, `list_objectives`. Profile composed in `src-tauri/src/commands_development.rs` from `rate_facts` (player filter), observations, assessments and objectives.
+- Screens: Analytics tab (T20, drill-down and table equivalents) and Profiles tab (`src/features/development/ProfileScreen.tsx`, T21).
+- Checks run locally: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p coach-core`, `cargo build -p coaching-tool`, `npx tsc --noEmit`, `npx vitest run` (142), `npm run build`.
+- Unverified natively: the Profiles screen and the attempt-to-clip jump (not yet run in the window); playback in the packaged app (youtube.com refused here); reconciliation UI (core done, no screen yet).
+- Deferred: map splits in the profile (the rate facts do not carry map names), composition and team breakdowns, dashboards beyond version and map.

@@ -9,6 +9,7 @@ pub mod attempts;
 pub mod backup;
 pub mod composition;
 mod composition_storage;
+pub mod development;
 pub mod error;
 pub mod film;
 pub mod ids;
