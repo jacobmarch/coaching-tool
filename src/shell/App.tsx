@@ -466,6 +466,16 @@ function Workspace() {
           </div>
         </div>
         <main className={styles.main}>
+          {/* Kept mounted while other tabs are open, so the selected session, the open map,
+              unsaved scoreboard text and round drafts survive switching screens. */}
+          <div hidden={tabs.activeId !== MATCHES_TAB}>
+            <QuickEntry
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenClip={openClipLinked}
+              initialMapId={matchMapId}
+              onSelectMap={setMatchMapId}
+            />
+          </div>
           {tabs.activeId === FILM_ROOM_TAB ? (
             <FilmRoom
               target={clipTarget}
@@ -479,14 +489,7 @@ function Workspace() {
             <RosterScreen onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)} />
           ) : tabs.activeId === COMPS_TAB ? (
             <CompositionsScreen />
-          ) : tabs.activeId === MATCHES_TAB ? (
-            <QuickEntry
-              onOpenStrategy={(id) => openLinked(id)}
-              onOpenClip={openClipLinked}
-              initialMapId={matchMapId}
-              onSelectMap={setMatchMapId}
-            />
-          ) : tabs.activeId === NOTES_TAB ? (
+          ) : tabs.activeId === MATCHES_TAB ? null : tabs.activeId === NOTES_TAB ? (
             <NotesScreen
               initialNoteId={noteId}
               onSelectNote={setNoteId}
