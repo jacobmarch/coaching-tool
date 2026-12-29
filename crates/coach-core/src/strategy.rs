@@ -98,4 +98,8 @@ pub struct Strategy {
     pub note_markdown: String,
     /// The composition this plan is built around, if one has been linked.
     pub composition_id: Option<String>,
+    /// The strategy this one was duplicated from, if any.
+    pub copied_from_id: Option<String>,
+    /// The source's revision at the time of the copy.
+    pub copied_from_revision: Option<i64>,
 }

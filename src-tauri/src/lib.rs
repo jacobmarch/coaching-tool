@@ -124,6 +124,7 @@ pub fn run() {
             commands::strategy_get,
             commands::strategy_create,
             commands::strategy_save_draft,
+            commands::strategy_duplicate,
             commands::strategy_publish,
             commands::strategy_versions,
             commands::strategy_restore_version,

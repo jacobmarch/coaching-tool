@@ -651,6 +651,15 @@ pub const MIGRATIONS: &[Migration] = &[
         CREATE INDEX practice_event_plan_idx ON practice_event (plan_id, seq);
         "#,
     },
+    Migration {
+        version: 26,
+        sql: r#"
+        -- A duplicate records where it came from. The source may be deleted later, so no foreign key.
+        ALTER TABLE strategy ADD COLUMN copied_from_id TEXT;
+        ALTER TABLE strategy ADD COLUMN copied_from_revision INTEGER
+            CHECK (copied_from_revision IS NULL OR copied_from_revision >= 1);
+    "#,
+    },
 ];
 
 impl Store {
@@ -726,6 +735,45 @@ impl Store {
         self.get_strategy(&id)
     }
 
+    /// Makes an independent copy of a strategy: its text, its board, and its objective. The copy
+    /// starts at revision 1 with no published versions, and records the source and the source
+    /// revision it was copied from. Changing either afterwards does not affect the other.
+    pub fn duplicate_strategy(&mut self, source: &StrategyId, now_ms: i64) -> CoreResult<Strategy> {
+        let src = self.get_strategy(source)?;
+        let board = self.get_board(source)?;
+        let draft = StrategyDraft {
+            name: format!("{} (copy)", src.summary.name),
+            map: src.summary.map.clone(),
+            side: src.summary.side,
+            objective: src.objective.clone(),
+            note_markdown: src.note_markdown.clone(),
+        }
+        .validated()?;
+        let id = StrategyId::generate();
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO strategy (id, name, map, side, objective, note_markdown,
+                                   revision, created_at_ms, updated_at_ms, copied_from_id, copied_from_revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8, ?9)",
+            params![
+                id.as_str(),
+                draft.name,
+                draft.map,
+                draft.side.as_db_str(),
+                draft.objective,
+                draft.note_markdown,
+                now_ms,
+                source.as_str(),
+                src.summary.revision
+            ],
+        )?;
+        tx.commit()?;
+        if let Some(board) = board {
+            self.save_board(&id, 0, &board.document_json, now_ms)?;
+        }
+        self.get_strategy(&id)
+    }
+
     /// Commits a draft only if the stored revision still equals `expected_revision`.
     /// A mismatch returns `StaleRevision` and writes nothing.
     pub fn save_draft(
@@ -771,7 +819,8 @@ impl Store {
     pub fn get_strategy(&self, id: &StrategyId) -> CoreResult<Strategy> {
         self.conn
             .query_row(
-                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown, composition_id
+                "SELECT id, name, map, side, revision, updated_at_ms, objective, note_markdown, composition_id,
+                        copied_from_id, copied_from_revision
                    FROM strategy WHERE id = ?1",
                 params![id.as_str()],
                 |row| {
@@ -780,6 +829,8 @@ impl Store {
                         objective: row.get(6)?,
                         note_markdown: row.get(7)?,
                         composition_id: row.get(8)?,
+                        copied_from_id: row.get(9)?,
+                        copied_from_revision: row.get(10)?,
                     })
                 },
             )

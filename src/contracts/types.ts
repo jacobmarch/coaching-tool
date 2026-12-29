@@ -26,6 +26,10 @@ export interface Strategy extends StrategySummary {
   noteMarkdown: string;
   /** The linked composition, or null when none is linked. */
   compositionId: string | null;
+  /** The strategy this was duplicated from, or null. */
+  copiedFromId: string | null;
+  /** The source's revision when the copy was made, or null. */
+  copiedFromRevision: number | null;
 }
 
 export interface WireError {

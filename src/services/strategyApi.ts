@@ -15,6 +15,7 @@ export const strategyApi = {
   list: (limit?: number) => invoke<StrategySummary[]>("strategy_list", { limit: limit ?? null }),
   get: (id: string) => invoke<Strategy>("strategy_get", { id }),
   create: (draft: StrategyDraft) => invoke<Strategy>("strategy_create", { draft }),
+  duplicate: (id: string) => invoke<Strategy>("strategy_duplicate", { id }),
   publish: (id: string, expectedRevision: number, label: string) =>
     invoke<{ id: string; versionNo: number; label: string; publishedAtMs: number }>("strategy_publish", { id, expectedRevision, label }),
   versions: (id: string) =>

@@ -11,7 +11,7 @@ import { ProfileScreen } from "../features/development/ProfileScreen";
 import { PracticeScreen } from "../features/practice/PracticeScreen";
 import { ReconciliationScreen } from "../features/observations/ReconciliationScreen";
 import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
-import { STRATEGIES_CHANGED_EVENT } from "./strategyEvents";
+import { STRATEGIES_CHANGED_EVENT, notifyStrategiesChanged } from "./strategyEvents";
 import { KIND_LABELS, searchApi, type SearchHit, type SearchScope } from "../services/searchApi";
 import { rosterApi, type Team } from "../services/rosterApi";
 import { HomeScreen, type HomeTarget } from "../features/home/HomeScreen";
@@ -405,7 +405,15 @@ function Workspace() {
             <BoardView key={tabs.activeId} strategyId={tabs.activeId.slice(BOARD_PREFIX.length)} />
           ) : tabs.activeId ? (
             // Only the active document is mounted. Its editor flushes pending edits on unmount.
-            <StrategyEditor key={tabs.activeId} id={tabs.activeId} onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })} />
+            <StrategyEditor
+              key={tabs.activeId}
+              id={tabs.activeId}
+              onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
+              onDuplicated={(copyId) => {
+                dispatch({ type: "open", id: copyId });
+                notifyStrategiesChanged();
+              }}
+            />
           ) : (
             <p className={styles.muted}>Open a strategy from the playbook, or press Ctrl+N to create one.</p>
           )}

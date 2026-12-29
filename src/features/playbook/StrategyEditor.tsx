@@ -15,7 +15,25 @@ function draftOf(s: Strategy): StrategyDraft {
   return { name: s.name, map: s.map, side: s.side, objective: s.objective, noteMarkdown: s.noteMarkdown };
 }
 
-export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: (id: string) => void }) {
+export function StrategyEditor({
+  id,
+  onOpenBoard,
+  onDuplicated,
+}: {
+  id: string;
+  onOpenBoard?: (id: string) => void;
+  onDuplicated?: (copyId: string) => void;
+}) {
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const duplicate = async () => {
+    setDuplicateError(null);
+    try {
+      const copy = await strategyApi.duplicate(id);
+      onDuplicated?.(copy.id);
+    } catch (e: unknown) {
+      setDuplicateError(isWireError(e) ? e.message : "Could not duplicate the strategy.");
+    }
+  };
   const [loaded, setLoaded] = useState<Strategy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StrategyDraft | null>(null);
@@ -181,11 +199,18 @@ export function StrategyEditor({ id, onOpenBoard }: { id: string; onOpenBoard?: 
           {saveLabel(status)}
         </span>
         <Button onClick={() => onOpenBoard?.(id)}>Open board</Button>
+        <Button onClick={() => void duplicate()}>Duplicate</Button>
         {status.kind === "failed" && status.retryable && (
           <Button onClick={() => { dirtyRef.current = true; void flush(); }}>Retry save</Button>
         )}
       </header>
       {status.kind === "failed" && <p role="alert" className={styles.error}>{status.message}</p>}
+      {duplicateError && <p role="alert" className={styles.error}>{duplicateError}</p>}
+      {loaded.copiedFromRevision !== null && (
+        <p style={{ margin: 0, color: "#a0a7b4", fontSize: 13 }}>
+          Copied from another strategy at its revision {loaded.copiedFromRevision}. Changes here do not affect the original.
+        </p>
+      )}
       <CompositionLink
         strategyId={id}
         map={draft.map}
