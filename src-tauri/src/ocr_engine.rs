@@ -49,12 +49,12 @@ mod windows_impl {
         let stream = InMemoryRandomAccessStream::new()?;
         let writer = DataWriter::CreateDataWriter(&stream)?;
         writer.WriteBytes(png)?;
-        writer.StoreAsync()?.get()?;
-        writer.FlushAsync()?.get()?;
+        writer.StoreAsync()?.join()?;
+        writer.FlushAsync()?.join()?;
         stream.Seek(0)?;
-        let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
-        let bitmap = decoder.GetSoftwareBitmapAsync()?.get()?;
-        let result = engine.RecognizeAsync(&bitmap)?.get()?;
+        let decoder = BitmapDecoder::CreateAsync(&stream)?.join()?;
+        let bitmap = decoder.GetSoftwareBitmapAsync()?.join()?;
+        let result = engine.RecognizeAsync(&bitmap)?.join()?;
         let mut words = Vec::new();
         for line in result.Lines()? {
             for word in line.Words()? {
