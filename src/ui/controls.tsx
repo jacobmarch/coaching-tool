@@ -334,7 +334,10 @@ export function DateField({ value, onChange, disabled, id, className, style, nam
         <span className={parsed ? styles.value : styles.placeholder}>
           {parsed ? parsed.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Pick a date"}
         </span>
-        <span aria-hidden className={styles.calIcon} />
+        <svg aria-hidden className={styles.calIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+          <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+        </svg>
       </button>
       {open && createPortal(
         <div

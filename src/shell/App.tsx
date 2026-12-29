@@ -50,29 +50,29 @@ const SETTINGS_TAB = "settings";
 const NAV_HOME = { id: HOME_TAB, label: "Home", hint: "Next steps and recent work" };
 const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: string }[] }[] = [
   {
-    title: "Record",
+    title: "Play",
+    items: [{ id: MATCHES_TAB, label: "Matches", hint: "Record rounds as they happen" }],
+  },
+  {
+    title: "Review",
     items: [
-      { id: MATCHES_TAB, label: "Matches", hint: "Results, rounds and attempts" },
       { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs, and check items that need review" },
-    ],
-  },
-  {
-    title: "Insights",
-    items: [
       { id: ANALYTICS_TAB, label: "Analytics", hint: "Trends across matches" },
-      { id: PROFILES_TAB, label: "Profiles", hint: "Players and development" },
-      { id: PRACTICE_TAB, label: "Practice", hint: "Plans and drills" },
     ],
   },
   {
-    title: "Library",
+    title: "Practice",
+    items: [{ id: PRACTICE_TAB, label: "Practice", hint: "Plans and drills" }],
+  },
+  {
+    title: "Players",
     items: [
-      { id: NOTES_TAB, label: "Notes", hint: "Scouting notes and ideas" },
       { id: ROSTER_TAB, label: "Roster", hint: "Teams, seasons and players" },
+      { id: PROFILES_TAB, label: "Profiles", hint: "Players and development" },
     ],
   },
   {
-    title: "App",
+    title: "Settings",
     items: [{ id: SETTINGS_TAB, label: "Settings", hint: "Preferences, backups and restore" }],
   },
 ];
@@ -80,6 +80,7 @@ const SCREEN_LABEL: Record<string, string> = Object.fromEntries(
   [NAV_HOME, ...NAV_GROUPS.flatMap((g) => g.items)].map((item) => [item.id, item.label]),
 );
 SCREEN_LABEL[COMPS_TAB] = "Compositions";
+SCREEN_LABEL[NOTES_TAB] = "Notes";
 SCREEN_LABEL[RECONCILE_TAB] = "Needs review";
 SCREEN_LABEL[BACKUP_TAB] = "Backup";
 /** Board tabs use the id `board:<strategy id>`. */
@@ -154,6 +155,17 @@ function Workspace() {
   const [searchScopeValue, setSearchScopeValue] = useState("all");
   const [teams, setTeams] = useState<Team[]>([]);
   const [paletteIndex, setPaletteIndex] = useState(0);
+
+  // Tabs for strategies that no longer exist (deleted, or from an old saved session) are dropped.
+  useEffect(() => {
+    if (strategies === null) return;
+    const known = new Set(strategies.map((x) => x.id));
+    for (const id of tabs.openIds) {
+      if (isScreenId(id)) continue;
+      const strategyId = id.startsWith(BOARD_PREFIX) ? id.slice(BOARD_PREFIX.length) : id;
+      if (!known.has(strategyId)) dispatch({ type: "close", id });
+    }
+  }, [strategies]);
 
   const refresh = async () => {
     try {
@@ -259,7 +271,6 @@ function Workspace() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // createStrategy only uses stable setters and dispatch, so binding once is correct.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Palette entries. An empty query lists strategies; a query searches every kind on the server.
@@ -345,7 +356,7 @@ function Workspace() {
           </div>
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
-              <h2 className={styles.sectionTitle}>Playbook</h2>
+              <h2 className={styles.sectionTitle}>Plan</h2>
               <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
             </div>
             {listError && <p role="alert" className={styles.error}>{listError}</p>}
@@ -361,6 +372,17 @@ function Workspace() {
                 >
                   <span className={styles.itemName}>Compositions</span>
                   <span className={styles.itemMeta}>Agent comps and imports</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === NOTES_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: NOTES_TAB })}
+                >
+                  <span className={styles.itemName}>Notes</span>
+                  <span className={styles.itemMeta}>Scouting notes and ideas</span>
                 </button>
               </li>
               {strategies?.map((s) => (
@@ -542,11 +564,7 @@ function Workspace() {
           ) : tabs.activeId === HOME_TAB ? (
             <HomeScreen
               onCreateStrategy={() => void createStrategy()}
-              onOpen={(target: HomeTarget) => {
-                if (target.kind === "strategy") dispatch({ type: "open", id: target.id });
-                else if (target.kind === "practice") dispatch({ type: "open", id: PRACTICE_TAB });
-                else dispatch({ type: "open", id: PROFILES_TAB });
-              }}
+              onOpen={(target: HomeTarget) => dispatch({ type: "open", id: target.id })}
             />
           ) : tabs.activeId === SETTINGS_TAB ? (
             <SettingsScreen onOpenBackup={() => dispatch({ type: "open", id: BACKUP_TAB })} />

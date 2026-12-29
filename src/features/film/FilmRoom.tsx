@@ -12,6 +12,7 @@ import type { ClipTarget } from "../../shell/clipJump";
 import { PageHeader, EmptyState } from "../../ui/blocks";
 import { RecordLink } from "../../ui/blocks";
 import { Select } from "../../ui/controls";
+import { reconciliationApi } from "../../services/observationApi";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
@@ -50,6 +51,10 @@ export function FilmRoom({
   /** Tells the shell which video is selected, so it survives leaving this screen. */
   onSelectVideo?: ((videoId: string | null) => void) | undefined;
 } = {}) {
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
+  useEffect(() => {
+    reconciliationApi.needingReview().then((rows) => setReviewCount(rows.length)).catch(() => setReviewCount(null));
+  }, []);
   const [strategyNames, setStrategyNames] = useState<Record<string, string>>({});
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -138,7 +143,7 @@ export function FilmRoom({
         <PageHeader
           title="Film Room"
           subtitle="Watch a video, mark moments and link them to players and strategies."
-          action={onOpenReview ? <Button onClick={onOpenReview}>Needs review</Button> : undefined}
+          action={onOpenReview ? <Button onClick={onOpenReview}>{reviewCount === null ? "Needs review" : `Needs review (${reviewCount})`}</Button> : undefined}
         />
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Video address</span>

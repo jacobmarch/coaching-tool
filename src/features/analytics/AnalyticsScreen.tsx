@@ -16,7 +16,7 @@ import {
 } from "../../services/analyticsApi";
 import { DateField, Select } from "../../ui/controls";
 
-const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
+const field = { font: "inherit", padding: "6px 10px", minHeight: 34, boxSizing: "border-box", fontSize: 14, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
 const cell = { padding: "4px 8px", borderBottom: "1px solid #303641", textAlign: "left" as const, verticalAlign: "top" as const };
 
@@ -197,16 +197,16 @@ export function AnalyticsScreen() {
         <>
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Win and loss</h2>
           <p style={muted}>
-            {summary.winLoss.wins} wins, {summary.winLoss.losses} losses from {summary.winLoss.completed} completed attempts.
+            {summary.winLoss.wins} {summary.winLoss.wins === 1 ? "win" : "wins"}, {summary.winLoss.losses} {summary.winLoss.losses === 1 ? "loss" : "losses"} from {summary.winLoss.completed} completed {summary.winLoss.completed === 1 ? "attempt" : "attempts"}.
           </p>
           {winTable([
             ["All versions combined", summary.winLoss, null],
           ])}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <Button onClick={() => showRecords("Raw wins", "rawWins")}>Raw wins</Button>
-            <Button onClick={() => showRecords("Raw losses", "rawLosses")}>Raw losses</Button>
-            <Button onClick={() => showRecords("Flagged", "flagged")}>Flagged (hero plays)</Button>
-            <Button onClick={() => showRecords("Friendly hero wins", "friendlyHeroWins")}>Friendly hero wins</Button>
+            <Button onClick={() => showRecords("Wins", "rawWins")}>Wins</Button>
+            <Button onClick={() => showRecords("Losses", "rawLosses")}>Losses</Button>
+            <Button onClick={() => showRecords("Flagged", "flagged")}>Hero plays</Button>
+            <Button onClick={() => showRecords("Friendly hero wins", "friendlyHeroWins")}>Hero wins</Button>
             <Button onClick={() => showRecords("Execution mistakes", "executionMistakes")}>Execution mistakes</Button>
             <Button onClick={() => showRecords("Unfinished", "unfinished")}>Unfinished</Button>
           </div>

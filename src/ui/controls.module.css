@@ -62,10 +62,9 @@
   transform: translateY(2px) rotate(225deg);
 }
 .calIcon {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  border: 1.6px solid var(--text-secondary);
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
   transform: none;
 }
 
