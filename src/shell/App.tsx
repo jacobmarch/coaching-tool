@@ -4,6 +4,7 @@ import { isWireError, strategyApi } from "../services/strategyApi";
 import { StrategyEditor } from "../features/playbook/StrategyEditor";
 import { Button } from "../ui/Button";
 import { initialTabs, reduceTabs } from "./tabs";
+import { popBack, pushBack } from "./navigation";
 import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
 import { AnalyticsScreen } from "../features/analytics/AnalyticsScreen";
@@ -114,6 +115,12 @@ function Workspace() {
     activeId: saved.activeId,
   }));
   const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
+  // Tabs the coach came from through links, most recent last. Back returns to the top entry.
+  const [navStack, setNavStack] = useState<string[]>([]);
+  // Player whose profile a link asked for. The profile screen reads it when it mounts.
+  const [profileTarget, setProfileTarget] = useState<string | null>(null);
+  // The video open in Film Room, kept here so Back restores it after a link.
+  const [filmVideoId, setFilmVideoId] = useState<string | null>(null);
   // A clip opened from an attempt: the target to seek to, and the tab to return to.
   const [clipTarget, setClipTarget] = useState<ClipTarget | null>(null);
   const [returnTab, setReturnTab] = useState<string | null>(null);
@@ -282,6 +289,19 @@ function Workspace() {
           open: () => openHit(hit),
         }));
 
+  /** Opens a record from a link. Back returns to the tab the coach is on now. */
+  const openLinked = (id: string, profilePlayerId?: string) => {
+    setNavStack((stack) => pushBack(stack, tabs.activeId));
+    if (profilePlayerId) setProfileTarget(profilePlayerId);
+    dispatch({ type: "open", id });
+  };
+  const goBack = () => {
+    const { stack, target } = popBack(navStack);
+    setNavStack(stack);
+    if (target) dispatch({ type: "open", id: target });
+  };
+  const backTarget = navStack[navStack.length - 1] ?? null;
+
   const titleOf = (id: string) =>
     SCREEN_LABEL[id] ??
     (id.startsWith(BOARD_PREFIX)
@@ -401,6 +421,11 @@ function Workspace() {
           >
             {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
           </Button>
+          {backTarget && (
+            <Button onClick={goBack} style={{ whiteSpace: "nowrap" }}>
+              ← Back to {titleOf(backTarget)}
+            </Button>
+          )}
           <div className={styles.tabList} role="tablist" aria-label="Open tabs">
           {tabs.openIds.length === 0 && <span className={styles.tabHint}>Open a screen or strategy from the sidebar</span>}
           {tabs.openIds.map((id) => (
@@ -431,9 +456,13 @@ function Workspace() {
             <FilmRoom
               target={clipTarget}
               onReturn={returnTab ? () => dispatch({ type: "activate", id: returnTab }) : undefined}
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)}
+              initialVideoId={filmVideoId}
+              onSelectVideo={setFilmVideoId}
             />
           ) : tabs.activeId === ROSTER_TAB ? (
-            <RosterScreen />
+            <RosterScreen onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)} />
           ) : tabs.activeId === COMPS_TAB ? (
             <CompositionsScreen />
           ) : tabs.activeId === MATCHES_TAB ? (
@@ -443,9 +472,13 @@ function Workspace() {
           ) : tabs.activeId === ANALYTICS_TAB ? (
             <AnalyticsScreen />
           ) : tabs.activeId === PROFILES_TAB ? (
-            <ProfileScreen />
+            <ProfileScreen
+              initialPlayerId={profileTarget}
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenFilm={() => openLinked(FILM_ROOM_TAB)}
+            />
           ) : tabs.activeId === PRACTICE_TAB ? (
-            <PracticeScreen />
+            <PracticeScreen onOpenStrategy={(id) => openLinked(id)} />
           ) : tabs.activeId === HOME_TAB ? (
             <HomeScreen
               onCreateStrategy={() => void createStrategy()}

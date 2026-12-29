@@ -4,11 +4,12 @@ import { rosterApi, todayIso, type Player, type Role, type RosterEntry, type Sea
 import { Button } from "../../ui/Button";
 import styles from "./RosterScreen.module.css";
 import { PageHeader } from "../../ui/blocks";
+import { RecordLink } from "../../ui/blocks";
 
 const ROLES: Role[] = ["starter", "substitute", "benched"];
 const message = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 
-export function RosterScreen() {
+export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: string) => void) | undefined } = {}) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamId, setTeamId] = useState<string | null>(null);
   const [seasons, setSeasons] = useState<Season[]>([]);
@@ -189,7 +190,10 @@ export function RosterScreen() {
                   </td>
                   <td>{r.membership.role}</td>
                   <td>{r.membership.startOn}</td>
-                  <td><Button onClick={() => void onRemove(r)}>End place today</Button></td>
+                  <td>
+                    <RecordLink label="Profile" onOpen={onOpenProfile ? () => onOpenProfile(r.membership.playerId) : undefined} />
+                    <Button onClick={() => void onRemove(r)}>End place today</Button>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -6,9 +6,11 @@ import { Button } from "../../ui/Button";
 import { filmApi, type Marker, type MapSegment, type VideoRow } from "../../services/filmApi";
 import { matchApi, type SessionRow } from "../../services/matchApi";
 import { rosterApi, type Player } from "../../services/rosterApi";
+import { strategyApi } from "../../services/strategyApi";
 import { ObservationForm } from "./ObservationForm";
 import type { ClipTarget } from "../../shell/clipJump";
 import { PageHeader, EmptyState } from "../../ui/blocks";
+import { RecordLink } from "../../ui/blocks";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
@@ -26,12 +28,30 @@ function errorText(e: unknown): string {
 export function FilmRoom({
   target,
   onReturn,
+  onOpenStrategy,
+  onOpenProfile,
+  initialVideoId,
+  onSelectVideo,
 }: {
   /** A clip the coach opened from an attempt. The matching video is selected and sought to. */
   target?: ClipTarget | null;
   /** Returns to the tab the coach came from. */
   onReturn?: (() => void) | undefined;
+  /** Opens a strategy from a marker. */
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  /** Opens a player's profile from a marker. */
+  onOpenProfile?: ((playerId: string) => void) | undefined;
+  /** The video that was selected when the coach last left, so Back can restore it. */
+  initialVideoId?: string | null;
+  /** Tells the shell which video is selected, so it survives leaving this screen. */
+  onSelectVideo?: ((videoId: string | null) => void) | undefined;
 } = {}) {
+  const [strategyNames, setStrategyNames] = useState<Record<string, string>>({});
+  const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    void strategyApi.list().then((list) => setStrategyNames(Object.fromEntries(list.map((s) => [s.id, s.name])))).catch(() => undefined);
+    void rosterApi.listPlayers().then((list) => setPlayerNames(Object.fromEntries(list.map((p) => [p.id, p.displayName])))).catch(() => undefined);
+  }, []);
   const [videos, setVideos] = useState<VideoRow[]>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<VideoRow | null>(null);
@@ -53,6 +73,22 @@ export function FilmRoom({
     void loadVideos();
   }, [loadVideos]);
 
+  // Restore the video the coach had open before following a link away and back.
+  useEffect(() => {
+    if (initialVideoId && !selected) {
+      const match = videos.find((v) => v.id === initialVideoId);
+      if (match) setSelected(match);
+    }
+    // Only when the library loads; a later change of selection is the coach's own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videos]);
+
+  // Report the selection to the shell whenever the coach changes it.
+  const reportSelection = useCallback((v: VideoRow | null) => {
+    setSelected(v);
+    onSelectVideo?.(v ? v.id : null);
+  }, [onSelectVideo]);
+
   // Opening a clip selects its video. The detail view seeks once its player is ready.
   const [seekTo, setSeekTo] = useState<{ videoId: string; atMs: number } | null>(null);
   useEffect(() => {
@@ -63,7 +99,7 @@ export function FilmRoom({
       .then((all) => {
         const v = all.find((row) => row.id === target.videoId);
         if (v) {
-          setSelected(v);
+          reportSelection(v);
           setPlayerStatus("loading");
         } else {
           setError("That video is no longer in the library.");
@@ -84,7 +120,7 @@ export function FilmRoom({
       setAddress("");
       setNewTitle("");
       setAddError(null);
-      setSelected(row);
+      reportSelection(row);
       setPlayerStatus("loading");
       await loadVideos();
     } catch (e) {
@@ -119,7 +155,7 @@ export function FilmRoom({
                 type="button"
                 aria-current={selected?.id === v.id ? "true" : undefined}
                 onClick={() => {
-                  setSelected(v);
+                  reportSelection(v);
                   setPlayerStatus("loading");
                 }}
                 style={{ ...field, width: "100%", textAlign: "left", cursor: "pointer", background: selected?.id === v.id ? "#303641" : "#20242c" }}
@@ -137,9 +173,13 @@ export function FilmRoom({
             video={selected}
             initialSeekMs={seekTo && seekTo.videoId === selected.id ? seekTo.atMs : null}
             onReturn={onReturn}
+            strategyNames={strategyNames}
+            playerNames={playerNames}
+            onOpenStrategy={onOpenStrategy}
+            onOpenProfile={onOpenProfile}
             onChanged={loadVideos}
             onRemoved={() => {
-              setSelected(null);
+              reportSelection(null);
               void loadVideos();
             }}
             playerStatus={playerStatus}
@@ -157,12 +197,20 @@ function VideoDetail({
   video,
   initialSeekMs,
   onReturn,
+  strategyNames,
+  playerNames,
+  onOpenStrategy,
+  onOpenProfile,
   onChanged,
   onRemoved,
   playerStatus,
   onPlayerStatus,
 }: {
   video: VideoRow;
+  strategyNames: Record<string, string>;
+  playerNames: Record<string, string>;
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  onOpenProfile?: ((playerId: string) => void) | undefined;
   onChanged: () => void;
   onRemoved: () => void;
   playerStatus: "loading" | "responding" | "silent";
@@ -384,6 +432,18 @@ function VideoDetail({
             {m.tags.map((t) => (
               <span key={t} style={{ ...muted, border: "1px solid #303641", borderRadius: 6, padding: "0 6px" }}>{t}</span>
             ))}
+            {m.strategyId && (
+              <RecordLink
+                label={`Strategy: ${strategyNames[m.strategyId] ?? "open"}`}
+                onOpen={onOpenStrategy ? () => onOpenStrategy(m.strategyId as string) : undefined}
+              />
+            )}
+            {m.playerId && (
+              <RecordLink
+                label={`Player: ${playerNames[m.playerId] ?? "open"}`}
+                onOpen={onOpenProfile ? () => onOpenProfile(m.playerId as string) : undefined}
+              />
+            )}
             <button type="button" onClick={() => {
               setEditing(m);
               setAtText(formatClock(m.atMs));

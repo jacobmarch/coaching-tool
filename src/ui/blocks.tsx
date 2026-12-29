@@ -37,3 +37,15 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     </label>
   );
 }
+
+/**
+ * A button that opens a related record (a strategy, player profile, clip or screen).
+ * Renders as a text-styled control so it reads as a link, but stays a button for keyboard use.
+ */
+export function RecordLink({ label, onOpen, disabled }: { label: string; onOpen?: (() => void) | undefined; disabled?: boolean | undefined }) {
+  return (
+    <button type="button" className={styles.recordLink} onClick={onOpen} disabled={disabled || !onOpen}>
+      {label}
+    </button>
+  );
+}

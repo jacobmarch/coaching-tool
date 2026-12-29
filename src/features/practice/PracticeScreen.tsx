@@ -24,6 +24,7 @@ import {
   totalMinutes,
 } from "./practice";
 import styles from "./PracticeScreen.module.css";
+import { RecordLink } from "../../ui/blocks";
 
 const ATTENDANCE_OPTIONS = ["", "present", "late", "absent", "excused"] as const;
 
@@ -53,7 +54,7 @@ function blankActivity(seq: number): ActivityRow {
   };
 }
 
-export function PracticeScreen() {
+export function PracticeScreen({ onOpenStrategy }: { onOpenStrategy?: ((strategyId: string) => void) | undefined } = {}) {
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PlanDetail | null>(null);
@@ -450,6 +451,9 @@ export function PracticeScreen() {
                           <option key={s.id} value={s.id}>{s.name}</option>
                         ))}
                       </select>
+                      {r.strategyId && (
+                        <RecordLink label="Open strategy" onOpen={onOpenStrategy ? () => onOpenStrategy(r.strategyId as string) : undefined} />
+                      )}
                       <select
                         aria-label={`Activity ${i + 1} clip`}
                         value={r.markerId ?? ""}

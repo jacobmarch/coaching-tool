@@ -11,6 +11,7 @@ import {
   type RubricInfo,
 } from "../../services/developmentApi";
 import { CATEGORY_LABELS } from "../../services/observationApi";
+import { RecordLink } from "../../ui/blocks";
 
 const fieldStyle = {
   font: "inherit",
@@ -42,7 +43,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * Player profile. Measured rates come from the analytics and sit apart from the coach's assessments,
  * so a rating never reads as a statistic. Objectives keep their history when their status changes.
  */
-export function ProfileScreen() {
+export function ProfileScreen({
+  initialPlayerId,
+  onOpenFilm,
+}: {
+  /** A player to show when the screen opens, for example from a link on a marker or roster row. */
+  initialPlayerId?: string | null;
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  onOpenFilm?: (() => void) | undefined;
+} = {}) {
   const [players, setPlayers] = useState<Player[]>([]);
   const [playerId, setPlayerId] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -71,6 +80,13 @@ export function ProfileScreen() {
     setError(null);
     if (id) void load(id);
   };
+
+  // A link can ask for a specific player. Show that player once the list is available.
+  useEffect(() => {
+    if (initialPlayerId) choose(initialPlayerId);
+    // choose only reads stable setters and load, so it is safe to leave out of the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPlayerId]);
 
   const fail = (e: unknown) => {
     setNotice(null);
@@ -166,6 +182,7 @@ export function ProfileScreen() {
             <h2 style={{ fontSize: 14, margin: 0 }}>Objectives</h2>
             <ObjectiveList
               objectives={profile.objectives}
+              onOpenFilm={onOpenFilm}
               onChanged={() => {
                 setNotice("Objective updated.");
                 void load(playerId);
@@ -285,9 +302,11 @@ function AssessmentForm({
 
 function ObjectiveList({
   objectives,
+  onOpenFilm,
   onChanged,
   onError,
 }: {
+  onOpenFilm?: (() => void) | undefined;
   objectives: ObjectiveRow[];
   onChanged: () => void;
   onError: (e: unknown) => void;
@@ -310,6 +329,9 @@ function ObjectiveList({
       {objectives.map((o) => (
         <li key={o.id}>
           <strong>{o.title}</strong> <span style={muted}>· {o.status}{o.dueOn ? ` · review by ${o.dueOn}` : ""}</span>
+          {o.markerIds.length > 0 && (
+            <RecordLink label={`Clips (${o.markerIds.length})`} onOpen={onOpenFilm} />
+          )}
           <div style={muted}>
             Baseline: {o.baseline || "not recorded"} · Target: {o.target} · Measure: {o.measure}
             {o.drill ? ` · Drill: ${o.drill}` : ""}
