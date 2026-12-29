@@ -290,7 +290,7 @@ Compared each ticket and brief section against the code and the native checks. "
 | T20 analytics reports | Met | Performance on the 5,000-strategy dataset not checked. |
 | T21 development | Met | Core and screen tested. |
 | T22 practice | Met | Attendance and goals now checked natively in journey 4. |
-| T23 screenshot OCR | Not started | Next, after this table is merged. |
+| T23 screenshot OCR | Partly met | Windows text recognition behind the OCR trait, a button in the scoreboard import panel, and the text goes only into the preview. Header words that are dropped are filled from the standard order when exactly one standard header fits; otherwise the coach names the columns. The synthetic fixtures (standard and reordered) pass the whole path on the Windows CI runner. Open: real screenshots, accuracy beyond the fixtures. |
 | T24 | Queued | Not started. |
 | T25 backup | Partly met | Restore to a fresh profile through the installer and a Windows run not done. |
 | T26 | Partly met | Finished in code; see journeys in `docs/research/journeys.md`. Full checks pending CI. |
@@ -300,3 +300,14 @@ Compared each ticket and brief section against the code and the native checks. "
 | Brief 7, analytics | Met | Golden fixtures pass. Dataset performance open. |
 | Brief 8, delegation and integration | Not applicable | Ledger and worker rules used; no separate integration gap. |
 | Brief 9, release contract | Not met | Windows installer run on real hardware, performance report and full CI gates still pending. |
+
+### Final state after the screenshot and release work (2026-12-29)
+
+What only a real Windows PC or real screenshots can confirm:
+
+- The installer on a clean Windows PC: install, first launch, and the first panel time (measured here only on Linux with the release binary).
+- Memory on Windows: the app's own share was 164 MB here, against a 150 MB target, and WebKit's share is different on WebView2.
+- Screenshot reading on real scoreboards: the reader was checked only on two synthetic images, where data cells were exact and dropped header words were filled from the standard order. Real screenshots may need different font sizes, crops or column names.
+- Film Room playback on the packaged app: youtube.com is unreachable from the container.
+- Release-build leak check: the 20-cycle runs were not a clean test (first set on the wrong screens, second set peaked on first visits).
+- Layouts at 1280×720 and 1920×1080 and the 125/150% scaling checks: wait for the redesign.
