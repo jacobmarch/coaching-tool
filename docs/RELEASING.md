@@ -26,7 +26,7 @@ Settings → Updates.
    - `TAURI_SIGNING_PRIVATE_KEY`: the full contents of `coaching-workspace.key`
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password from step 1
 
-5. Tag and push the first release from `main`: `git tag v0.2.0` then `git push origin v0.2.0`.
+5. Tag and push the first release from a commit that contains this workflow, such as the tip of `claude/project-thread-ekut92` once PR #4 is merged into it: `git tag v0.2.0` then `git push origin v0.2.0`. `main` does not have this workflow yet, so a tag on `main` would not start a release.
    The release job fails with a clear message if a secret is missing.
 
 6. Install the `.exe` from that release once, over the current app. Builds made before the public key
