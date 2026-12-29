@@ -324,7 +324,6 @@ function Workspace() {
                   <li key={item.id}>
                     <button
                       type="button"
-                      title={item.hint}
                       className={styles.item}
                       aria-current={tabs.activeId === item.id ? "true" : undefined}
                       onClick={() => dispatch({ type: "open", id: item.id })}

@@ -3,6 +3,7 @@ import { isWireError } from "../../services/strategyApi";
 import { rosterApi, todayIso, type Player, type Role, type RosterEntry, type Season, type Team } from "../../services/rosterApi";
 import { Button } from "../../ui/Button";
 import styles from "./RosterScreen.module.css";
+import { PageHeader } from "../../ui/blocks";
 
 const ROLES: Role[] = ["starter", "substitute", "benched"];
 const message = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
@@ -137,7 +138,7 @@ export function RosterScreen() {
 
   return (
     <section aria-label="Roster and seasons" className={styles.screen}>
-      <h1 className={styles.title}>Roster and seasons</h1>
+      <PageHeader title="Roster and seasons" subtitle="Teams, their seasons, and who is on each roster." />
       {error && <p role="alert" className={styles.error}>{error}</p>}
 
       <div className={styles.row}>

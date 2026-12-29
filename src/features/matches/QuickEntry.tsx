@@ -4,6 +4,7 @@ import { matchApi, MISTAKE_TAGS, newOpId, type MapReply, type Outcome, type Roun
 import { Button } from "../../ui/Button";
 import { ScoreboardPanel } from "./ScoreboardPanel";
 import { BacklinksPanel } from "../notes/BacklinksPanel";
+import { PageHeader } from "../../ui/blocks";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -150,7 +151,7 @@ export function QuickEntry() {
 
   return (
     <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
-      <h1 style={{ fontSize: 18, margin: 0 }}>Matches</h1>
+      <PageHeader title="Matches" subtitle="Record each round as it happens. Each map keeps its own score." />
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
 
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>

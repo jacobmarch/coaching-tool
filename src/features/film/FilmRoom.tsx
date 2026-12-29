@@ -8,6 +8,7 @@ import { matchApi, type SessionRow } from "../../services/matchApi";
 import { rosterApi, type Player } from "../../services/rosterApi";
 import { ObservationForm } from "./ObservationForm";
 import type { ClipTarget } from "../../shell/clipJump";
+import { PageHeader, EmptyState } from "../../ui/blocks";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
@@ -94,7 +95,7 @@ export function FilmRoom({
   return (
     <section aria-label="Film Room" style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, width: 300 }}>
-        <h1 style={{ fontSize: 18, margin: 0 }}>Film Room</h1>
+        <PageHeader title="Film Room" subtitle="Watch a video, mark moments and link them to players and strategies." />
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Video address</span>
           <input value={address} onChange={(e) => setAddress(e.target.value)} style={field} />
@@ -145,7 +146,7 @@ export function FilmRoom({
             onPlayerStatus={setPlayerStatus}
           />
         ) : (
-          <p style={muted}>Choose a video to see its maps and markers.</p>
+          <EmptyState title="No video selected" text="Add a video with its link on the left, or pick one from the library. Its maps and markers appear here." />
         )}
       </div>
     </section>
