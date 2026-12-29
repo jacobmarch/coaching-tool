@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { scoreboardApi, type BatchRow, type CommitReport, type Conflict, type Field, type PlayerMatch, type Preview, type ResolvedLine, type ScoreLine, type StatView } from "../../services/scoreboardApi";
 import { rosterApi } from "../../services/rosterApi";
 import { Select } from "../../ui/controls";
+import { Button } from "../../ui/Button";
 
 const FIELD_OPTIONS: { value: Field | ""; label: string }[] = [
   { value: "", label: "ignore column" },
@@ -349,8 +350,8 @@ export function ScoreboardPanel({
         <textarea aria-label="Scoreboard text" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       <div>
-        <button type="button" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</button>{" "}
-        <button type="button" onClick={() => void readScreenshot()}>Read a screenshot (PNG)</button>
+        <Button variant="primary" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</Button>{" "}
+        <Button onClick={() => void readScreenshot()}>Read a screenshot (PNG)</Button>
       </div>
 
       {preview && (

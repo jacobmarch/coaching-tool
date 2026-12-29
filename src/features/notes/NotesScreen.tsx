@@ -44,6 +44,7 @@ function renderBlock(b: Block, key: number) {
   return <p key={key} style={{ margin: "4px 0" }}>{b.inlines.map(renderInline)}</p>;
 }
 
+const NOTE_PAGE = 100;
 const splitTags = (raw: string) => raw.split(",").map((t) => t.trim()).filter(Boolean);
 
 function errText(e: unknown): string {
@@ -84,19 +85,31 @@ export function NotesScreen({
   const [edit, setEdit] = useState({ title: "", body: "", tags: "" });
   const [showArchived, setShowArchived] = useState(false);
 
-  const load = async () => {
+  // The list is loaded in pages. Search and tag filters run in the database, so each page is
+  // taken from every matching note.
+  const [pageSize, setPageSize] = useState(NOTE_PAGE);
+  const loadPage = async (size: number) => {
     try {
-      setNotes(await notesApi.list(query || null, tag || null, showArchived));
+      setNotes(await notesApi.list(query || null, tag || null, showArchived, size));
     } catch (e: unknown) {
       setError(errText(e));
     }
   };
 
   useEffect(() => {
-    void load();
+    setPageSize(NOTE_PAGE);
+    void loadPage(NOTE_PAGE);
     // Reload when the search or tag filter changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, tag, showArchived]);
+
+  const load = () => loadPage(pageSize);
+  const hasMore = notes.length >= pageSize;
+  const showMore = () => {
+    const next = pageSize + NOTE_PAGE;
+    setPageSize(next);
+    void loadPage(next);
+  };
 
   const selected = notes.find((n) => n.id === selectedId) ?? null;
 
@@ -113,6 +126,7 @@ export function NotesScreen({
     if (!initialNoteId || selectedId) return;
     const n = notes.find((x) => x.id === initialNoteId);
     if (n) choose(n);
+    else if (hasMore) showMore();
     // choose only reads the notes list and sets local state, so it is safe to leave out of the dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes]);
@@ -203,6 +217,7 @@ export function NotesScreen({
               {n.archived ? " (archived)" : ""}
             </button>
           ))}
+          {hasMore && <Button onClick={showMore}>Load more notes</Button>}
         </div>
         <Dialog open={creatingNote} title="New note" onClose={() => setCreatingNote(false)}>
         <fieldset style={{ border: "none", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>

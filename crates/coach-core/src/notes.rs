@@ -302,6 +302,18 @@ impl Store {
         tag: Option<&str>,
         include_archived: bool,
     ) -> CoreResult<Vec<NoteRow>> {
+        self.list_notes_page(query, tag, include_archived, None)
+    }
+
+    /// Lists one page of notes, newest first. The search and tag filters run in SQL, so a page
+    /// is taken from every matching note, not only the notes already loaded.
+    pub fn list_notes_page(
+        &self,
+        query: Option<&str>,
+        tag: Option<&str>,
+        include_archived: bool,
+        page: Option<(i64, i64)>,
+    ) -> CoreResult<Vec<NoteRow>> {
         let mut sql = String::from("SELECT id FROM note WHERE 1 = 1");
         if !include_archived {
             sql.push_str(" AND archived_at_ms IS NULL");
@@ -325,6 +337,9 @@ impl Store {
             ));
         }
         sql.push_str(" ORDER BY updated_at_ms DESC, id");
+        if let Some((limit, offset)) = page {
+            sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
+        }
         let mut stmt = self.conn().prepare(&sql)?;
         let ids = stmt
             .query_map(rusqlite::params_from_iter(args.iter()), |r| {
