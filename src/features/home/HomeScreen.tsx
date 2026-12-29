@@ -3,6 +3,7 @@ import { isWireError, strategyApi } from "../../services/strategyApi";
 import type { StrategySummary } from "../../contracts/types";
 import { practiceApi, type PlanSummary, type DueGoal } from "../../services/practiceApi";
 import { Button } from "../../ui/Button";
+import { formatDate } from "../../ui/format";
 
 export type HomeTarget =
   | { kind: "strategy"; id: string }
@@ -65,7 +66,7 @@ export function HomeScreen({
           {practices?.map((p) => (
             <li key={p.id}>
               <button type="button" onClick={() => onOpen({ kind: "practice" })} style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", padding: "4px 0", textAlign: "left" }}>
-                {p.title} <span style={{ color: "#a0a7b4" }}>· {p.playedOn ?? "No date"} · {p.status === "completed" ? "Completed" : "Planned"}</span>
+                {p.title} <span style={{ color: "#a0a7b4" }}>· {p.playedOn ? formatDate(p.playedOn) : "No date"} · {p.status === "completed" ? "Completed" : "Planned"}</span>
               </button>
             </li>
           ))}

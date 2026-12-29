@@ -6,6 +6,8 @@ import styles from "./RosterScreen.module.css";
 import { PageHeader } from "../../ui/blocks";
 import { RecordLink } from "../../ui/blocks";
 import { Select, DateField } from "../../ui/controls";
+import { Dialog } from "../../ui/dialog";
+import { formatDate } from "../../ui/format";
 
 const ROLES: Role[] = ["starter", "substitute", "benched"];
 const message = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
@@ -122,6 +124,10 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
       refreshRoster();
     }, "Could not end this place. Check the start date.");
 
+  const [dialog, setDialog] = useState<null | "team" | "season" | "player">(null);
+  const [renaming, setRenaming] = useState<Player | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+
   const onRename = (player: Player, name: string) =>
     guard(async () => {
       await rosterApi.renamePlayer(player.id, name);
@@ -153,10 +159,16 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
           </label>
-          <form onSubmit={onAddTeam} className={styles.inline}>
-            <input aria-label="New team name" placeholder="New team" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />
-            <Button type="submit" disabled={!newTeam.trim()}>Add team</Button>
-          </form>
+          <Button onClick={() => setDialog("team")}>New team</Button>
+          <Dialog open={dialog === "team"} title="New team" onClose={() => setDialog(null)}>
+            <form onSubmit={(e) => { setDialog(null); onAddTeam(e); }} className={styles.dialogForm}>
+              <label className={styles.field}>
+                <span>Team name</span>
+                <input value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />
+              </label>
+              <Button type="submit" variant="primary" disabled={!newTeam.trim()}>Add team</Button>
+            </form>
+          </Dialog>
         </div>
 
         <div className={styles.panel}>
@@ -165,14 +177,23 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
             <span>Season</span>
             <Select value={seasonId ?? ""} onChange={(e) => setSeasonId(e.target.value || null)} disabled={!teamId}>
               {seasons.length === 0 && <option value="">No seasons yet</option>}
-              {seasons.map((s) => <option key={s.id} value={s.id}>{s.name} (from {s.startsOn})</option>)}
+              {seasons.map((s) => <option key={s.id} value={s.id}>{s.name} (from {formatDate(s.startsOn)})</option>)}
             </Select>
           </label>
-          <form onSubmit={onAddSeason} className={styles.inline}>
-            <input aria-label="New season name" placeholder="Season name" value={newSeason.name} onChange={(e) => setNewSeason({ ...newSeason, name: e.target.value })} />
-            <DateField aria-label="Season start date" value={newSeason.startsOn} onChange={(e) => setNewSeason({ ...newSeason, startsOn: e.target.value })} />
-            <Button type="submit" disabled={!teamId || !newSeason.name.trim()}>Add season</Button>
-          </form>
+          <Button onClick={() => setDialog("season")} disabled={!teamId}>New season</Button>
+          <Dialog open={dialog === "season"} title="New season" onClose={() => setDialog(null)}>
+            <form onSubmit={(e) => { setDialog(null); onAddSeason(e); }} className={styles.dialogForm}>
+              <label className={styles.field}>
+                <span>Season name</span>
+                <input value={newSeason.name} onChange={(e) => setNewSeason({ ...newSeason, name: e.target.value })} />
+              </label>
+              <label className={styles.field}>
+                <span>Start date</span>
+                <DateField aria-label="Season start date" value={newSeason.startsOn} onChange={(e) => setNewSeason({ ...newSeason, startsOn: e.target.value })} />
+              </label>
+              <Button type="submit" variant="primary" disabled={!teamId || !newSeason.name.trim()}>Add season</Button>
+            </form>
+          </Dialog>
         </div>
       </div>
 
@@ -200,8 +221,9 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
             </tbody>
           </table>
         )}
-        {seasonId && (
-          <form onSubmit={onAddPlayer} className={styles.inline}>
+        {seasonId && <Button onClick={() => setDialog("player")}>Add player to this season</Button>}
+        <Dialog open={dialog === "player" && !!seasonId} title="Add a player to this season" onClose={() => setDialog(null)}>
+          <form onSubmit={(e) => { setDialog(null); onAddPlayer(e); }} className={styles.dialogForm}>
             <label className={styles.field}>
               <span>Existing player</span>
               <Select value={addPlayerId} onChange={(e) => setAddPlayerId(e.target.value)}>
@@ -227,7 +249,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
             </label>
             <Button type="submit" variant="primary" disabled={!addPlayerId && !newPlayer.trim()}>Add to roster</Button>
           </form>
-        )}
+        </Dialog>
       </div>
 
       <div className={styles.panel}>
@@ -236,16 +258,28 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
         <ul className={styles.plain}>
           {players.map((p) => (
             <li key={p.id} className={styles.inline}>
-              <input
-                aria-label={`Name for ${p.displayName}`}
-                defaultValue={p.displayName}
-                onBlur={(e) => onPlayerNameKey(p, e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-              />
+              <span className={styles.playerName}>{p.displayName}</span>
+              <Button onClick={() => { setRenaming(p); setRenameDraft(p.displayName); }}>Rename</Button>
               <Button onClick={() => onOpenHistory(p.id)}>History</Button>
             </li>
           ))}
         </ul>
+        <Dialog open={renaming !== null} title="Rename player" onClose={() => setRenaming(null)}>
+          <form
+            className={styles.dialogForm}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (renaming) onPlayerNameKey(renaming, renameDraft);
+              setRenaming(null);
+            }}
+          >
+            <label className={styles.field}>
+              <span>Player name</span>
+              <input value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)} />
+            </label>
+            <Button type="submit" variant="primary" disabled={!renameDraft.trim()}>Save name</Button>
+          </form>
+        </Dialog>
         {historyPlayer && (
           <ul className={styles.plain} aria-label="Player history">
             {history.map((h) => (

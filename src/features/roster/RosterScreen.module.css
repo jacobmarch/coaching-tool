@@ -13,3 +13,12 @@
 .muted { color: var(--text-secondary); font-size: 14px; }
 .error { color: var(--danger); font-size: 13px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.playerName {
+  min-width: 160px;
+}

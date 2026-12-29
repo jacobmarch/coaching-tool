@@ -27,6 +27,8 @@ import styles from "./PracticeScreen.module.css";
 import { RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
 import { Select, DateField } from "../../ui/controls";
+import { PageHeader } from "../../ui/blocks";
+import { formatDate } from "../../ui/format";
 
 const ATTENDANCE_OPTIONS = ["", "present", "late", "absent", "excused"] as const;
 
@@ -150,7 +152,6 @@ export function PracticeScreen({
   useEffect(() => {
     if (initialPlanId) void open(initialPlanId);
     // open reads only stable state setters, so it is safe to leave out of the dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPlanId]);
 
   const open = async (id: string) => {
@@ -300,6 +301,11 @@ export function PracticeScreen({
     }
   };
 
+  // Suggestions follow the date: changing it updates the list, so there is no Check button.
+  useEffect(() => {
+    void refreshSuggestions();
+  }, [suggestionDate]);
+
   const templates = plans?.filter((p) => p.isTemplate) ?? [];
   const practices = plans?.filter((p) => !p.isTemplate) ?? [];
   const goalTitle = (id: string) => goals.find((g) => g.id === id)?.title ?? "Goal";
@@ -308,7 +314,7 @@ export function PracticeScreen({
   return (
     <div className={styles.screen}>
       <aside className={styles.side} aria-label="Practice plans">
-        <h2 className={styles.heading}>Practice</h2>
+        <PageHeader title="Practice" subtitle="Plans, templates and what is due." />
         <Button variant="primary" onClick={() => setCreating(true)}>New practice or template</Button>
         <Dialog open={creating} title="New practice or template" onClose={() => setCreating(false)}>
           <div className={styles.newBox}>
@@ -371,7 +377,7 @@ export function PracticeScreen({
               >
                 <span>{p.title}</span>
                 <span className={styles.meta}>
-                  {p.playedOn ?? "No date"} · {p.status === "completed" ? "Completed" : "Planned"}
+                  {p.playedOn ? formatDate(p.playedOn) : "No date"} · {p.status === "completed" ? "Completed" : "Planned"}
                 </span>
               </button>
             </li>
@@ -393,7 +399,6 @@ export function PracticeScreen({
               Goals due on or before
               <DateField value={suggestionDate} onChange={(e) => setSuggestionDate(e.target.value)} />
             </label>
-            <Button onClick={() => void refreshSuggestions()}>Check</Button>
             <SuggestionList suggestions={suggestions} onAdd={(id) => addSuggestedGoal(id)} />
           </div>
         )}
