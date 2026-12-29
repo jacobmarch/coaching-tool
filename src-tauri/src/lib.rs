@@ -41,6 +41,7 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let path = database_path(app)?;
             match coach_core::startup::open_for_startup(&path) {
@@ -86,6 +87,7 @@ pub fn run() {
             commands_export::export_strategy_json,
             commands_export::export_strategy_pdf,
             commands_export::export_write_png,
+            commands_export::export_save_copy,
             commands_export::strategy_import_json,
             commands_development::rubric_info,
             commands_development::player_profile,

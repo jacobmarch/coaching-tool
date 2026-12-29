@@ -34,6 +34,7 @@ export function ExportPanel({
   const [error, setError] = useState<string | null>(null);
   const [importText, setImportText] = useState("");
   const [importNote, setImportNote] = useState<string | null>(null);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
 
   const preview = useMemo(
     () => svgDataUrl(boardSvg(doc, { title: strategyName, instructions, showTitle, showInstructions, playheadMs: null, hiddenLayers: [], width: 1920, height: 1080 })),
@@ -56,6 +57,16 @@ export function ExportPanel({
 
   const stem = strategyName.trim() || "strategy";
   const disabled = !saved || busy !== null;
+
+  const saveCopy = async (path: string) => {
+    setCopyNote(null);
+    try {
+      const copied = await exportApi.saveCopy(path);
+      setCopyNote(copied ? `Copied to ${copied.path}` : "Save cancelled.");
+    } catch (e) {
+      setCopyNote(messageOf(e));
+    }
+  };
 
   const importFile = async () => {
     setImportNote(null);
@@ -96,6 +107,12 @@ export function ExportPanel({
         <p role="status" style={{ margin: 0, color: "#a0a7b4", overflowWrap: "anywhere" }}>
           Saved {result.bytes.toLocaleString()} bytes to <code>{result.path}</code>
         </p>
+      )}
+      {result && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Button disabled={busy !== null} onClick={() => void saveCopy(result.path)}>Save a copy as…</Button>
+          {copyNote && <span role="status" style={{ color: "#a0a7b4", overflowWrap: "anywhere" }}>{copyNote}</span>}
+        </div>
       )}
       {error && <p role="alert" style={{ margin: 0, color: "#ff8a80" }}>{error}</p>}
 

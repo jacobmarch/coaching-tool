@@ -3,6 +3,7 @@
 //! private note is left out unless the request asks for it.
 
 use std::path::PathBuf;
+use tauri_plugin_dialog::DialogExt;
 
 use coach_core::export::{ExportOptions, ImportSummary, MAX_IMPORT_BYTES};
 use coach_core::{CoreError, StrategyId, WireError};
@@ -162,4 +163,65 @@ pub async fn strategy_import_json(db: State<'_, DbWorker>, text: String) -> R<Im
     db.run(move |s| s.import_strategy(&text, now))
         .await
         .map_err(|e| e.to_wire())
+}
+
+/// Copies an export the app wrote into its exports folder to a location the coach picks in a native
+/// save dialog. The dialog runs here, so the webview never chooses a path. Only files inside the
+/// exports folder with a png, pdf or json extension can be copied. Cancelling returns `None`.
+#[tauri::command]
+pub async fn export_save_copy(app: AppHandle, path: String) -> R<Option<ExportedFile>> {
+    let dir = export_dir(&app)?;
+    let invalid = || {
+        CoreError::Validation {
+            field: "path",
+            reason: "only a file from the exports folder can be saved".into(),
+        }
+        .to_wire()
+    };
+    let source = std::fs::canonicalize(&path).map_err(|_| invalid())?;
+    let dir = std::fs::canonicalize(&dir).map_err(|_| CoreError::Unavailable.to_wire())?;
+    if !source.starts_with(&dir) {
+        return Err(invalid());
+    }
+    let (label, ext) = match source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => ("PNG image", "png"),
+        Some("pdf") => ("PDF document", "pdf"),
+        Some("json") => ("JSON file", "json"),
+        _ => return Err(invalid()),
+    };
+    let suggested = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("export")
+        .to_owned();
+    let dialog_app = app.clone();
+    let chosen = tauri::async_runtime::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_file_name(&suggested)
+            .add_filter(label, &[ext])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|_| CoreError::Unavailable.to_wire())?;
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let target = chosen
+        .into_path()
+        .map_err(|_| CoreError::Unavailable.to_wire())?;
+    std::fs::copy(&source, &target).map_err(|_| CoreError::Unavailable.to_wire())?;
+    let bytes = std::fs::metadata(&target)
+        .map(|m| usize::try_from(m.len()).unwrap_or(usize::MAX))
+        .unwrap_or(0);
+    Ok(Some(ExportedFile {
+        path: target.to_string_lossy().into_owned(),
+        bytes,
+    }))
 }
