@@ -171,3 +171,11 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Profiles tab opens with the empty state; after adding a player in Roster it appears in the picker and the profile shows measured rates as "— (coverage 0 of 0 rounds)", the empty observation and assessment states, and the rubric 2026.1 form with roles and criteria.
 - Saving an assessment with no criteria rated shows the core message "invalid score: must be from 1 to 4" in red. The wording is raw and should be made friendlier.
 - Not yet checked: a valid assessment saved end to end, objective create and status change, the attempt-to-clip jump, the reconciliation screen.
+
+### Native checks, second pass
+
+- Valid assessment saved: duelist, four criteria rated 3, 3, 4 and 2, rationale, reassess date 2027-01-31. The profile lists it with its rubric version and scores.
+- Objective opened with baseline, target, measure and drill, then marked complete with a note. History reads "active (Opened) → completed (note)".
+- Assessment validation now names the unrated criteria and checks the date format before saving.
+- Needs review screen (`src/features/observations/ReconciliationScreen.tsx`, commands `observation_needing_review` and `observation_reconcile`): empty state checked. The mark-reconciled action is not yet exercised, because it needs a flagged observation.
+- Not yet checked: attempt to clip and back in the window; reconciliation of a flagged observation.

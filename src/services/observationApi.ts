@@ -59,6 +59,12 @@ export const CATEGORY_LABELS: Record<ObservationCategory, string> = {
   exceptional_play: "Exceptional play",
 };
 
+export const reconciliationApi = {
+  needingReview: () => invoke<ObservationRow[]>("observation_needing_review"),
+  reconcile: (id: string, expectedRevision: number) =>
+    invoke<ObservationRow>("observation_reconcile", { id, expectedRevision }),
+};
+
 export const observationApi = {
   create: (input: ObservationInput) => invoke<ObservationRow>("observation_create", { input }),
   update: (id: string, expectedRevision: number, input: ObservationInput) =>

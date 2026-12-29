@@ -90,6 +90,8 @@ pub fn run() {
             commands_observations::observation_create,
             commands_observations::observation_update,
             commands_observations::observation_get,
+            commands_observations::observation_needing_review,
+            commands_observations::observation_reconcile,
             commands_observations::observation_by_tag,
             commands_observations::attempt_clips,
             commands_observations::clip_attempts,

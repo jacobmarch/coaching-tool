@@ -194,6 +194,15 @@ function AssessmentForm({
   const [reviewOn, setReviewOn] = useState("");
 
   const save = async () => {
+    const unrated = criteria.filter((c) => !scores[c]);
+    if (unrated.length > 0) {
+      onError(new Error(`Rate every criterion before saving. Not rated yet: ${unrated.join(", ")}.`));
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewOn)) {
+      onError(new Error("Enter the reassess date as YYYY-MM-DD."));
+      return;
+    }
     try {
       await developmentApi.createAssessment(playerId, {
         role,

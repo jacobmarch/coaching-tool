@@ -80,3 +80,24 @@ pub async fn clip_attempts(
         .await
         .map_err(|e| e.to_wire())
 }
+
+#[tauri::command]
+pub async fn observation_needing_review(
+    db: State<'_, DbWorker>,
+) -> Result<Vec<ObservationRow>, WireError> {
+    db.run(move |s| s.observations_needing_review())
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn observation_reconcile(
+    db: State<'_, DbWorker>,
+    id: String,
+    expected_revision: i64,
+) -> Result<ObservationRow, WireError> {
+    let now = now_ms();
+    db.run(move |s| s.reconcile_observation(&id, expected_revision, now))
+        .await
+        .map_err(|e| e.to_wire())
+}

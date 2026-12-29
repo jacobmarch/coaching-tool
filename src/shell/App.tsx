@@ -8,6 +8,7 @@ import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
 import { AnalyticsScreen } from "../features/analytics/AnalyticsScreen";
 import { ProfileScreen } from "../features/development/ProfileScreen";
+import { ReconciliationScreen } from "../features/observations/ReconciliationScreen";
 import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
 import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
@@ -28,6 +29,7 @@ const MATCHES_TAB = "matches";
 const NOTES_TAB = "notes";
 const ANALYTICS_TAB = "analytics";
 const PROFILES_TAB = "profiles";
+const RECONCILE_TAB = "reconcile";
 const BACKUP_TAB = "backup";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
@@ -158,7 +160,7 @@ function Workspace() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === PROFILES_TAB ? "Profiles" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === PROFILES_TAB ? "Profiles" : id === RECONCILE_TAB ? "Needs review" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -245,6 +247,7 @@ function Workspace() {
           <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
           <Button onClick={() => dispatch({ type: "open", id: ANALYTICS_TAB })}>Analytics</Button>
           <Button onClick={() => dispatch({ type: "open", id: PROFILES_TAB })}>Profiles</Button>
+          <Button onClick={() => dispatch({ type: "open", id: RECONCILE_TAB })}>Needs review</Button>
           <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
@@ -286,6 +289,8 @@ function Workspace() {
             <AnalyticsScreen />
           ) : tabs.activeId === PROFILES_TAB ? (
             <ProfileScreen />
+          ) : tabs.activeId === RECONCILE_TAB ? (
+            <ReconciliationScreen />
           ) : tabs.activeId === BACKUP_TAB ? (
             <BackupPanel />
           ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (
