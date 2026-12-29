@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { attemptApi, type AttemptKind, type AttemptRow, type ExecutionOutcome } from "../../services/attemptApi";
 import { isWireError } from "../../services/strategyApi";
 import { Button } from "../../ui/Button";
+import { AttemptClips } from "./AttemptClips";
 
 type Version = { id: string; versionNo: number; label: string };
 type Scope = "version" | "unassigned" | "all";
@@ -100,6 +101,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
             call {r.callOrder} · {r.kind}{r.stageReached ? ` · stage ${r.stageReached}` : ""} · execution {r.executionOutcome ?? "unknown"} · objective {tri(r.objectiveAchieved)} · site {tri(r.siteTaken)}
             {r.freeLabel ? ` · ${r.freeLabel}` : ""}
             {!r.versionId && <em style={{ color: "#a0a7b4" }}> · unassigned</em>}
+            <AttemptClips attemptId={r.id} />
           </li>
         ))}
       </ul>

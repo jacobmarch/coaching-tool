@@ -24,8 +24,10 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 | T16 | partial | Import / imports | Keyboard grid and tab-separated paste into the preview (see handoff). CSV pipeline not yet reviewed against section 4. |
 | T17 | partial | Media / film | Film Room library in migration 21: videos by validated 11-character ID, several maps per video, several recordings per map (segments may share a recorded map), timestamped markers in ms, marker links to strategies and players, stale-edit checks, offline. Player uses the YouTube widget API with a readiness wait and a silent-failure message. Not verified: real playback in the packaged app (this container cannot reach youtube.com). |
 | T18 | partial | Coaching / observations | Migration 22. Observations with players, normalized tags (the brief's defaults plus custom), hero flags per team (unknown allowed), separate design and execution ratings, and evidence links to attempts and Film Room markers in both directions. Film Room has an "Observe" form per clip. Not built: reconciliation after later edits, and an attempt-side jump to its clip in the playbook. |
-| T19 | review | Analytics / metrics | `analytics.rs`: win/loss with raw, excluded and friendly-hero views, ADR with coverage, K/D, KDA, opening success, sample standard deviation, filters with rolling last-N maps, mistake tag counts. Both golden fixtures pass with exact figures (21 tests in `tests/analytics.rs`). Tauri command `analytics_summary`. Charts and dashboards are T20. |
-| T20 to T24, T26, T27 | queued | see brief section 8 | Not started. |
+| T19 | review (reported rates added) | Analytics / metrics | `analytics.rs`: win/loss with raw, excluded and friendly-hero views, ADR with coverage, K/D, KDA, opening success, sample standard deviation, filters with rolling last-N maps, mistake tag counts. Both golden fixtures pass with exact figures (21 tests in `tests/analytics.rs`). Tauri command `analytics_summary`. Charts and dashboards are T20. |
+| T20 | partial | Analytics / reports | Analytics tab with filters, win and loss by version and map, rates with coverage and estimate labels, mistake tags, and a Records drill-down on each figure. Composition and team breakdowns not yet built. |
+| T21 | partial | Coaching / development | See the T21 handoff below. |
+| T22 to T24, T26, T27 | queued | see brief section 8 | Not started. |
 
 ## Commands that were run
 
@@ -145,3 +147,12 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - CI run 52414968401 on the lint-fix commit: Ubuntu checks passed, and the Windows package job passed (MSI and NSIS built; not installed on a Windows machine).
 - Native window under Xvfb: Film Room added a synthetic video, a map segment and a typed-time marker (90000 ms); the player showed the silent-failure message; data survived a quit and relaunch. Notes: create with Markdown preview, archive and restore checked.
 - Not checked in the native window in this pass: round detail fields, note promotion, playback and seeking (youtube.com is refused by this session's network), observation form submission.
+
+
+## Handoff: T17 to T20 gaps (reported rates, reconciliation, analytics screen, clip jump)
+
+- Migration 23: reported ACS and ADR per map, observation review flag and reconciliation time. Next free migration: **24**.
+- Core: `analytics::rate` with raw-first, estimated aggregates; `drill`, `win_loss_by`; `observations_needing_review`, `reconcile_observation`; `set_reported_rates`.
+- Tests: `analytics` 23 (both fixtures exact), `rates_and_reconcile` 9, `film` 11, `observations` 7. Frontend: 140 Vitest tests.
+- Screens: Analytics tab (`src/features/analytics/AnalyticsScreen.tsx`); clip jump (`src/shell/clipJump.ts`, `src/features/playbook/AttemptClips.tsx`).
+- Unverified: playback and seeking in the packaged app (youtube.com refused here); the clip jump and the analytics screen in the native window until checked below.

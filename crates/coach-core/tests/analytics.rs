@@ -2,7 +2,7 @@
 //! tests. Pure cases check the formulas directly; DB cases build the same facts through the store.
 
 use coach_core::analytics::{
-    AnalyticsFilter, AttemptFact, DamageFact, Flag, Ratio, adr, kd, kda, opening_success,
+    AnalyticsFilter, AttemptFact, Flag, RateFact, Ratio, kd, kda, opening_success, rate,
     sample_std_dev, win_loss,
 };
 use coach_core::attempts::AttemptInput;
@@ -20,6 +20,8 @@ fn close(a: f64, b: f64) -> bool {
 fn fact(id: &str, outcome: Outcome, ours: Flag, theirs: Flag, mistake: bool) -> AttemptFact {
     AttemptFact {
         attempt_id: id.into(),
+        version_id: None,
+        map_name: None,
         outcome: Some(outcome),
         hero_ours: ours,
         hero_theirs: theirs,
@@ -76,6 +78,8 @@ fn unfinished_and_unreviewed_attempts_stay_out_of_rates() {
     let mut facts = fixture_a();
     facts.push(AttemptFact {
         attempt_id: "open".into(),
+        version_id: None,
+        map_name: None,
         outcome: None,
         hero_ours: Flag::Unknown,
         hero_theirs: Flag::Unknown,
@@ -103,90 +107,101 @@ fn an_empty_scope_gives_no_rate_rather_than_zero() {
 #[test]
 fn fixture_b_adr_is_140_over_30_rounds_with_partial_coverage() {
     let maps = [
-        DamageFact {
+        RateFact {
             rounds_played: Some(10),
-            damage: Some(1_000),
+            raw_total: Some(1_000),
+            reported_rate: None,
         },
-        DamageFact {
+        RateFact {
             rounds_played: Some(20),
-            damage: Some(3_200),
+            raw_total: Some(3_200),
+            reported_rate: None,
         },
-        DamageFact {
+        RateFact {
             rounds_played: Some(12),
-            damage: None,
+            raw_total: None,
+            reported_rate: None,
         },
     ];
-    let r = adr(&maps);
+    let r = rate(&maps);
     assert_eq!(r.rounds_in_scope, 42);
-    assert_eq!(r.rounds_with_damage, 30);
+    assert_eq!(r.rounds_with_value, 30);
     assert_eq!(r.coverage, Ratio::new(30, 42));
-    assert_eq!(r.adr, Some(140.0));
+    assert_eq!(r.value, Some(140.0));
 }
 
 #[test]
 fn a_known_zero_stays_in_the_denominator() {
-    let r = adr(&[
-        DamageFact {
+    let r = rate(&[
+        RateFact {
             rounds_played: Some(10),
-            damage: Some(1_000),
+            raw_total: Some(1_000),
+            reported_rate: None,
         },
-        DamageFact {
+        RateFact {
             rounds_played: Some(5),
-            damage: Some(0),
+            raw_total: Some(0),
+            reported_rate: None,
         },
     ]);
-    assert_eq!(r.rounds_with_damage, 15);
+    assert_eq!(r.rounds_with_value, 15);
     assert!(
-        close(r.adr.unwrap(), 1_000.0 / 15.0),
+        close(r.value.unwrap(), 1_000.0 / 15.0),
         "aggregate before rounding"
     );
 }
 
 #[test]
 fn a_map_without_rounds_is_outside_the_denominator_and_is_reported() {
-    let r = adr(&[
-        DamageFact {
+    let r = rate(&[
+        RateFact {
             rounds_played: None,
-            damage: Some(500),
+            raw_total: Some(500),
+            reported_rate: None,
         },
-        DamageFact {
+        RateFact {
             rounds_played: Some(10),
-            damage: Some(1_000),
+            raw_total: Some(1_000),
+            reported_rate: None,
         },
     ]);
     assert_eq!(r.rounds_in_scope, 10);
     assert_eq!(r.maps_without_rounds, 1);
-    assert_eq!(r.adr, Some(100.0));
+    assert_eq!(r.value, Some(100.0));
 }
 
 #[test]
 fn negative_inputs_are_skipped_and_counted_as_invalid() {
-    let r = adr(&[
-        DamageFact {
+    let r = rate(&[
+        RateFact {
             rounds_played: Some(-1),
-            damage: Some(10),
+            raw_total: Some(10),
+            reported_rate: None,
         },
-        DamageFact {
+        RateFact {
             rounds_played: Some(10),
-            damage: Some(-5),
+            raw_total: Some(-5),
+            reported_rate: None,
         },
-        DamageFact {
+        RateFact {
             rounds_played: Some(10),
-            damage: Some(1_000),
+            raw_total: Some(1_000),
+            reported_rate: None,
         },
     ]);
     assert_eq!(r.maps_invalid, 2);
     assert_eq!(r.rounds_in_scope, 10);
-    assert_eq!(r.adr, Some(100.0));
+    assert_eq!(r.value, Some(100.0));
 }
 
 #[test]
 fn adr_with_no_damage_recorded_is_none() {
-    let r = adr(&[DamageFact {
+    let r = rate(&[RateFact {
         rounds_played: Some(12),
-        damage: None,
+        raw_total: None,
+        reported_rate: None,
     }]);
-    assert_eq!(r.adr, None);
+    assert_eq!(r.value, None);
     assert_eq!(r.coverage.value(), Some(0.0));
 }
 
@@ -434,8 +449,8 @@ fn db_fixture_b_adr_and_coverage_match_the_pure_figures() {
         player_id: Some(player.id.clone()),
         ..Default::default()
     };
-    let r = adr(&store.damage_facts(&filter).unwrap());
-    assert_eq!(r.adr, Some(140.0));
+    let r = rate(&store.rate_facts(&filter).unwrap().adr);
+    assert_eq!(r.value, Some(140.0));
     assert_eq!(r.coverage, Ratio::new(30, 42));
     assert_eq!(r.rounds_in_scope, 42);
 }
@@ -486,13 +501,13 @@ fn rolling_window_takes_the_newest_maps_with_a_stable_tie_breaker() {
         ..Default::default()
     };
     // The two newest maps are on 2026-12-10. Both have 10 rounds, so 20 rounds in the window.
-    assert_eq!(store.damage_facts(&two).unwrap().len(), 2);
+    assert_eq!(store.rate_facts(&two).unwrap().adr.len(), 2);
     let one = AnalyticsFilter {
         player_id: Some(pid),
         last_maps: Some(1),
         ..Default::default()
     };
-    assert_eq!(store.damage_facts(&one).unwrap().len(), 1);
+    assert_eq!(store.rate_facts(&one).unwrap().adr.len(), 1);
 }
 
 #[test]
@@ -528,4 +543,36 @@ fn a_recorded_hero_flag_is_read_back_as_yes() {
         1
     );
     assert!(facts.iter().all(|f| f.outcome.is_some()));
+}
+
+// ---------- Drill-down and grouping ----------
+
+#[test]
+fn drill_down_lists_the_records_behind_each_figure() {
+    use coach_core::analytics::{Bucket, drill};
+    let facts = fixture_a();
+    assert_eq!(drill(&facts, Bucket::RawWins).len(), 5);
+    assert_eq!(drill(&facts, Bucket::RawLosses).len(), 3);
+    assert_eq!(drill(&facts, Bucket::Flagged), vec!["a1", "a2", "a6"]);
+    assert_eq!(drill(&facts, Bucket::Kept).len(), 5);
+    assert_eq!(drill(&facts, Bucket::FriendlyHeroWins), vec!["a1", "a2"]);
+    assert_eq!(drill(&facts, Bucket::ExecutionMistakes), vec!["a7", "a8"]);
+    assert!(drill(&facts, Bucket::Unfinished).is_empty());
+}
+
+#[test]
+fn grouped_figures_keep_every_attempt_even_without_a_version() {
+    use coach_core::analytics::win_loss_by;
+    let mut facts = fixture_a();
+    for f in facts.iter_mut().take(4) {
+        f.version_id = Some("v1".into());
+    }
+    let by_version = win_loss_by(&facts, |a| a.version_id.as_deref());
+    assert_eq!(by_version["v1"].completed, 4);
+    assert_eq!(
+        by_version[""].completed, 4,
+        "unversioned attempts are kept under an empty key"
+    );
+    let total: u32 = by_version.values().map(|r| r.completed).sum();
+    assert_eq!(total, 8);
 }

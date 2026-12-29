@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::named_params;
+use rusqlite::{named_params, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
@@ -58,6 +58,10 @@ impl Flag {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttemptFact {
     pub attempt_id: String,
+    /// The published version the attempt used. None for an unversioned attempt.
+    pub version_id: Option<String>,
+    /// The map the attempt was on. None for an unassigned attempt.
+    pub map_name: Option<String>,
     pub outcome: Option<Outcome>,
     pub hero_ours: Flag,
     pub hero_theirs: Flag,
@@ -72,6 +76,54 @@ impl AttemptFact {
     pub fn is_flagged(&self) -> bool {
         self.hero_ours == Flag::Yes || self.hero_theirs == Flag::Yes
     }
+}
+
+/// Sets of attempts that the drill-down can list. Each figure on the screen names one of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Bucket {
+    RawWins,
+    RawLosses,
+    Flagged,
+    Kept,
+    FriendlyHeroWins,
+    ExecutionMistakes,
+    Unfinished,
+}
+
+/// Attempt IDs in a bucket, sorted. Each rate on screen can be traced to these records.
+pub fn drill(attempts: &[AttemptFact], bucket: Bucket) -> Vec<String> {
+    let mut ids: Vec<String> = attempts
+        .iter()
+        .filter(|a| match (bucket, a.outcome) {
+            (Bucket::Unfinished, None) => true,
+            (Bucket::Unfinished, Some(_)) => false,
+            (_, None) => false,
+            (Bucket::RawWins, Some(o)) => o == Outcome::Win,
+            (Bucket::RawLosses, Some(o)) => o == Outcome::Loss,
+            (Bucket::Flagged, Some(_)) => a.is_flagged(),
+            (Bucket::Kept, Some(_)) => !a.is_flagged(),
+            (Bucket::FriendlyHeroWins, Some(o)) => o == Outcome::Win && a.hero_ours == Flag::Yes,
+            (Bucket::ExecutionMistakes, Some(_)) => a.execution_mistake,
+        })
+        .map(|a| a.attempt_id.clone())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Win/loss figures for each group, such as each published version or each map name. Attempts with
+/// no value for the key are grouped under the empty string, so no attempt is dropped.
+pub fn win_loss_by<'a, F>(attempts: &'a [AttemptFact], key: F) -> BTreeMap<String, WinLossReport>
+where
+    F: Fn(&'a AttemptFact) -> Option<&'a str>,
+{
+    let mut groups: BTreeMap<String, Vec<AttemptFact>> = BTreeMap::new();
+    for a in attempts {
+        let k = key(a).unwrap_or("").to_string();
+        groups.entry(k).or_default().push(a.clone());
+    }
+    groups.into_iter().map(|(k, v)| (k, win_loss(&v))).collect()
 }
 
 /// Raw W/L, a parallel view that excludes flagged records, and mistake counts.
@@ -177,63 +229,100 @@ pub fn win_loss(attempts: &[AttemptFact]) -> WinLossReport {
     r
 }
 
-/// One map's damage for ADR. `damage` is the raw total; `rounds_played` is the map's round count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DamageFact {
+/// One map's inputs for a per-round rate. A raw total is used when it is recorded. A
+/// source-reported rate per round is used only when the raw total is missing, and never both
+/// for the same map, so no fact is counted twice.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RateFact {
     pub rounds_played: Option<i64>,
-    pub damage: Option<i64>,
+    /// Raw total for the map: damage (ADR), combat score (ACS), or rounds with a KAST (KAST).
+    pub raw_total: Option<i64>,
+    /// Source-reported rate per round for the same map: ADR, ACS, or KAST as a fraction.
+    pub reported_rate: Option<f64>,
 }
 
+/// Rate inputs for each metric, one entry per map.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MapRates {
+    pub adr: Vec<RateFact>,
+    pub acs: Vec<RateFact>,
+    pub kast: Vec<RateFact>,
+}
+
+/// An aggregate over maps. `value` is unrounded. `estimated` is set when any reported rate was
+/// combined, because a reported rate is only an approximation of the raw totals it stands in for.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AdrReport {
+pub struct RateReport {
     /// Rounds in the denominator: every map with a round count, known zeros included.
     pub rounds_in_scope: u32,
-    /// Rounds on maps whose damage is recorded.
-    pub rounds_with_damage: u32,
-    pub total_damage: i64,
-    /// Damage over rounds with damage recorded. Unrounded.
-    pub adr: Option<f64>,
+    /// Rounds on maps that have a raw total or a reported rate.
+    pub rounds_with_value: u32,
+    pub total: f64,
+    pub value: Option<f64>,
     pub coverage: Ratio,
-    /// Maps with no round count. They are outside the denominator and listed separately.
+    pub estimated: bool,
+    /// Maps that used a source-reported rate instead of a raw total.
+    pub reported_maps: u32,
+    /// Maps with no round count. They sit outside the denominator and are listed here.
     pub maps_without_rounds: u32,
-    /// Maps with a negative round count or damage. They are skipped and reported.
+    /// Maps with a negative round count or total. They are skipped and reported.
     pub maps_invalid: u32,
+    /// Maps where both a raw total and a reported rate are present but disagree by more than 1%.
+    pub discrepancy_maps: u32,
 }
 
-pub fn adr(maps: &[DamageFact]) -> AdrReport {
-    let mut rounds_in_scope = 0_u32;
-    let mut rounds_with_damage = 0_u32;
-    let mut total_damage = 0_i64;
-    let mut maps_without_rounds = 0_u32;
-    let mut maps_invalid = 0_u32;
-
+/// Aggregates per-round rates over the maps that have a usable value. Aggregate before rounding.
+pub fn rate(maps: &[RateFact]) -> RateReport {
+    let mut r = RateReport {
+        rounds_in_scope: 0,
+        rounds_with_value: 0,
+        total: 0.0,
+        value: None,
+        coverage: Ratio::new(0, 0),
+        estimated: false,
+        reported_maps: 0,
+        maps_without_rounds: 0,
+        maps_invalid: 0,
+        discrepancy_maps: 0,
+    };
     for m in maps {
         let Some(rounds) = m.rounds_played else {
-            maps_without_rounds += 1;
+            r.maps_without_rounds += 1;
             continue;
         };
-        if rounds < 0 || m.damage.is_some_and(|d| d < 0) {
-            maps_invalid += 1;
+        let invalid = rounds < 0
+            || m.raw_total.is_some_and(|t| t < 0)
+            || m.reported_rate.is_some_and(|v| !v.is_finite() || v < 0.0);
+        if invalid {
+            r.maps_invalid += 1;
             continue;
         }
-        let rounds = u32::try_from(rounds).unwrap_or(u32::MAX);
-        rounds_in_scope = rounds_in_scope.saturating_add(rounds);
-        if let Some(damage) = m.damage {
-            rounds_with_damage = rounds_with_damage.saturating_add(rounds);
-            total_damage = total_damage.saturating_add(damage);
+        let rounds_u = u32::try_from(rounds).unwrap_or(u32::MAX);
+        r.rounds_in_scope = r.rounds_in_scope.saturating_add(rounds_u);
+        match (m.raw_total, m.reported_rate) {
+            (Some(total), reported) => {
+                if let Some(rep) = reported {
+                    let expected = rep * rounds as f64;
+                    if (total as f64 - expected).abs() > 0.01 * (total as f64).max(1.0) {
+                        r.discrepancy_maps += 1;
+                    }
+                }
+                r.total += total as f64;
+                r.rounds_with_value = r.rounds_with_value.saturating_add(rounds_u);
+            }
+            (None, Some(rep)) => {
+                r.total += rep * rounds as f64;
+                r.rounds_with_value = r.rounds_with_value.saturating_add(rounds_u);
+                r.reported_maps += 1;
+                r.estimated = true;
+            }
+            (None, None) => {}
         }
     }
-
-    AdrReport {
-        rounds_in_scope,
-        rounds_with_damage,
-        total_damage,
-        adr: (rounds_with_damage > 0).then(|| total_damage as f64 / f64::from(rounds_with_damage)),
-        coverage: Ratio::new(rounds_with_damage, rounds_in_scope),
-        maps_without_rounds,
-        maps_invalid,
-    }
+    r.value = (r.rounds_with_value > 0).then(|| r.total / f64::from(r.rounds_with_value));
+    r.coverage = Ratio::new(r.rounds_with_value, r.rounds_in_scope);
+    r
 }
 
 /// Kills per death. `None` with no deaths, shown as an em dash.
@@ -344,14 +433,62 @@ WITH scope AS (
 )";
 
 impl Store {
+    /// Stores source-reported rates for one player on one map. They are used only where the raw
+    /// totals are missing. Values are checked here: finite, non-negative, and KAST within 0 to 1.
+    pub fn set_reported_rates(
+        &mut self,
+        map_id: &str,
+        player_id: &str,
+        reported_acs: Option<f64>,
+        reported_adr: Option<f64>,
+        kast_fraction: Option<f64>,
+        now_ms: i64,
+    ) -> CoreResult<()> {
+        for (field, v) in [("reportedAcs", reported_acs), ("reportedAdr", reported_adr)] {
+            if v.is_some_and(|x| !x.is_finite() || x < 0.0) {
+                return Err(CoreError::Validation {
+                    field,
+                    reason: "must be a finite, non-negative number".into(),
+                });
+            }
+        }
+        if kast_fraction.is_some_and(|x| !x.is_finite() || !(0.0..=1.0).contains(&x)) {
+            return Err(CoreError::Validation {
+                field: "kastFraction",
+                reason: "must be between 0 and 1".into(),
+            });
+        }
+        let changed = self.conn().execute(
+            "UPDATE player_map_stat SET reported_acs = ?3, reported_adr = ?4,
+                 kast_fraction = COALESCE(?5, kast_fraction), updated_at_ms = ?6
+             WHERE map_id = ?1 AND player_id = ?2",
+            params![
+                map_id,
+                player_id,
+                reported_acs,
+                reported_adr,
+                kast_fraction,
+                now_ms
+            ],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound {
+                entity: "player map stat",
+            });
+        }
+        Ok(())
+    }
+
     /// Primary attempts under the filter, each joined once to its round.
     pub fn attempt_facts(&self, f: &AnalyticsFilter) -> CoreResult<Vec<AttemptFact>> {
         f.validate()?;
         let sql = format!(
             "{SCOPE_CTE}
             SELECT a.id, r.outcome, r.hero_ours, r.hero_theirs, r.execution,
-                   r.opening_duel, r.communication, r.mistake_tags, a.objective_achieved
+                   r.opening_duel, r.communication, r.mistake_tags, a.objective_achieved,
+                   a.version_id, mm.map_name
             FROM strategy_attempt a
+            LEFT JOIN match_map mm ON mm.id = a.map_id
             LEFT JOIN scope sc ON sc.map_id = a.map_id
             LEFT JOIN match_round r ON r.map_id = a.map_id AND r.round_no = a.round_no
             WHERE a.kind = 'primary'
@@ -394,6 +531,8 @@ impl Store {
                 reviewed |= tags.is_some_and(|t| !t.is_empty());
                 Ok(AttemptFact {
                     attempt_id: row.get(0)?,
+                    version_id: row.get(9)?,
+                    map_name: row.get(10)?,
                     outcome: match outcome.as_deref() {
                         Some("win") => Some(Outcome::Win),
                         Some("loss") => Some(Outcome::Loss),
@@ -410,12 +549,14 @@ impl Store {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    /// Per-map damage and rounds for one player, or for every player when `player_id` is unset.
-    pub fn damage_facts(&self, f: &AnalyticsFilter) -> CoreResult<Vec<DamageFact>> {
+    /// Per-map rate inputs for one player, or for every player when `player_id` is unset. Each
+    /// metric keeps its own list, so ADR, ACS and KAST never share a denominator by accident.
+    pub fn rate_facts(&self, f: &AnalyticsFilter) -> CoreResult<MapRates> {
         f.validate()?;
         let sql = format!(
             "{SCOPE_CTE}
-            SELECT p.rounds_played, p.damage
+            SELECT p.rounds_played, p.damage, p.reported_adr, p.combat_score, p.reported_acs,
+                   p.kast_rounds, p.kast_fraction
             FROM player_map_stat p
             JOIN scope sc ON sc.map_id = p.map_id
             WHERE (:player IS NULL OR p.player_id = :player)"
@@ -431,13 +572,44 @@ impl Store {
                 ":player": f.player_id,
             },
             |row| {
-                Ok(DamageFact {
-                    rounds_played: row.get(0)?,
-                    damage: row.get(1)?,
-                })
+                let rounds: Option<i64> = row.get(0)?;
+                let damage: Option<i64> = row.get(1)?;
+                let reported_adr: Option<f64> = row.get(2)?;
+                let score: Option<i64> = row.get(3)?;
+                let reported_acs: Option<f64> = row.get(4)?;
+                let kast_rounds: Option<i64> = row.get(5)?;
+                let kast_fraction: Option<f64> = row.get(6)?;
+                Ok((
+                    rounds,
+                    damage,
+                    reported_adr,
+                    score,
+                    reported_acs,
+                    kast_rounds,
+                    kast_fraction,
+                ))
             },
         )?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        let mut out = MapRates::default();
+        for r in rows {
+            let (rounds, damage, adr, score, acs, kast_rounds, kast) = r?;
+            out.adr.push(RateFact {
+                rounds_played: rounds,
+                raw_total: damage,
+                reported_rate: adr,
+            });
+            out.acs.push(RateFact {
+                rounds_played: rounds,
+                raw_total: score,
+                reported_rate: acs,
+            });
+            out.kast.push(RateFact {
+                rounds_played: rounds,
+                raw_total: kast_rounds,
+                reported_rate: kast,
+            });
+        }
+        Ok(out)
     }
 
     /// Counts of completed primary attempts per recorded mistake tag, each attempt counted once.

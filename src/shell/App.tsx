@@ -6,6 +6,8 @@ import { Button } from "../ui/Button";
 import { initialTabs, reduceTabs } from "./tabs";
 import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
+import { AnalyticsScreen } from "../features/analytics/AnalyticsScreen";
+import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
 import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
@@ -23,6 +25,7 @@ const ROSTER_TAB = "roster";
 const COMPS_TAB = "compositions";
 const MATCHES_TAB = "matches";
 const NOTES_TAB = "notes";
+const ANALYTICS_TAB = "analytics";
 const BACKUP_TAB = "backup";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
@@ -57,6 +60,21 @@ function Workspace() {
     activeId: saved.activeId,
   }));
   const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
+  // A clip opened from an attempt: the target to seek to, and the tab to return to.
+  const [clipTarget, setClipTarget] = useState<ClipTarget | null>(null);
+  const [returnTab, setReturnTab] = useState<string | null>(null);
+  const activeTabId = tabs.activeId;
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (!isClipTarget(detail)) return;
+      setReturnTab(activeTabId);
+      setClipTarget(detail);
+      dispatch({ type: "open", id: FILM_ROOM_TAB });
+    };
+    window.addEventListener(OPEN_CLIP_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CLIP_EVENT, onOpen);
+  }, [activeTabId]);
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -138,7 +156,7 @@ function Workspace() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -223,6 +241,7 @@ function Workspace() {
           <Button onClick={() => dispatch({ type: "open", id: COMPS_TAB })}>Compositions</Button>
           <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Matches</Button>
           <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
+          <Button onClick={() => dispatch({ type: "open", id: ANALYTICS_TAB })}>Analytics</Button>
           <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
@@ -248,7 +267,10 @@ function Workspace() {
         </div>
         <main className={styles.main}>
           {tabs.activeId === FILM_ROOM_TAB ? (
-            <FilmRoom />
+            <FilmRoom
+              target={clipTarget}
+              onReturn={returnTab ? () => dispatch({ type: "activate", id: returnTab }) : undefined}
+            />
           ) : tabs.activeId === ROSTER_TAB ? (
             <RosterScreen />
           ) : tabs.activeId === COMPS_TAB ? (
@@ -257,6 +279,8 @@ function Workspace() {
             <QuickEntry />
           ) : tabs.activeId === NOTES_TAB ? (
             <NotesScreen />
+          ) : tabs.activeId === ANALYTICS_TAB ? (
+            <AnalyticsScreen />
           ) : tabs.activeId === BACKUP_TAB ? (
             <BackupPanel />
           ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (

@@ -1,10 +1,12 @@
-//! Analytics command. It returns aggregates only: counts, ratios and tag totals, never note
-//! bodies or raw rows. Every figure carries its denominator so the UI can label it.
+//! Analytics commands. They return aggregates only: counts, ratios, tag totals and record IDs,
+//! never note bodies or raw rows. Every figure carries its denominator so the UI can label it.
 
 use std::collections::BTreeMap;
 
 use coach_core::WireError;
-use coach_core::analytics::{AdrReport, AnalyticsFilter, WinLossReport, adr, win_loss};
+use coach_core::analytics::{
+    AnalyticsFilter, Bucket, RateReport, WinLossReport, drill, rate, win_loss, win_loss_by,
+};
 use serde::Serialize;
 use tauri::State;
 
@@ -14,7 +16,11 @@ use crate::worker::DbWorker;
 #[serde(rename_all = "camelCase")]
 pub struct AnalyticsSummary {
     pub win_loss: WinLossReport,
-    pub damage: AdrReport,
+    pub by_version: BTreeMap<String, WinLossReport>,
+    pub by_map: BTreeMap<String, WinLossReport>,
+    pub adr: RateReport,
+    pub acs: RateReport,
+    pub kast: RateReport,
     pub mistake_tag_counts: BTreeMap<String, u32>,
 }
 
@@ -25,14 +31,30 @@ pub async fn analytics_summary(
 ) -> Result<AnalyticsSummary, WireError> {
     db.run(move |s| {
         let attempts = s.attempt_facts(&filter)?;
-        let damage = s.damage_facts(&filter)?;
+        let rates = s.rate_facts(&filter)?;
         let mistake_tag_counts = s.mistake_tag_counts(&filter)?;
         Ok(AnalyticsSummary {
             win_loss: win_loss(&attempts),
-            damage: adr(&damage),
+            by_version: win_loss_by(&attempts, |a| a.version_id.as_deref()),
+            by_map: win_loss_by(&attempts, |a| a.map_name.as_deref()),
+            adr: rate(&rates.adr),
+            acs: rate(&rates.acs),
+            kast: rate(&rates.kast),
             mistake_tag_counts,
         })
     })
     .await
     .map_err(|e| e.to_wire())
+}
+
+/// Attempt IDs behind one figure, so each rate can be traced to its eligible records.
+#[tauri::command]
+pub async fn analytics_drill(
+    db: State<'_, DbWorker>,
+    filter: AnalyticsFilter,
+    bucket: Bucket,
+) -> Result<Vec<String>, WireError> {
+    db.run(move |s| Ok(drill(&s.attempt_facts(&filter)?, bucket)))
+        .await
+        .map_err(|e| e.to_wire())
 }

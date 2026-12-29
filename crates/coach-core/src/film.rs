@@ -352,6 +352,9 @@ impl Store {
                 actual: current.revision,
             });
         }
+        if current.at_ms != fields.at_ms {
+            self.flag_observations_for_marker(id)?;
+        }
         self.conn().execute(
             "UPDATE film_marker SET at_ms = ?2, note = ?3, tags = ?4, strategy_id = ?5, player_id = ?6,
                  revision = revision + 1, updated_at_ms = ?7 WHERE id = ?1",
@@ -362,6 +365,7 @@ impl Store {
 
     pub fn delete_marker(&mut self, id: &str) -> CoreResult<()> {
         self.marker_row(id)?;
+        self.flag_observations_for_marker(id)?;
         self.conn()
             .execute("DELETE FROM film_marker WHERE id = ?1", params![id])?;
         Ok(())

@@ -515,6 +515,17 @@ pub const MIGRATIONS: &[Migration] = &[
         ) STRICT;
         "#,
     },
+    Migration {
+        version: 23,
+        sql: r#"
+        -- Source-reported rates kept beside the raw totals. A raw total always wins when both exist.
+        ALTER TABLE player_map_stat ADD COLUMN reported_adr REAL CHECK (reported_adr IS NULL OR reported_adr >= 0);
+        ALTER TABLE player_map_stat ADD COLUMN reported_acs REAL CHECK (reported_acs IS NULL OR reported_acs >= 0);
+        -- Set when a coach changes an observation's evidence. Reconciling clears it.
+        ALTER TABLE observation ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1));
+        ALTER TABLE observation ADD COLUMN reconciled_at_ms INTEGER;
+        "#,
+    },
 ];
 
 impl Store {

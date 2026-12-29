@@ -96,6 +96,9 @@ pub struct ObservationRow {
     pub attempt_ids: Vec<String>,
     pub marker_ids: Vec<String>,
     pub quality: Vec<QualityInput>,
+    /// True when evidence changed after the last review of this observation.
+    pub needs_review: bool,
+    pub reconciled_at_ms: Option<i64>,
     pub revision: i64,
     pub updated_at_ms: i64,
 }
@@ -112,6 +115,49 @@ fn one_of(field: &'static str, raw: Option<&str>, allowed: &[&str]) -> CoreResul
 }
 
 impl Store {
+    /// Called before a marker changes or is removed: its observations need a review afterwards.
+    pub(crate) fn flag_observations_for_marker(&self, marker_id: &str) -> CoreResult<()> {
+        self.conn().execute(
+            "UPDATE observation SET needs_review = 1 WHERE id IN
+                 (SELECT observation_id FROM observation_marker WHERE marker_id = ?1)",
+            params![marker_id],
+        )?;
+        Ok(())
+    }
+
+    /// Observations whose evidence changed since they were last reviewed, newest change first.
+    pub fn observations_needing_review(&self) -> CoreResult<Vec<ObservationRow>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id FROM observation WHERE needs_review = 1 ORDER BY updated_at_ms DESC, id",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        ids.iter().map(|id| self.observation_row(id)).collect()
+    }
+
+    /// The coach has checked the links and the ratings against the current evidence. The content is
+    /// unchanged, but the revision moves so an older open screen is refused rather than overwritten.
+    pub fn reconcile_observation(
+        &mut self,
+        id: &str,
+        expected_revision: i64,
+        now_ms: i64,
+    ) -> CoreResult<ObservationRow> {
+        let current = self.observation_row(id)?;
+        if current.revision != expected_revision {
+            return Err(CoreError::StaleRevision {
+                expected: expected_revision,
+                actual: current.revision,
+            });
+        }
+        self.conn().execute(
+            "UPDATE observation SET needs_review = 0, reconciled_at_ms = ?2, revision = revision + 1 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        self.observation_row(id)
+    }
+
     fn ensure_exists(&self, sql: &str, id: &str, entity: &'static str) -> CoreResult<()> {
         let ok: bool = self.conn().query_row(sql, params![id], |r| r.get(0))?;
         if ok {
@@ -126,7 +172,7 @@ impl Store {
             .conn()
             .query_row(
                 "SELECT id, title, category, detail, execution_stage, follow_up, hero_ours, hero_theirs,
-                        revision, updated_at_ms FROM observation WHERE id = ?1",
+                        revision, updated_at_ms, needs_review, reconciled_at_ms FROM observation WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(ObservationRow {
@@ -140,6 +186,8 @@ impl Store {
                         hero_theirs: r.get(7)?,
                         revision: r.get(8)?,
                         updated_at_ms: r.get(9)?,
+                        needs_review: r.get::<_, i64>(10)? == 1,
+                        reconciled_at_ms: r.get(11)?,
                         player_ids: Vec::new(),
                         tags: Vec::new(),
                         attempt_ids: Vec::new(),

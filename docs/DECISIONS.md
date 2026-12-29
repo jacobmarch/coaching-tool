@@ -58,6 +58,8 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 - Marker times are whole milliseconds from the start of the video, never round or tactical clocks. The player's time is read from its widget messages. If it reports none, the coach types the time.
 - The player posts commands only after it has answered. A seek requested before then waits. A player that never answers after eight seconds is reported, and typed timestamps are the fallback.
 - Reason: the brief rules out downloads and the official IFrame API needs no keys. The widget messages work without loading any YouTube script into the app's CSP.
+- Basis: the message format (`enablejsapi=1`, a `listening` message, then `command` messages such as `seekTo` and `pauseVideo`, sent as JSON to the player's window) is documented in YouTube's Player API reference for iframe embeds. It is an official interface, not a private endpoint.
+- Not used: the JS API script (`iframe_api`). Loading it would run YouTube's JavaScript inside the app's privileged webview, which the brief's trust section rules out (no remote code with native access). It would also need `script-src` widened in the CSP. The widget messages need neither.
 
 ## D011: Observations keep quality axes apart
 
@@ -65,3 +67,23 @@ Reason: an import can be wrong, and a coach may have recorded the round correctl
 - Hero flags are per team and may stay unknown. Tags are normalized like note tags. The brief's defaults are listed in code and the coach may add more.
 - Reason: section 6 asks for independent assessments. Storing the two axes apart avoids a single overall rating.
 - Deferred: reconciliation of an observation after later edits and attempt-side navigation.
+
+## D012: Reported rates stand in only for missing raw totals
+
+- ADR, ACS and KAST each keep a raw total (damage, combat score, KAST rounds) and an optional source-reported rate per round. A raw total is always used when present. A reported rate is used only for maps with no raw total, and the aggregate is then marked estimated.
+- A map with both is never counted twice. If the two disagree by more than 1%, the map is counted in a discrepancy warning.
+- Reason: section 7 asks that reported rates survive when raw inputs are missing, and that a combined rounded rate is marked estimated.
+
+## D013: Reconciliation after evidence changes
+
+- Moving a clip's time or removing it flags every observation linked to it (`needs_review`). A change to the note or tags does not flag. Reconciling confirms the links and ratings against the current evidence, clears the flag, and moves the revision so an older open screen is refused.
+- Reason: section 6 asks for later reconciliation without rewriting the coach's earlier judgement.
+
+## D014: Analytics screen and drill-down
+
+- The Analytics tab shows win and loss figures with their denominators, grouped by version and by map, the rates with coverage and estimate labels, and mistake tag totals. Each figure has a Records button that lists the attempt IDs behind it.
+- Every chart's data is a table, so no separate chart is needed for accessibility. Composition and team breakdowns are not built yet.
+
+## D015: Attempt to clip and back
+
+- An attempt lists its linked clips. Opening one moves to the Film Room, selects the video, and seeks once the player responds. "Back to the attempt" returns to the previous tab.

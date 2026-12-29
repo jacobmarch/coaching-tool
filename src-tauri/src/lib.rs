@@ -66,6 +66,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands_analytics::analytics_summary,
+            commands_analytics::analytics_drill,
             commands_film::film_videos_list,
             commands_film::film_video_add,
             commands_film::film_video_rename,

@@ -7,6 +7,7 @@ import { filmApi, type Marker, type MapSegment, type VideoRow } from "../../serv
 import { matchApi, type SessionRow } from "../../services/matchApi";
 import { rosterApi, type Player } from "../../services/rosterApi";
 import { ObservationForm } from "./ObservationForm";
+import type { ClipTarget } from "../../shell/clipJump";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
@@ -21,7 +22,15 @@ function errorText(e: unknown): string {
  * exists only while a video is open here, so leaving the view releases it. Typed timestamps always
  * work when the player does not.
  */
-export function FilmRoom() {
+export function FilmRoom({
+  target,
+  onReturn,
+}: {
+  /** A clip the coach opened from an attempt. The matching video is selected and sought to. */
+  target?: ClipTarget | null;
+  /** Returns to the tab the coach came from. */
+  onReturn?: (() => void) | undefined;
+} = {}) {
   const [videos, setVideos] = useState<VideoRow[]>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<VideoRow | null>(null);
@@ -42,6 +51,26 @@ export function FilmRoom() {
   useEffect(() => {
     void loadVideos();
   }, [loadVideos]);
+
+  // Opening a clip selects its video. The detail view seeks once its player is ready.
+  const [seekTo, setSeekTo] = useState<{ videoId: string; atMs: number } | null>(null);
+  useEffect(() => {
+    if (!target) return;
+    setSeekTo({ videoId: target.videoId, atMs: target.atMs });
+    filmApi
+      .videos(null)
+      .then((all) => {
+        const v = all.find((row) => row.id === target.videoId);
+        if (v) {
+          setSelected(v);
+          setPlayerStatus("loading");
+        } else {
+          setError("That video is no longer in the library.");
+        }
+        setVideos(all);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, [target]);
 
   const addVideo = async () => {
     const parsed = parseYouTubeAddress(address);
@@ -105,6 +134,8 @@ export function FilmRoom() {
           <VideoDetail
             key={selected.id}
             video={selected}
+            initialSeekMs={seekTo && seekTo.videoId === selected.id ? seekTo.atMs : null}
+            onReturn={onReturn}
             onChanged={loadVideos}
             onRemoved={() => {
               setSelected(null);
@@ -123,6 +154,8 @@ export function FilmRoom() {
 
 function VideoDetail({
   video,
+  initialSeekMs,
+  onReturn,
   onChanged,
   onRemoved,
   playerStatus,
@@ -133,8 +166,13 @@ function VideoDetail({
   onRemoved: () => void;
   playerStatus: "loading" | "responding" | "silent";
   onPlayerStatus: (s: "loading" | "responding" | "silent") => void;
+  initialSeekMs: number | null;
+  onReturn?: (() => void) | undefined;
 }) {
   const player = useRef<PlayerHandle>(null);
+  useEffect(() => {
+    if (initialSeekMs !== null) player.current?.seek(initialSeekMs);
+  }, [initialSeekMs]);
   const [title, setTitle] = useState(video.title);
   const [revision, setRevision] = useState(video.revision);
   const [segments, setSegments] = useState<MapSegment[]>([]);
@@ -264,6 +302,11 @@ function VideoDetail({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {onReturn && (
+        <div>
+          <Button onClick={onReturn}>Back to the attempt</Button>
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
           <span>Title</span>
