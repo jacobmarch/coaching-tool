@@ -20,6 +20,7 @@ const NOTES: u32 = 10_000;
 const SESSIONS: u32 = 100;
 const MAPS_PER_SESSION: u32 = 10; // 1,000 maps
 const ROUNDS_PER_MAP: u32 = 20; // 20,000 rounds
+const ATTEMPTS: u32 = 10_000;
 const MAPS: [&str; 7] = [
     "Ascent", "Bind", "Haven", "Split", "Icebox", "Breeze", "Fracture",
 ];
@@ -108,6 +109,37 @@ fn seed(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        // 10,000 attempts: every one has a strategy, and every other one is linked to a round.
+        let mut attempt = tx.prepare(
+            "INSERT INTO strategy_attempt (id, strategy_id, map_id, round_no, call_order, kind,
+                stage_reached, execution_outcome, objective_achieved, site_taken, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, 1, 'primary', ?5, ?6, ?7, ?8, ?9)",
+        )?;
+        for n in 1..=ATTEMPTS {
+            let strategy_id = hex_id("str", (n % STRATEGIES) + 1);
+            // Each linked attempt gets its own round: the table allows one attempt per round.
+            let (map_id, round_no) = if n % 2 == 0 {
+                let k = n / 2 - 1; // 0..5000, so every (map, round) pair below is unique
+                (
+                    Some(hex_id("map", (k % (SESSIONS * MAPS_PER_SESSION)) + 1)),
+                    Some(i64::from((k / (SESSIONS * MAPS_PER_SESSION)) + 1)),
+                )
+            } else {
+                (None, None)
+            };
+            let execution = ["executed", "partial", "failed", "unknown"][(n % 4) as usize];
+            attempt.execute(params![
+                hex_id("att", n),
+                strategy_id,
+                map_id,
+                round_no,
+                if n % 3 == 0 { "site" } else { "mid" },
+                execution,
+                i64::from(n % 3 != 0),
+                i64::from(n % 5 != 0),
+                now + i64::from(n),
+            ])?;
+        }
     }
     tx.commit()?;
     println!(
@@ -152,12 +184,18 @@ fn bench(path: &Path, runs: u32) -> Result<(), Box<dyn std::error::Error>> {
         store.get_strategy(&id)?;
         Ok(())
     })?;
+    let facts = store.attempt_facts(&filter)?.len();
+    println!("attempt facts returned: {facts}");
     time("analytics attempt facts (all)", &mut || {
         store.attempt_facts(&filter)?;
         Ok(())
     })?;
     time("analytics map rates (all)", &mut || {
         store.rate_facts(&filter)?;
+        Ok(())
+    })?;
+    time("analytics mistake tag counts", &mut || {
+        store.mistake_tag_counts(&filter)?;
         Ok(())
     })?;
     for (label, mut s) in lines {

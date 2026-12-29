@@ -68,3 +68,42 @@ in `tests/tactical.rs` cover validation, not an on-disk upgrade.
   editor and Film Room (20 cycles, listener and memory trend), need the native window on the
   release build. Not done.
 - Film Room playback is not measured (youtube.com is unreachable from the container).
+
+## Release build measurements (2026-12-29, supersede the debug figures above)
+
+Binary: `target/release/coaching-tool` built with `cargo build --release -p coaching-tool` and the
+frontend from `npm run build`, so the webview serves the embedded production bundle. No Vite dev
+server is running. Fixture: the 5,000-strategy profile from `synthetic_scale.rs seed`, plus the
+redesigned navigation.
+
+| Measure | Result | Target (brief 9) | Notes |
+| --- | --- | --- | --- |
+| First rendered panel after launch | 0.98 to 1.07 s (three runs) | median under 2 s | Polled with `import`, so includes some polling overhead |
+| Idle CPU | 0 to 0.2% of one core over 10 s (4 vCPUs) | under 1% | Sampled 20 s after the panel appeared |
+| Memory, whole process tree, idle | 552 MB | app-only target 150 MB idle | Webkit web process 344 MB, network 57 MB, app 164 MB |
+| Memory, app process only | 164 MB | under 150 MB | **Not met, close.** The Rust process holds the bundled binary (26 MB) and the SQLite cache; the UI state for 5,000 sidebar items lives in the webview |
+| 20 navigation cycles, first set (old coordinates) | 569 MB start, 655 MB after 20 cycles and settled | no growth | Clicks landed on Compositions, Notes and strategy screens before the redesign moved the sidebar |
+| 20 navigation cycles, second set (Home, Notes, Compositions, strategy) | 645 MB start, 916 to 954 MB during, 916 MB settled | no sustained growth | The peak came on the first visits to Notes and an open strategy; later cycles held flat. Not a conclusive leak test |
+
+### Core reads with 10,000 attempts
+
+`synthetic_scale bench` with seeded attempts (`attempt facts returned: 10000`), median of 7 runs:
+
+| Operation | Median | Max |
+| --- | --- | --- |
+| List 200 strategy summaries | 0.19 ms | 0.28 ms |
+| Search notes, matches all 10,000 | 51 ms | 75 ms |
+| Read one strategy | 0.01 ms | 0.10 ms |
+| Analytics attempt facts (10,000) | 19 ms | 20 ms |
+| Analytics map rates | 0.05 ms | 0.16 ms (returns little: rate facts need scoreboard stats, which are not seeded) |
+| Analytics mistake tag counts | 2.8 ms | 2.9 ms |
+
+### Findings not fixed here
+
+- The Notes screen with all 10,000 notes is the largest single memory step. The list is not paginated
+  or virtualised, and `list_notes` returns every row. Fixing this needs a UI list change, which
+  belongs to the redesign thread, or a core page size, which changes behaviour.
+- The app process is about 14 MB over the 150 MB target at idle. A profile of the Rust side is the
+  next step if the release app is to meet the target.
+- The 20-cycle test has not been repeated on a clean release profile with the same navigation, so
+  the leak result is not conclusive.
