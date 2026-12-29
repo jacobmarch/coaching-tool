@@ -372,7 +372,11 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
         28.0,
         8.0,
         false,
-        "Placeholder map grid. No licensed map art is included. Estimates are dashed.",
+        if content.images.is_empty() {
+            "Placeholder map grid. No licensed map art is included. Estimates are dashed."
+        } else {
+            "Map and lineup pictures are the coach's own files. Estimates are dashed."
+        },
     );
 
     build_pdf(&c.ops, &image_refs)

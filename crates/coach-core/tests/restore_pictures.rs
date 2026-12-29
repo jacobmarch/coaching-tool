@@ -13,7 +13,9 @@ fn png(width: u32, height: u32, shade: u8) -> Vec<u8> {
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
         let mut w = enc.write_header().unwrap();
-        let data: Vec<u8> = (0..width * height * 3).map(|i| shade.wrapping_add(i as u8)).collect();
+        let data: Vec<u8> = (0..width * height * 3)
+            .map(|i| shade.wrapping_add(i as u8))
+            .collect();
         w.write_image_data(&data).unwrap();
     }
     out
@@ -58,26 +60,41 @@ fn restoring_a_version_brings_back_a_picture_removed_later_and_exports_it() {
         .unwrap()
         .summary
         .id;
-    let map = store.attach_image(&assets, &id, "map.png", &png(40, 20, 1), 2).unwrap().sha256;
-    let lineup = store.attach_image(&assets, &id, "lineup.png", &png(8, 8, 7), 3).unwrap().sha256;
+    let map = store
+        .attach_image(&assets, &id, "map.png", &png(40, 20, 1), 2)
+        .unwrap()
+        .sha256;
+    let lineup = store
+        .attach_image(&assets, &id, "lineup.png", &png(8, 8, 7), 3)
+        .unwrap()
+        .sha256;
 
     // v1 has the map and one lineup picture.
-    store.save_board(&id, 0, &board_with(&map, Some(&lineup)), 10).unwrap();
+    store
+        .save_board(&id, 0, &board_with(&map, Some(&lineup)), 10)
+        .unwrap();
     let rev = store.get_strategy(&id).unwrap().summary.revision;
     let v1 = store.publish_version(&id, rev, "with lineup", 20).unwrap();
 
     // The coach takes the lineup picture off the board and publishes v2 without it.
     let board_rev = store.get_board(&id).unwrap().unwrap().revision;
-    store.save_board(&id, board_rev, &board_with(&map, None), 30).unwrap();
+    store
+        .save_board(&id, board_rev, &board_with(&map, None), 30)
+        .unwrap();
     let rev = store.get_strategy(&id).unwrap().summary.revision;
-    store.publish_version(&id, rev, "without lineup", 40).unwrap();
+    store
+        .publish_version(&id, rev, "without lineup", 40)
+        .unwrap();
 
     // Restoring v1 as a new draft brings the picture back, and its bytes are still attached.
     let rev = store.get_strategy(&id).unwrap().summary.revision;
     store.restore_version(&id, &v1.id, rev, 50).unwrap();
     let restored = store.get_board(&id).unwrap().unwrap();
     let doc: serde_json::Value = serde_json::from_str(&restored.document_json).unwrap();
-    assert_eq!(doc["pictures"][0]["assetSha256"], serde_json::Value::String(lineup.clone()));
+    assert_eq!(
+        doc["pictures"][0]["assetSha256"],
+        serde_json::Value::String(lineup.clone())
+    );
     assert_eq!(
         store.read_attached_image(&assets, &id, &lineup).unwrap(),
         png(8, 8, 7),
@@ -111,8 +128,13 @@ fn an_old_version_with_a_picture_whose_file_is_gone_refuses_to_restore_quietly()
         .unwrap()
         .summary
         .id;
-    let map = store.attach_image(&assets, &id, "map.png", &png(40, 20, 3), 2).unwrap().sha256;
-    store.save_board(&id, 0, &board_with(&map, None), 10).unwrap();
+    let map = store
+        .attach_image(&assets, &id, "map.png", &png(40, 20, 3), 2)
+        .unwrap()
+        .sha256;
+    store
+        .save_board(&id, 0, &board_with(&map, None), 10)
+        .unwrap();
     let rev = store.get_strategy(&id).unwrap().summary.revision;
     let v1 = store.publish_version(&id, rev, "map only", 20).unwrap();
 
