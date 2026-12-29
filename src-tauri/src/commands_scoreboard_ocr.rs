@@ -2,7 +2,7 @@
 //! local OCR engine and returned as preview text. Nothing is saved here: the coach checks the text
 //! in the import preview and commits it with the usual paste rules.
 
-use coach_core::ocr::{read_scoreboard_png, OcrImport, MAX_IMAGE_BYTES};
+use coach_core::ocr::{MAX_IMAGE_BYTES, OcrImport, read_scoreboard_png};
 use coach_core::{CoreError, WireError};
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
@@ -49,8 +49,9 @@ pub async fn scoreboard_read_screenshot(app: AppHandle) -> R<Option<OcrImport>> 
         .to_wire());
     }
     let bytes = std::fs::read(&path).map_err(|_| unreadable())?;
-    let result = tauri::async_runtime::spawn_blocking(move || read_scoreboard_png(&WindowsOcr, &bytes))
-        .await
-        .map_err(|_| CoreError::Unavailable.to_wire())?;
+    let result =
+        tauri::async_runtime::spawn_blocking(move || read_scoreboard_png(&WindowsOcr, &bytes))
+            .await
+            .map_err(|_| CoreError::Unavailable.to_wire())?;
     result.map(Some).map_err(|e| e.to_wire())
 }

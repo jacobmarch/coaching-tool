@@ -29,7 +29,9 @@ impl OcrEngine for WindowsOcr {
 #[cfg(not(windows))]
 impl OcrEngine for WindowsOcr {
     fn recognize(&self, _png: &[u8]) -> CoreResult<Vec<OcrWord>> {
-        Err(unavailable("screenshot reading uses Windows text recognition and is only available on Windows"))
+        Err(unavailable(
+            "screenshot reading uses Windows text recognition and is only available on Windows",
+        ))
     }
 }
 
@@ -88,14 +90,17 @@ mod tests {
     #[test]
     fn reads_synthetic_scoreboard_image() {
         let png = include_bytes!("../tests/fixtures/scoreboard_synthetic.png");
-        let import = read_scoreboard_png(&WindowsOcr, png).expect("Windows OCR should read the fixture");
+        let import =
+            read_scoreboard_png(&WindowsOcr, png).expect("Windows OCR should read the fixture");
         println!("OCR text:\n{}", import.text);
         let got: Vec<&str> = import.text.lines().collect();
         let mut total = 0;
         let mut correct = 0;
         for (row, expected) in EXPECTED.iter().enumerate() {
             let want: Vec<&str> = expected.split('\t').collect();
-            let have: Vec<&str> = got.get(row).map_or_else(Vec::new, |l| l.split('\t').collect());
+            let have: Vec<&str> = got
+                .get(row)
+                .map_or_else(Vec::new, |l| l.split('\t').collect());
             for (col, w) in want.iter().enumerate() {
                 total += 1;
                 if have.get(col) == Some(w) {
@@ -104,6 +109,9 @@ mod tests {
             }
         }
         println!("cell accuracy: {correct} of {total} cells");
-        assert!(correct * 100 >= total * 95, "only {correct} of {total} cells were read correctly");
+        assert!(
+            correct * 100 >= total * 95,
+            "only {correct} of {total} cells were read correctly"
+        );
     }
 }

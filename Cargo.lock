@@ -342,6 +342,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tracing",
  "tracing-subscriber",
+ "windows",
 ]
 
 [[package]]

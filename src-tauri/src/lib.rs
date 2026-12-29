@@ -4,8 +4,6 @@
 mod commands;
 mod commands_analytics;
 mod commands_assets;
-mod commands_scoreboard_ocr;
-mod ocr_engine;
 mod commands_attempts;
 mod commands_backup;
 mod commands_board;
@@ -19,9 +17,11 @@ mod commands_observations;
 mod commands_practice;
 mod commands_roster;
 mod commands_scoreboard;
+mod commands_scoreboard_ocr;
 mod commands_search;
 mod commands_settings;
 mod commands_startup;
+mod ocr_engine;
 mod worker;
 
 use std::path::PathBuf;
