@@ -32,25 +32,11 @@
   flex: 1;
   font-size: 14px;
 }
-.field input,
-.field select,
-.field textarea {
-  font: inherit;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--divider);
-  border-radius: 6px;
-  padding: 6px 8px;
+.field input {
+  width: 100%;
 }
 .field textarea {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  resize: vertical;
-}
-.field input:focus-visible,
-.field select:focus-visible,
-.field textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 .error {
   color: var(--danger);

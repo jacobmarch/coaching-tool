@@ -24,6 +24,16 @@ const COMPS_TAB = "compositions";
 const MATCHES_TAB = "matches";
 const NOTES_TAB = "notes";
 const BACKUP_TAB = "backup";
+/** Screens that are not strategies. Listed in the sidebar in the order a coach uses them. */
+const WORKSPACE_ITEMS: { id: string; label: string; hint: string }[] = [
+  { id: MATCHES_TAB, label: "Matches", hint: "Record results and rounds" },
+  { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs against notes" },
+  { id: NOTES_TAB, label: "Notes", hint: "Scouting notes and ideas" },
+  { id: ROSTER_TAB, label: "Roster", hint: "Teams, seasons and players" },
+  { id: COMPS_TAB, label: "Compositions", hint: "Agent comps and imports" },
+  { id: BACKUP_TAB, label: "Backup", hint: "Copies and restore" },
+];
+const WORKSPACE_LABEL = Object.fromEntries(WORKSPACE_ITEMS.map((item) => [item.id, item.label]));
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
 
@@ -138,20 +148,42 @@ function Workspace() {
   };
 
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === BACKUP_TAB ? "Backup" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    WORKSPACE_LABEL[id] ??
+    (id.startsWith(BOARD_PREFIX)
+      ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}`
+      : (strategies?.find((s) => s.id === id)?.name ?? "Strategy"));
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
       {sidebarOpen && (
-        <nav className={styles.sidebar} aria-label="Playbook">
-          <div className={styles.sidebarHeader}>
-            <span>Playbook</span>
-            <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
+        <nav className={styles.sidebar} aria-label="Main">
+          <div className={styles.section}>
+            <h2 className={styles.sectionTitle}>Workspace</h2>
+            <ul className={styles.list}>
+              {WORKSPACE_ITEMS.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={styles.item}
+                    aria-current={tabs.activeId === item.id ? "true" : undefined}
+                    onClick={() => dispatch({ type: "open", id: item.id })}
+                  >
+                    <span className={styles.itemName}>{item.label}</span>
+                    <span className={styles.itemMeta}>{item.hint}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
-          {listError && <p role="alert" className={styles.error}>{listError}</p>}
-          {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
-          {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
-          <ul className={styles.list}>
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>Playbook</h2>
+              <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
+            </div>
+            {listError && <p role="alert" className={styles.error}>{listError}</p>}
+            {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
+            {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
+            <ul className={styles.list}>
             {strategies?.map((s) => (
               <li key={s.id}>
                 <button
@@ -165,7 +197,8 @@ function Workspace() {
                 </button>
               </li>
             ))}
-          </ul>
+            </ul>
+          </div>
         </nav>
       )}
       {paletteOpen && (
@@ -214,16 +247,16 @@ function Workspace() {
         </div>
       )}
       <div className={styles.workArea}>
-        <div className={styles.tabBar} role="tablist" aria-label="Open strategies">
-          <Button onClick={() => setSidebarOpen((open) => !open)} aria-expanded={sidebarOpen}>
-            {sidebarOpen ? "Hide" : "Show"} playbook (Ctrl+B)
+        <div className={styles.tabBar}>
+          <Button
+            onClick={() => setSidebarOpen((open) => !open)}
+            aria-expanded={sidebarOpen}
+            title="Toggle the sidebar (Ctrl+B)"
+          >
+            {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
           </Button>
-          <Button onClick={() => dispatch({ type: "open", id: FILM_ROOM_TAB })}>Film Room</Button>
-          <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
-          <Button onClick={() => dispatch({ type: "open", id: COMPS_TAB })}>Compositions</Button>
-          <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Matches</Button>
-          <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
-          <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
+          <div className={styles.tabList} role="tablist" aria-label="Open tabs">
+          {tabs.openIds.length === 0 && <span className={styles.tabHint}>Open a screen or strategy from the sidebar</span>}
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
@@ -245,6 +278,7 @@ function Workspace() {
               </button>
             </div>
           ))}
+          </div>
         </div>
         <main className={styles.main}>
           {tabs.activeId === FILM_ROOM_TAB ? (
@@ -265,7 +299,14 @@ function Workspace() {
             // Only the active document is mounted. Its editor flushes pending edits on unmount.
             <StrategyEditor key={tabs.activeId} id={tabs.activeId} onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })} />
           ) : (
-            <p className={styles.muted}>Open a strategy from the playbook, or press Ctrl+N to create one.</p>
+            <div className={styles.emptyState}>
+              <h1 className={styles.emptyTitle}>What do you want to work on?</h1>
+              <p className={styles.muted}>Pick a screen in the sidebar, open a strategy from the playbook, or press Ctrl+N to create one.</p>
+              <div className={styles.emptyActions}>
+                <Button variant="primary" onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Record a match</Button>
+                <Button onClick={() => void createStrategy()}>New strategy</Button>
+              </div>
+            </div>
           )}
         </main>
       </div>
