@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
+use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
 use crate::storage::{MIGRATIONS, Store};
@@ -25,6 +26,140 @@ pub const AUTO_MAX_AGE_SECS: u64 = 24 * 60 * 60;
 pub struct BackupInfo {
     pub schema_version: i64,
     pub bytes: u64,
+    pub sha256: String,
+}
+
+pub const MANIFEST_FORMAT: &str = "coach-backup-manifest";
+pub const MANIFEST_FORMAT_VERSION: i64 = 1;
+/// Tables whose row counts the manifest records. A restore recounts them and must match.
+pub const COUNTED_TABLES: [&str; 12] = [
+    "strategy",
+    "player",
+    "team",
+    "match_session",
+    "match_map",
+    "match_round",
+    "strategy_attempt",
+    "practice_plan",
+    "objective",
+    "film_video",
+    "film_marker",
+    "observation",
+];
+
+/// One file a record refers to, stored beside the backup under `<backup>-assets/`. The app stores
+/// no such files yet, so the list is empty; restore still checks every entry that is listed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetEntry {
+    pub relative_path: String,
+    pub sha256: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub format: String,
+    pub format_version: i64,
+    pub created_at_secs: u64,
+    pub schema_version: i64,
+    pub database_sha256: String,
+    pub database_bytes: u64,
+    pub row_counts: Vec<(String, i64)>,
+    pub assets: Vec<AssetEntry>,
+}
+
+pub fn manifest_path(backup: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.manifest.json", backup.display()))
+}
+
+pub fn assets_dir(backup: &Path) -> PathBuf {
+    PathBuf::from(format!("{}-assets", backup.display()))
+}
+
+pub fn sha256_file(path: &Path) -> CoreResult<String> {
+    let mut file = std::fs::File::open(path).map_err(|_| CoreError::Unavailable)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).map_err(|_| CoreError::Unavailable)?;
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+fn count_rows(path: &Path) -> CoreResult<Vec<(String, i64)>> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut out = Vec::with_capacity(COUNTED_TABLES.len());
+    for table in COUNTED_TABLES {
+        let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
+        out.push((table.to_owned(), n));
+    }
+    Ok(out)
+}
+
+fn build_manifest(db: &Path, schema_version: i64, bytes: u64, sha: &str) -> CoreResult<Manifest> {
+    Ok(Manifest {
+        format: MANIFEST_FORMAT.into(),
+        format_version: MANIFEST_FORMAT_VERSION,
+        created_at_secs: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+        schema_version,
+        database_sha256: sha.to_owned(),
+        database_bytes: bytes,
+        row_counts: count_rows(db)?,
+        assets: Vec::new(),
+    })
+}
+
+/// Checks a backup against its manifest: the file hash, size, schema version, row counts, and each
+/// listed asset. Any mismatch is refused, and nothing is changed by this check.
+pub fn verify_against_manifest(backup: &Path) -> CoreResult<Manifest> {
+    let invalid = |reason: &str| CoreError::Validation {
+        field: "backup",
+        reason: reason.to_owned(),
+    };
+    let text = std::fs::read_to_string(manifest_path(backup)).map_err(|_| {
+        invalid("this backup has no manifest, so it cannot be checked; make a new backup")
+    })?;
+    let manifest: Manifest =
+        serde_json::from_str(&text).map_err(|_| invalid("the backup manifest is not readable"))?;
+    if manifest.format != MANIFEST_FORMAT || manifest.format_version != MANIFEST_FORMAT_VERSION {
+        return Err(invalid("the backup manifest is from an unknown format"));
+    }
+    let bytes = std::fs::metadata(backup).map(|m| m.len()).unwrap_or(0);
+    if bytes != manifest.database_bytes {
+        return Err(invalid("the backup file size does not match its manifest"));
+    }
+    if sha256_file(backup)? != manifest.database_sha256 {
+        return Err(invalid("the backup file was altered after it was made"));
+    }
+    let info = verify_file(backup)?;
+    if info.schema_version != manifest.schema_version {
+        return Err(invalid("the backup schema does not match its manifest"));
+    }
+    if count_rows(backup)? != manifest.row_counts {
+        return Err(invalid("the backup row counts do not match its manifest"));
+    }
+    let dir = assets_dir(backup);
+    for asset in &manifest.assets {
+        let rel = Path::new(&asset.relative_path);
+        let safe = rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !safe {
+            return Err(invalid("the backup lists an asset outside its folder"));
+        }
+        let file = dir.join(rel);
+        let meta = std::fs::metadata(&file)
+            .map_err(|_| invalid("a file the backup refers to is missing"))?;
+        if meta.len() != asset.bytes || sha256_file(&file)? != asset.sha256 {
+            return Err(invalid("a file the backup refers to was altered"));
+        }
+    }
+    Ok(manifest)
 }
 
 /// Only names this module creates are accepted from the UI, so a name can never point outside
@@ -57,15 +192,27 @@ pub fn write_backup(store: &Store, dest: &Path) -> CoreResult<BackupInfo> {
         field: "backup",
         reason: "the backup path is not valid text".into(),
     })?;
-    let result = store
-        .vacuum_into(partial_str)
-        .and_then(|()| verify_file(&partial));
+    let result = store.vacuum_into(partial_str).and_then(|()| {
+        let info = verify_file(&partial)?;
+        let sha = sha256_file(&partial)?;
+        let manifest = build_manifest(&partial, info.schema_version, info.bytes, &sha)?;
+        let json = serde_json::to_string_pretty(&manifest).map_err(|_| CoreError::Unavailable)?;
+        Ok((
+            BackupInfo {
+                sha256: sha,
+                ..info
+            },
+            json,
+        ))
+    });
     match result {
-        Ok(info) => {
-            std::fs::rename(&partial, dest).map_err(|_| CoreError::Validation {
+        Ok((info, json)) => {
+            let save_failed = |_| CoreError::Validation {
                 field: "backup",
                 reason: "the backup could not be saved".into(),
-            })?;
+            };
+            std::fs::rename(&partial, dest).map_err(save_failed)?;
+            std::fs::write(manifest_path(dest), json).map_err(save_failed)?;
             Ok(info)
         }
         Err(e) => {
@@ -123,7 +270,10 @@ pub fn automatic_backup(store: &Store, dir: &Path, now_secs: u64) -> CoreResult<
     let name = format!("{AUTO_PREFIX}{now_secs}.sqlite3");
     write_backup(store, &dir.join(&name))?;
     for old in auto.iter().skip(AUTO_KEEP - 1) {
-        let _ = std::fs::remove_file(dir.join(format!("{AUTO_PREFIX}{old}.sqlite3")));
+        let file = dir.join(format!("{AUTO_PREFIX}{old}.sqlite3"));
+        let _ = std::fs::remove_file(manifest_path(&file));
+        let _ = std::fs::remove_dir_all(assets_dir(&file));
+        let _ = std::fs::remove_file(&file);
     }
     Ok(Some(name))
 }
@@ -158,11 +308,14 @@ pub fn verify_file(path: &Path) -> CoreResult<BackupInfo> {
     Ok(BackupInfo {
         schema_version: version,
         bytes,
+        sha256: String::new(),
     })
 }
 
 /// Checks `src` and stages it as the pending restore for `live`. The swap happens on next start.
 pub fn stage_restore(src: &Path, live: &Path) -> CoreResult<BackupInfo> {
+    // The manifest check comes first: a missing or altered file is refused before anything is staged.
+    verify_against_manifest(src)?;
     let info = verify_file(src)?;
     let pending = sidecar(live, PENDING_SUFFIX);
     std::fs::copy(src, &pending).map_err(|_| CoreError::Validation {

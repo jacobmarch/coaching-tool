@@ -105,7 +105,10 @@ fn automatic_backups_run_daily_and_keep_seven() {
     let kept = std::fs::read_dir(dir.path())
         .unwrap()
         .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with(AUTO_PREFIX))
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with(AUTO_PREFIX) && n.ends_with(".sqlite3")
+        })
         .count();
     assert_eq!(kept, AUTO_KEEP);
 }
@@ -145,4 +148,88 @@ fn snapshot_is_taken_before_an_older_database_is_migrated() {
     let snap = snapshot_before_migration(&live).unwrap().expect("snapshot");
     assert!(snap.exists());
     assert!(snap.to_string_lossy().contains("before-migration-v"));
+}
+
+#[test]
+fn backup_writes_a_manifest_and_restore_refuses_an_altered_copy() {
+    use coach_core::backup::{Manifest, manifest_path, verify_against_manifest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let live = dir.path().join("workspace.sqlite3");
+    let backup = dir.path().join("coach-test-2.sqlite3");
+    {
+        let mut store = Store::open(&live).unwrap();
+        store.create_strategy(draft("Kept"), 1_000).unwrap();
+        let info = write_backup(&store, &backup).unwrap();
+        assert_eq!(info.sha256.len(), 64);
+    }
+    assert!(manifest_path(&backup).exists());
+    let manifest: Manifest =
+        serde_json::from_str(&std::fs::read_to_string(manifest_path(&backup)).unwrap()).unwrap();
+    assert!(
+        manifest
+            .row_counts
+            .iter()
+            .any(|(t, n)| t == "strategy" && *n == 1)
+    );
+    verify_against_manifest(&backup).unwrap();
+
+    // Change one byte of the copy: the restore check refuses it and nothing is staged.
+    let mut bytes = std::fs::read(&backup).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(&backup, &bytes).unwrap();
+    let before = std::fs::read(&live).unwrap();
+    assert!(stage_restore(&backup, &live).is_err());
+    assert!(
+        !dir.path()
+            .join("workspace.sqlite3.restore-pending")
+            .exists()
+    );
+    assert_eq!(
+        std::fs::read(&live).unwrap(),
+        before,
+        "the live database is untouched"
+    );
+}
+
+#[test]
+fn restore_refuses_a_backup_without_a_manifest_or_with_a_missing_asset() {
+    use coach_core::backup::{AssetEntry, Manifest, manifest_path, verify_against_manifest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let live = dir.path().join("workspace.sqlite3");
+    let backup = dir.path().join("coach-test-3.sqlite3");
+    {
+        let store = Store::open(&live).unwrap();
+        write_backup(&store, &backup).unwrap();
+    }
+    // No manifest: refused.
+    std::fs::remove_file(manifest_path(&backup)).unwrap();
+    assert!(stage_restore(&backup, &live).is_err());
+
+    // A listed asset that is missing: refused, even though the database itself checks out.
+    std::fs::remove_file(&backup).unwrap();
+    {
+        let store = Store::open(&live).unwrap();
+        write_backup(&store, &backup).unwrap();
+    }
+    let mut manifest: Manifest =
+        serde_json::from_str(&std::fs::read_to_string(manifest_path(&backup)).unwrap()).unwrap();
+    manifest.assets.push(AssetEntry {
+        relative_path: "map-ascent.png".into(),
+        sha256: "00".repeat(32),
+        bytes: 4,
+    });
+    std::fs::write(
+        manifest_path(&backup),
+        serde_json::to_string(&manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(verify_against_manifest(&backup).is_err());
+    assert!(
+        !dir.path()
+            .join("workspace.sqlite3.restore-pending")
+            .exists()
+    );
 }

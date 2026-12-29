@@ -167,7 +167,11 @@ pub fn read_scoreboard_png(engine: &dyn OcrEngine, png: &[u8]) -> CoreResult<Ocr
     }
     let text = lines_text.join("\n");
     let preview = preview_with_mapping(&text, &[])?;
-    Ok(OcrImport { text, preview, uncertain })
+    Ok(OcrImport {
+        text,
+        preview,
+        uncertain,
+    })
 }
 
 #[cfg(test)]
