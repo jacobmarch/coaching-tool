@@ -211,7 +211,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
                     <button type="button" className={styles.link} onClick={() => onOpenHistory(r.membership.playerId)}>{r.playerName}</button>
                   </td>
                   <td>{r.membership.role}</td>
-                  <td>{r.membership.startOn}</td>
+                  <td>{formatDate(r.membership.startOn)}</td>
                   <td>
                     <RecordLink label="Profile" onOpen={onOpenProfile ? () => onOpenProfile(r.membership.playerId) : undefined} />
                     <Button onClick={() => void onRemove(r)}>End place today</Button>
@@ -284,7 +284,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
           <ul className={styles.plain} aria-label="Player history">
             {history.map((h) => (
               <li key={h.membership.id}>
-                {h.playerName}: {h.membership.role}, {h.membership.startOn} to {h.membership.endOn ?? "now"}
+                {h.playerName}: {h.membership.role}, {formatDate(h.membership.startOn)} to {h.membership.endOn ? formatDate(h.membership.endOn) : "now"}
               </li>
             ))}
           </ul>

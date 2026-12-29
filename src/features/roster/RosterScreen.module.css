@@ -20,5 +20,8 @@
   gap: 10px;
 }
 .playerName {
+  display: inline-flex;
+  align-items: center;
   min-width: 160px;
+  min-height: 34px;
 }

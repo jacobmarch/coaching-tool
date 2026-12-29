@@ -3,7 +3,7 @@ import type { StrategySummary, Side } from "../contracts/types";
 import { isWireError, strategyApi } from "../services/strategyApi";
 import { StrategyEditor } from "../features/playbook/StrategyEditor";
 import { Button } from "../ui/Button";
-import { initialTabs, reduceTabs } from "./tabs";
+import { initialTabs, isScreenId, reduceTabs } from "./tabs";
 import { popBack, pushBack } from "./navigation";
 import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
@@ -97,7 +97,10 @@ function loadSession(): SavedSession {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedSession>;
       return {
-        openIds: Array.isArray(parsed.openIds) ? parsed.openIds.filter((x): x is string => typeof x === "string") : [],
+        // Screens are not tabs any more; older saved sessions may still list them.
+        openIds: Array.isArray(parsed.openIds)
+          ? parsed.openIds.filter((x): x is string => typeof x === "string" && !isScreenId(x))
+          : [],
         activeId: typeof parsed.activeId === "string" ? parsed.activeId : null,
         sidebarOpen: parsed.sidebarOpen !== false,
       };
@@ -327,6 +330,20 @@ function Workspace() {
       {sidebarOpen && (
         <nav className={styles.sidebar} aria-label="Main">
           <div className={styles.section}>
+            <ul className={styles.list}>
+              <li>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === HOME_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: HOME_TAB })}
+                >
+                  <span className={styles.itemName}>{NAV_HOME.label}</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+          <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <h2 className={styles.sectionTitle}>Playbook</h2>
               <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
@@ -359,20 +376,6 @@ function Workspace() {
                   </button>
                 </li>
               ))}
-            </ul>
-          </div>
-          <div className={styles.section}>
-            <ul className={styles.list}>
-              <li>
-                <button
-                  type="button"
-                  className={styles.item}
-                  aria-current={tabs.activeId === HOME_TAB ? "true" : undefined}
-                  onClick={() => dispatch({ type: "open", id: HOME_TAB })}
-                >
-                  <span className={styles.itemName}>{NAV_HOME.label}</span>
-                </button>
-              </li>
             </ul>
           </div>
           {NAV_GROUPS.map((group) => (
