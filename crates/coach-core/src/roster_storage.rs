@@ -290,18 +290,6 @@ impl Store {
     }
 }
 
-/// Tables where a player is used by a coaching or match record. Deleting such a player would
-/// remove that data, so the player is kept while any row exists.
-const PLAYER_LINKED_TABLES: [&str; 7] = [
-    "observation_player",
-    "composition_slot",
-    "player_assessment",
-    "objective",
-    "practice_activity_player",
-    "practice_attendance",
-    "player_map_stat",
-];
-
 // Edit and delete for saved roster records. Each delete reports its impact first (`*_impact`),
 // and refuses when it would remove coaching or match data.
 impl Store {
@@ -328,25 +316,28 @@ impl Store {
 
     pub fn player_impact(&self, player_id: &str) -> CoreResult<PlayerImpact> {
         self.require_row("player", player_id)?;
-        let places = self.count(
-            "SELECT COUNT(*) FROM membership WHERE player_id = ?1",
-            player_id,
-        )?;
-        let aliases = self.count(
-            "SELECT COUNT(*) FROM player_alias WHERE player_id = ?1",
-            player_id,
-        )?;
-        let mut linked_records = 0;
-        for table in PLAYER_LINKED_TABLES {
-            linked_records += self.count(
-                &format!("SELECT COUNT(*) FROM {table} WHERE player_id = ?1"),
-                player_id,
-            )?;
-        }
+        let by = |sql: &str| self.count(sql, player_id);
+        let places = by("SELECT COUNT(*) FROM membership WHERE player_id = ?1")?;
+        let aliases = by("SELECT COUNT(*) FROM player_alias WHERE player_id = ?1")?;
+        let observations = by("SELECT COUNT(*) FROM observation_player WHERE player_id = ?1")?;
+        let assessments = by("SELECT COUNT(*) FROM player_assessment WHERE player_id = ?1")?;
+        let objectives = by("SELECT COUNT(*) FROM objective WHERE player_id = ?1")?;
+        let compositions = by("SELECT COUNT(*) FROM composition_slot WHERE player_id = ?1")?;
+        let practice = by("SELECT COUNT(*) FROM practice_activity_player WHERE player_id = ?1")?
+            + by("SELECT COUNT(*) FROM practice_attendance WHERE player_id = ?1")?;
+        let scoreboard_rows = by("SELECT COUNT(*) FROM player_map_stat WHERE player_id = ?1")?;
+        let linked_records =
+            observations + assessments + objectives + compositions + practice + scoreboard_rows;
         Ok(PlayerImpact {
             places,
             aliases,
             linked_records,
+            observations,
+            assessments,
+            objectives,
+            compositions,
+            practice,
+            scoreboard_rows,
         })
     }
 
@@ -355,11 +346,23 @@ impl Store {
     pub fn delete_player(&mut self, player_id: &str) -> CoreResult<()> {
         let impact = self.player_impact(player_id)?;
         if impact.linked_records > 0 {
+            let used: Vec<String> = [
+                (impact.observations, "observations"),
+                (impact.assessments, "player assessments"),
+                (impact.objectives, "development objectives"),
+                (impact.compositions, "composition slots"),
+                (impact.practice, "practice entries"),
+                (impact.scoreboard_rows, "scoreboard rows"),
+            ]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| format!("{n} {what}"))
+            .collect();
             return Err(CoreError::Validation {
                 field: "playerId",
                 reason: format!(
-                    "{} saved records use this player (observations, assessments, objectives, compositions, practice or scoreboard rows). Keep the player, or remove those records first.",
-                    impact.linked_records
+                    "This player is used by {}. Remove or change those records first, then delete the player.",
+                    used.join(", ")
                 ),
             });
         }

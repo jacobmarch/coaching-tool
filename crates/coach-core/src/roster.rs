@@ -122,9 +122,15 @@ pub struct PlayerImpact {
     pub places: i64,
     /// Scoreboard names saved for the player. They are removed with the player.
     pub aliases: i64,
-    /// Coaching or match records that use the player (observations, assessments, objectives,
-    /// compositions, practice and scoreboard rows). A player with any of these is kept.
+    /// Coaching or match records that use the player. A player with any of these is kept.
+    /// This is the sum of the counts below.
     pub linked_records: i64,
+    pub observations: i64,
+    pub assessments: i64,
+    pub objectives: i64,
+    pub compositions: i64,
+    pub practice: i64,
+    pub scoreboard_rows: i64,
 }
 
 /// What deleting a season would remove.

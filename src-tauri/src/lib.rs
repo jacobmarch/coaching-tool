@@ -8,6 +8,7 @@ mod commands_attempts;
 mod commands_backup;
 mod commands_board;
 mod commands_comp;
+mod commands_delete;
 mod commands_development;
 mod commands_export;
 mod commands_film;
@@ -142,6 +143,13 @@ pub fn run() {
             commands::strategy_restore_version,
             commands::strategy_set_composition,
             commands::strategy_version_parts,
+            commands_delete::observation_delete,
+            commands_delete::practice_delete_plan,
+            commands_delete::objective_delete,
+            commands_delete::comp_delete,
+            commands_delete::strategy_delete,
+            commands_delete::attempt_delete,
+            commands_delete::scoreboard_alias_delete,
             commands_roster::roster_list_teams,
             commands_roster::roster_create_team,
             commands_roster::roster_list_seasons,

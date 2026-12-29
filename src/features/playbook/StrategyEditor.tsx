@@ -1,3 +1,5 @@
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { classifyDraft, clearDraft, readDraft, writeDraft, type DraftRecovery } from "../../services/draftStore";
 import { VersionsPanel } from "./VersionsPanel";
@@ -33,8 +35,11 @@ export function StrategyEditor({
   onDuplicated,
   onOpenClip,
   onOpenPractice,
+  onDeleted,
 }: {
   id: string;
+  /** Called after the strategy is deleted, so the shell can close its tab. */
+  onDeleted?: () => void;
   onOpenBoard?: (id: string) => void;
   onDuplicated?: (copyId: string) => void;
   onOpenClip?: ((target: ClipTarget) => void) | undefined;
@@ -42,6 +47,22 @@ export function StrategyEditor({
 }) {
   const [section, setSection] = useState<SectionKey>("versions");
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDelete = () =>
+    setConfirmDelete({
+      title: "Delete this strategy?",
+      lines: [
+        "The draft, its board, its images and its attempt log go.",
+        "A strategy with a published version can't be deleted: published versions are kept permanently.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete strategy",
+      run: async () => {
+        await deleteApi.strategy(id);
+        onDeleted?.();
+      },
+    });
   const duplicate = async () => {
     setDuplicateError(null);
     try {
@@ -209,6 +230,7 @@ export function StrategyEditor({
     ) : null;
   return (
     <form className={styles.editor} onSubmit={(e) => e.preventDefault()} aria-label="Strategy">
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setDuplicateError(m)} />
       {recoverBanner}
       <header className={styles.header}>
         <h1 className={styles.title}>{loaded.name || "Untitled"}</h1>
@@ -217,6 +239,7 @@ export function StrategyEditor({
         </span>
         <Button onClick={() => onOpenBoard?.(id)}>Open board</Button>
         <Button onClick={() => void duplicate()}>Duplicate</Button>
+        <Button variant="danger" onClick={askDelete}>Delete strategy</Button>
         {status.kind === "failed" && status.retryable && (
           <Button onClick={() => { dirtyRef.current = true; void flush(); }}>Retry save</Button>
         )}

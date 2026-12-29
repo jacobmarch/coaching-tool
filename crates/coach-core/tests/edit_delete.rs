@@ -73,7 +73,7 @@ fn a_player_used_by_a_scoreboard_is_kept_and_the_refusal_says_why() {
     match store.delete_player(&player) {
         Err(CoreError::Validation { field, reason }) => {
             assert_eq!(field, "playerId");
-            assert!(reason.contains("saved records"), "{reason}");
+            assert!(reason.contains("scoreboard rows"), "{reason}");
         }
         other => panic!("expected a refusal, got {other:?}"),
     }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { isWireError } from "../../services/strategyApi";
-import { rosterApi, todayIso, type Player, type Role, type RosterEntry, type Season, type Team } from "../../services/rosterApi";
+import { rosterApi, todayIso, type Player, type PlayerImpact, type Role, type RosterEntry, type Season, type Team } from "../../services/rosterApi";
 import { Button } from "../../ui/Button";
 import styles from "./RosterScreen.module.css";
 import { PageHeader } from "../../ui/blocks";
@@ -11,6 +11,20 @@ import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
 import { formatDate } from "../../ui/format";
 
 const ROLES: Role[] = ["starter", "substitute", "benched"];
+/** Says what still uses the player, so the coach knows what to open and remove first. */
+function playerBlockedText(name: string, impact: PlayerImpact): string {
+  const parts: [number, string][] = [
+    [impact.observations, "observation"],
+    [impact.assessments, "player assessment"],
+    [impact.objectives, "development objective"],
+    [impact.compositions, "composition slot"],
+    [impact.practice, "practice entry"],
+    [impact.scoreboardRows, "scoreboard row"],
+  ];
+  const used = parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}${n === 1 ? "" : "s"}`);
+  return `${name} is used by ${used.join(", ")}. Open those screens and remove or change them, then delete ${name} here. Keeping the player protects that data.`;
+}
+
 const message = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 
 export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: string) => void) | undefined } = {}) {
@@ -176,9 +190,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
           `${impact.aliases} saved scoreboard ${impact.aliases === 1 ? "name" : "names"} will be removed.`,
           "This cannot be undone.",
         ],
-        blocked: impact.linkedRecords > 0
-          ? `${player.displayName} is used by ${impact.linkedRecords} saved records (observations, assessments, objectives, compositions, practice or scoreboard rows). Keeping the player protects that data.`
-          : null,
+        blocked: impact.linkedRecords > 0 ? playerBlockedText(player.displayName, impact) : null,
         confirmLabel: "Delete player",
         run: async () => {
           await rosterApi.deletePlayer(player.id);

@@ -589,6 +589,10 @@ function Workspace() {
                 dispatch({ type: "open", id: copyId });
                 notifyStrategiesChanged();
               }}
+              onDeleted={() => {
+                dispatch({ type: "close", id: tabs.activeId ?? "" });
+                notifyStrategiesChanged();
+              }}
             />
           ) : (
             <div className={styles.emptyState}>

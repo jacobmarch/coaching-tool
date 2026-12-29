@@ -38,6 +38,12 @@ export interface PlayerImpact {
   places: number;
   aliases: number;
   linkedRecords: number;
+  observations: number;
+  assessments: number;
+  objectives: number;
+  compositions: number;
+  practice: number;
+  scoreboardRows: number;
 }
 
 export interface SeasonImpact {

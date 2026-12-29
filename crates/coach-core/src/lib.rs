@@ -25,6 +25,7 @@ pub mod observations;
 pub mod ocr;
 pub mod picture;
 pub mod practice;
+mod record_delete;
 pub mod roster;
 mod roster_storage;
 pub mod round_detail;
