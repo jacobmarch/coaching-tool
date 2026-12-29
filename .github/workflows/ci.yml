@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -64,34 +63,50 @@ jobs:
           if-no-files-found: error
 
   release:
+    # Merging to main publishes a signed build. Runs only after both package checks pass.
     name: Publish signed Windows release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
-    needs: checks
+    needs: [checks, windows-package]
     permissions:
       contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+      - name: Check the updater key is set up
+        id: key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::notice title=Release skipped::No updater signing key yet. Run scripts/release/setup-updater-key.ps1 on Windows, then merge again."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif grep -q REPLACE_WITH_UPDATER_PUBLIC_KEY src-tauri/tauri.conf.json; then
+            echo "::notice title=Release skipped::The updater public key is not in src-tauri/tauri.conf.json yet. Run scripts/release/setup-updater-key.ps1 on Windows."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.key.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.key.outputs.ready == 'true'
       - uses: Swatinem/rust-cache@v2
-      - name: Stop if the updater signing key is missing
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "Add the TAURI_SIGNING_PRIVATE_KEY secret before tagging a release."
-            exit 1
-          fi
+        if: steps.key.outputs.ready == 'true'
+      - name: Set the version to 0.1.<run number>, which always goes up
+        if: steps.key.outputs.ready == 'true'
+        run: node scripts/release/set-version.mjs "0.1.${GITHUB_RUN_NUMBER}"
         shell: bash
-      - run: npm ci
-      - name: Set the app version from the tag
-        run: node scripts/release/set-version.mjs "${GITHUB_REF_NAME#v}"
-        shell: bash
+      - if: steps.key.outputs.ready == 'true'
+        run: npm ci
       - name: Build the signed NSIS installer
+        if: steps.key.outputs.ready == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -100,10 +115,11 @@ jobs:
           --config '{"bundle":{"createUpdaterArtifacts":true}}'
         shell: bash
       - name: Write latest.json and publish the release
+        if: steps.key.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          node scripts/release/make-latest.mjs "$VERSION" "$GITHUB_REF_NAME" target/release/bundle/nsis release-assets
-          gh release create "$GITHUB_REF_NAME" release-assets/* --title "$GITHUB_REF_NAME" --generate-notes
+          TAG="v0.1.${GITHUB_RUN_NUMBER}"
+          node scripts/release/make-latest.mjs "0.1.${GITHUB_RUN_NUMBER}" "$TAG" target/release/bundle/nsis release-assets
+          gh release create "$TAG" release-assets/* --target "$GITHUB_SHA" --title "$TAG" --latest --generate-notes
         shell: bash

@@ -27,6 +27,7 @@ import { RecoveryScreen } from "../features/backup/RecoveryScreen";
 import { startupApi, type StartupFailure } from "../services/startupApi";
 import styles from "./App.module.css";
 import { Select } from "../ui/controls";
+import { UpdateBanner } from "../features/updates/UpdateBanner";
 
 const SESSION_KEY = "coach.session.v1";
 /** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
@@ -626,5 +627,10 @@ export function App() {
   }, []);
   if (failure === undefined) return null;
   if (failure) return <RecoveryScreen failure={failure} />;
-  return <Workspace />;
+  return (
+    <>
+      <Workspace />
+      <UpdateBanner />
+    </>
+  );
 }

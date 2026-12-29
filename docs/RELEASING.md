@@ -1,48 +1,72 @@
-# Releasing the Windows app and in-app updates
+# Automatic Windows releases and in-app updates
 
-Each release is a tag like `v0.2.0`. Pushing the tag runs CI, builds a signed NSIS installer
-(`coaching-workspace-0.2.0-x64-setup.exe`), and publishes a GitHub Release with the installer and
-`latest.json`. Installed apps read `latest.json` from the newest release and offer the update in
-Settings → Updates.
+Merging into `main` publishes a signed Windows release on its own. There are no tags to make by hand.
+Each release gets the version `0.1.<CI run number>`, which always goes up, and it is built only after
+the Ubuntu checks and the Windows package job both pass.
 
-## One-time setup (Jacob, on Windows)
+Installed apps check for a newer release when they open. If one is found, a small notice appears in
+the bottom-right corner. Nothing installs until the coach presses **Install and restart**, so an
+update never replaces the screen they are working on. Being offline is silent. The same check is also
+under Settings → Updates.
 
-1. Open PowerShell in the repository folder and generate a signing key. Choose a password when asked.
+## Install once, then get updates
+
+1. Install the `.exe` from the newest release on GitHub (Releases page). It is a per-user install, so
+   no administrator prompt is needed. Its data folder is `%APPDATA%\dev.coaching-tool.workspace`.
+2. Open the app. Future versions arrive through the notice, so there is no need to download installers again.
+
+Do this once for the install you have now. Builds from before this change cannot check for updates.
+
+## One-time setup on the Windows PC (signing key)
+
+The signing key proves that an update comes from the owner. It must not be in the installer, in the
+repository, or in any chat. Run this once:
+
+1. Install Node.js and the GitHub CLI (`gh`), then sign in with `gh auth login`.
+2. Open PowerShell in the repository folder and run:
 
    ```powershell
-   npm ci
-   npm run tauri signer generate -- -w "$env:USERPROFILE\.tauri\coaching-workspace.key"
+   powershell -ExecutionPolicy Bypass -File scripts\release\setup-updater-key.ps1
    ```
 
-2. Open `$env:USERPROFILE\.tauri\coaching-workspace.key.pub` and copy its single line.
-   Paste it in `src-tauri/tauri.conf.json` in place of `REPLACE_WITH_UPDATER_PUBLIC_KEY`,
-   then commit and merge that change. The public key is safe to publish.
+   The script creates the key in `%USERPROFILE%\.tauri\coaching-workspace.key`, writes the public key
+   into `src-tauri/tauri.conf.json`, and stores the private key and its password as the GitHub secrets
+   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It never prints either secret.
+3. **Back up the key file and its password** in a password manager, right away. Without them, installed
+   copies cannot be updated, and a new key means reinstalling by hand.
+4. Commit and push the public-key change to the branch that merges into `main`:
 
-3. Back up the private key file and its password in a password manager. If the private key is lost,
-   installed apps cannot be updated again, and the one-time reinstall in step 6 is needed.
-   The private key must never be committed.
+   ```powershell
+   git add src-tauri/tauri.conf.json
+   git commit -m "Add updater public key"
+   git push
+   ```
 
-4. In GitHub: repository Settings → Secrets and variables → Actions → New repository secret. Add:
-   - `TAURI_SIGNING_PRIVATE_KEY`: the full contents of `coaching-workspace.key`
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password from step 1
+Until the key is in place, merges to `main` still run the checks, and the release job reports
+"Release skipped" with the reason. Nothing breaks.
 
-5. Tag and push the first release from a commit that contains this workflow, such as the tip of `claude/project-thread-ekut92` once PR #4 is merged into it: `git tag v0.2.0` then `git push origin v0.2.0`. `main` does not have this workflow yet, so a tag on `main` would not start a release.
-   The release job fails with a clear message if a secret is missing.
+## What the release job does
 
-6. Install the `.exe` from that release once, over the current app. Builds made before the public key
-   was set cannot check for updates. After this, updates happen inside the app.
+- Runs only on pushes to `main`, and only after `checks` and `windows-package` pass.
+- Reads the signing secrets. If they are missing, or the public key is still the placeholder, it skips.
+- Sets the version to `0.1.<run number>`, builds the NSIS `.exe`, and signs it.
+- Writes `latest.json` and creates a GitHub Release tagged `v0.1.<run number>`, marked as latest.
 
-## Each later release
+## Keeping data safe
 
-1. Merge the changes, then tag with a higher version, such as `v0.2.1`. The version in the tag
-   replaces the one in the code during the build, so every release must use a higher number than the last.
-2. Watch the Actions run. When it finishes, the release appears under Releases.
-3. Open the app, go to Settings → Updates, and choose Check for updates.
+Updates replace only the program files. The database, backups and exports are in the data folder above.
+Before a new build opens an older database, the app already copies the database aside, so a failed
+migration can be undone. Downgrading to an older build after a migration is not supported.
 
 ## Installer types
 
-Only the `.exe` (NSIS) installer is released, because the in-app updater installs that type. The `.exe`
-installs per user, and running a newer `.exe` upgrades the existing install in place. The `.msi`
-installs for all users in Program Files, so it is a separate copy and does not upgrade the `.exe`
-install. If you have an `.msi` install now, uninstall it from Windows Settings → Apps before
-installing the `.exe`. Both installs open the same data folder, so your strategies and other data carry over.
+Only the `.exe` (NSIS) installer is released, because the in-app updater installs that type. The `.msi`
+installs for all users in Program Files, so it would be a separate copy. If you installed an `.msi`
+before, uninstall it from Windows Settings → Apps, then install the `.exe`. Both use the same data folder.
+
+## Limits
+
+- The app does not know about every unsaved edit. Strategy drafts are kept locally, and board edits save
+  about 750 ms after the last change. Save before pressing Install and restart.
+- The `.exe` is not code-signed for Windows, so SmartScreen may warn on the first install. That warning is
+  separate from update signing, and it is the next thing to fix if it gets in the way.
