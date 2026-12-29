@@ -4,6 +4,7 @@ import { formatClock } from "../film/clock";
 import { filmApi, type Marker } from "../../services/filmApi";
 import { observationApi } from "../../services/observationApi";
 import { openClip } from "../../shell/clipJump";
+import { Select } from "../../ui/controls";
 
 function messageOf(e: unknown, fallback: string): string {
   return e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : fallback;
@@ -69,13 +70,12 @@ export function AttemptClips({ attemptId, callOrder }: { attemptId: string; call
       <Button onClick={openPicker}>Link a clip</Button>
       {all && (
         <>
-          <select aria-label="Clip to link" value={pick} onChange={(e) => setPick(e.target.value)}
-            style={{ font: "inherit", padding: 4, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 }}>
+          <Select aria-label="Clip to link" value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">Choose a clip</option>
             {all.map((m) => (
               <option key={m.id} value={m.id}>{m.youtubeId} {formatClock(m.atMs)} {m.note}</option>
             ))}
-          </select>
+          </Select>
           <Button onClick={link}>Link</Button>
         </>
       )}

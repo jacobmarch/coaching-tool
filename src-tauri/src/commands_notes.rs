@@ -21,12 +21,16 @@ pub async fn notes_list(
     query: Option<String>,
     tag: Option<String>,
     include_archived: Option<bool>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 ) -> Result<Vec<NoteRow>, WireError> {
+    let page = limit.map(|l| (l.clamp(1, 500), offset.unwrap_or(0).max(0)));
     db.run(move |s| {
-        s.list_notes_filtered(
+        s.list_notes_page(
             query.as_deref(),
             tag.as_deref(),
             include_archived.unwrap_or(false),
+            page,
         )
     })
     .await

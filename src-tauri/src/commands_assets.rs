@@ -31,7 +31,7 @@ fn parse_id(raw: &str) -> R<StrategyId> {
     })
 }
 
-fn assets_dir(app: &AppHandle) -> R<PathBuf> {
+pub(crate) fn assets_dir(app: &AppHandle) -> R<PathBuf> {
     Ok(app
         .path()
         .app_data_dir()
@@ -74,7 +74,14 @@ pub async fn strategy_attach_image(
         }
         .to_wire()
     })?;
-    let meta = std::fs::metadata(&path).map_err(|_| CoreError::Unavailable.to_wire())?;
+    let unreadable = || {
+        CoreError::Validation {
+            field: "image",
+            reason: "that file could not be opened; choose the PNG again".into(),
+        }
+        .to_wire()
+    };
+    let meta = std::fs::metadata(&path).map_err(|_| unreadable())?;
     if meta.len() > MAX_PICK_BYTES {
         return Err(CoreError::Validation {
             field: "image",
@@ -82,7 +89,7 @@ pub async fn strategy_attach_image(
         }
         .to_wire());
     }
-    let bytes = std::fs::read(&path).map_err(|_| CoreError::Unavailable.to_wire())?;
+    let bytes = std::fs::read(&path).map_err(|_| unreadable())?;
     let label = file_label(&path);
     let dir = assets_dir(&app)?;
     db.run(move |s| {

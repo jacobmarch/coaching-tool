@@ -89,8 +89,10 @@ impl Store {
     fn note_row(&self, id: &str) -> CoreResult<NoteRow> {
         let (kind, title, body, revision, promoted, updated, archived): (String, String, String, i64, Option<String>, i64, Option<i64>) = self
             .conn()
-            .query_row(
+            .prepare_cached(
                 "SELECT kind, title, body, revision, promoted_strategy_id, updated_at_ms, archived_at_ms FROM note WHERE id = ?1",
+            )?
+            .query_row(
                 params![id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
             )
@@ -98,11 +100,11 @@ impl Store {
             .ok_or(CoreError::NotFound { entity: "note" })?;
         let mut tags_stmt = self
             .conn()
-            .prepare("SELECT tag FROM note_tag WHERE note_id = ?1 ORDER BY tag")?;
+            .prepare_cached("SELECT tag FROM note_tag WHERE note_id = ?1 ORDER BY tag")?;
         let tags = tags_stmt
             .query_map(params![id], |r| r.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
-        let mut links_stmt = self.conn().prepare(
+        let mut links_stmt = self.conn().prepare_cached(
             "SELECT target_kind, target_id FROM note_link WHERE note_id = ?1 ORDER BY target_kind, target_id",
         )?;
         let links = links_stmt
@@ -300,6 +302,18 @@ impl Store {
         tag: Option<&str>,
         include_archived: bool,
     ) -> CoreResult<Vec<NoteRow>> {
+        self.list_notes_page(query, tag, include_archived, None)
+    }
+
+    /// Lists one page of notes, newest first. The search and tag filters run in SQL, so a page
+    /// is taken from every matching note, not only the notes already loaded.
+    pub fn list_notes_page(
+        &self,
+        query: Option<&str>,
+        tag: Option<&str>,
+        include_archived: bool,
+        page: Option<(i64, i64)>,
+    ) -> CoreResult<Vec<NoteRow>> {
         let mut sql = String::from("SELECT id FROM note WHERE 1 = 1");
         if !include_archived {
             sql.push_str(" AND archived_at_ms IS NULL");
@@ -323,6 +337,9 @@ impl Store {
             ));
         }
         sql.push_str(" ORDER BY updated_at_ms DESC, id");
+        if let Some((limit, offset)) = page {
+            sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
+        }
         let mut stmt = self.conn().prepare(&sql)?;
         let ids = stmt
             .query_map(rusqlite::params_from_iter(args.iter()), |r| {

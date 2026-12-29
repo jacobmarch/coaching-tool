@@ -13,6 +13,7 @@ export function describeParts(p: Parts): string[] {
 }
 import { isWireError, strategyApi } from "../../services/strategyApi";
 import { Button } from "../../ui/Button";
+import { formatMs } from "../../ui/format";
 
 type Version = { id: string; versionNo: number; label: string; publishedAtMs: number };
 
@@ -103,7 +104,7 @@ export function VersionsPanel({
         {versions.map((v) => (
           <li key={v.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <span style={{ flex: 1 }}>v{v.versionNo}{v.label ? ` · ${v.label}` : ""}</span>
-            <span style={{ color: "#a0a7b4", fontSize: 12 }}>{new Date(v.publishedAtMs).toLocaleString()}</span>
+            <span style={{ color: "#a0a7b4", fontSize: 12 }}>{formatMs(v.publishedAtMs)}</span>
             <Button disabled={busy} onClick={() => void restore(v)}>Restore as draft</Button>
             <Button disabled={busy} onClick={() => void toggleParts(v)} aria-expanded={!!openParts[v.id]}>What it holds</Button>
             {openParts[v.id] && (

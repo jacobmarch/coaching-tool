@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { compApi } from "../../services/compApi";
 import { isWireError, strategyApi } from "../../services/strategyApi";
+import { Select } from "../../ui/controls";
 
 /** Links the plan to one composition for its map. Clearing the link is allowed. */
 export function CompositionLink({
@@ -39,11 +40,11 @@ export function CompositionLink({
 
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
-      <label>Composition
-        <select aria-label="Linked composition" value={compositionId ?? ""} onChange={(e) => void change(e.target.value)} disabled={!map.trim()}>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>Composition
+        <Select aria-label="Linked composition" value={compositionId ?? ""} onChange={(e) => void change(e.target.value)} disabled={!map.trim()}>
           <option value="">None</option>
           {options.map(([id, name, kind]) => <option key={id} value={id}>{name} ({kind})</option>)}
-        </select>
+        </Select>
       </label>
       {!map.trim() && <span style={{ color: "#a0a7b4", fontSize: 12 }}>Set the map to choose a composition.</span>}
       {options.length === 0 && map.trim() && <span style={{ color: "#a0a7b4", fontSize: 12 }}>No compositions for this map yet.</span>}

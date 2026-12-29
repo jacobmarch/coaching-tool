@@ -80,7 +80,15 @@ export interface BatchRow {
   importedAtMs: number;
 }
 
+/** A screenshot read on this PC. Text goes through the same preview as a paste; nothing is saved. */
+export interface ScreenshotRead {
+  text: string;
+  uncertain: { line: number; column: number; text: string; reason: string }[];
+  headerNotes: string[];
+}
+
 export const scoreboardApi = {
+  readScreenshot: () => invoke<ScreenshotRead | null>("scoreboard_read_screenshot"),
   preview: (text: string, overrides: [string, Field | null][] | null) =>
     invoke<Preview>("scoreboard_preview", { text, overrides }),
   template: () => invoke<string>("scoreboard_template"),
@@ -95,6 +103,10 @@ export const scoreboardApi = {
   batches: (mapId: string) => invoke<BatchRow[]>("scoreboard_batches", { mapId }),
   totalsCheck: (recorded: [number, number] | null, imported: [number, number] | null) =>
     invoke<string | null>("scoreboard_totals_check", { recorded, imported }),
+  /** Removes one player's row for a map. The rest of the map stays. */
+  deleteRow: (mapId: string, playerId: string) => invoke<void>("scoreboard_delete_row", { mapId, playerId }),
+  /** Clears the whole scoreboard for one map so it can be imported again. */
+  clearMap: (mapId: string) => invoke<void>("scoreboard_clear_map", { mapId }),
   saveManual: (mapId: string, playerId: string, line: ScoreLine) =>
     invoke<void>("scoreboard_save_manual", { input: { mapId, playerId, line } }),
   setCompleted: (mapId: string, completed: boolean) => invoke<void>("match_set_completed", { mapId, completed }),

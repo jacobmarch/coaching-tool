@@ -1,3 +1,5 @@
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { classifyDraft, clearDraft, readDraft, writeDraft, type DraftRecovery } from "../../services/draftStore";
 import { VersionsPanel } from "./VersionsPanel";
@@ -9,6 +11,9 @@ import { validateDraft, type Side, type Strategy, type StrategyDraft } from "../
 import { reduceSave, saveLabel, type SaveStatus } from "./saveState";
 import { Button } from "../../ui/Button";
 import styles from "./StrategyEditor.module.css";
+import { StrategyUsage } from "./StrategyUsage";
+import type { ClipTarget } from "../../shell/clipJump";
+import { Select } from "../../ui/controls";
 
 const AUTOSAVE_IDLE_MS = 750;
 
@@ -16,16 +21,59 @@ function draftOf(s: Strategy): StrategyDraft {
   return { name: s.name, map: s.map, side: s.side, objective: s.objective, noteMarkdown: s.noteMarkdown };
 }
 
+type SectionKey = "versions" | "attempts" | "usage" | "images";
+const SECTIONS: [SectionKey, string][] = [
+  ["versions", "Versions"],
+  ["attempts", "Attempts"],
+  ["usage", "Used in"],
+  ["images", "Images"],
+];
+
 export function StrategyEditor({
   id,
   onOpenBoard,
   onDuplicated,
+  onSaved,
+  onOpenClip,
+  onOpenPractice,
+  onDeleted,
 }: {
   id: string;
+  /** Called after the strategy is deleted, so the shell can close its tab. */
+  onDeleted?: () => void;
   onOpenBoard?: (id: string) => void;
   onDuplicated?: (copyId: string) => void;
+  /** Called after each successful save, so lists that show the name stay current. */
+  onSaved?: () => void;
+  onOpenClip?: ((target: ClipTarget) => void) | undefined;
+  onOpenPractice?: ((planId: string) => void) | undefined;
 }) {
+  const [section, setSection] = useState<SectionKey>("versions");
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDelete = () =>
+    setConfirmDelete({
+      title: "Delete this strategy?",
+      lines: [
+        "The draft, its board, its images and its attempt log go.",
+        "A strategy with a published version can't be deleted: published versions are kept permanently.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete strategy",
+      run: async () => {
+        await deleteApi.strategy(id);
+        onDeleted?.();
+      },
+    });
+  const archive = async () => {
+    try {
+      await deleteApi.archiveStrategy(id);
+      onDeleted?.();
+    } catch (e: unknown) {
+      setDuplicateError(e instanceof Error ? e.message : "The strategy could not be archived.");
+    }
+  };
   const duplicate = async () => {
     setDuplicateError(null);
     try {
@@ -100,6 +148,7 @@ export function StrategyEditor({
         clearDraft(id);
       }
       setStatus(reduceSave({ kind: "saving", revision: saved.revision }, { type: "saveSucceeded", revision: saved.revision }));
+      onSaved?.();
     } catch (e: unknown) {
       dirtyRef.current = true; // keep the text; the user can retry
       const wire = isWireError(e) ? e : { code: "storage" as const, message: "The save did not complete.", retryable: true };
@@ -193,6 +242,7 @@ export function StrategyEditor({
     ) : null;
   return (
     <form className={styles.editor} onSubmit={(e) => e.preventDefault()} aria-label="Strategy">
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setDuplicateError(m)} />
       {recoverBanner}
       <header className={styles.header}>
         <h1 className={styles.title}>{loaded.name || "Untitled"}</h1>
@@ -201,6 +251,8 @@ export function StrategyEditor({
         </span>
         <Button onClick={() => onOpenBoard?.(id)}>Open board</Button>
         <Button onClick={() => void duplicate()}>Duplicate</Button>
+        <Button onClick={() => void archive()}>Archive strategy</Button>
+        <Button variant="danger" onClick={askDelete}>Delete strategy</Button>
         {status.kind === "failed" && status.retryable && (
           <Button onClick={() => { dirtyRef.current = true; void flush(); }}>Retry save</Button>
         )}
@@ -212,22 +264,6 @@ export function StrategyEditor({
           Copied from another strategy at its revision {loaded.copiedFromRevision}. Changes here do not affect the original.
         </p>
       )}
-      <ImagesPanel strategyId={id} />
-      <CompositionLink
-        strategyId={id}
-        map={draft.map}
-        revision={status.revision}
-        compositionId={loaded.compositionId}
-        onChanged={() => setReloadTick((t) => t + 1)}
-      />
-      <VersionsPanel
-        strategyId={id}
-        revision={status.revision}
-        canPublish={status.kind === "saved" && !dirtyRef.current}
-        onRestored={() => setReloadTick((t) => t + 1)}
-      />
-      <AttemptsPanelWithVersions strategyId={id} />
-
       <label className={styles.field}>
         <span>Name</span>
         <input value={draft.name} onChange={(e) => update({ name: e.target.value })} aria-invalid={!!errors.name} />
@@ -240,10 +276,10 @@ export function StrategyEditor({
         </label>
         <label className={styles.field}>
           <span>Side</span>
-          <select value={draft.side} onChange={(e) => update({ side: e.target.value as Side })}>
+          <Select value={draft.side} onChange={(e) => update({ side: e.target.value as Side })}>
             <option value="attack">Attack</option>
             <option value="defense">Defense</option>
-          </select>
+          </Select>
         </label>
       </div>
       <label className={styles.field}>
@@ -254,6 +290,40 @@ export function StrategyEditor({
         <span>Notes (Markdown)</span>
         <textarea rows={14} value={draft.noteMarkdown} onChange={(e) => update({ noteMarkdown: e.target.value })} />
       </label>
+      <nav aria-label="Strategy sections" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+        {SECTIONS.map(([key, label]) => (
+          <Button
+            key={key}
+            variant={section === key ? "primary" : "secondary"}
+            aria-pressed={section === key}
+            onClick={() => setSection(key)}
+          >
+            {label}
+          </Button>
+        ))}
+      </nav>
+      {section === "versions" && (
+        <>
+          <CompositionLink
+            strategyId={id}
+            map={draft.map}
+            revision={status.revision}
+            compositionId={loaded.compositionId}
+            onChanged={() => setReloadTick((t) => t + 1)}
+          />
+          <VersionsPanel
+            strategyId={id}
+            revision={status.revision}
+            canPublish={status.kind === "saved" && !dirtyRef.current}
+            onRestored={() => setReloadTick((t) => t + 1)}
+          />
+        </>
+      )}
+      {section === "attempts" && <AttemptsPanelWithVersions strategyId={id} />}
+      {section === "usage" && onOpenClip && onOpenPractice && (
+        <StrategyUsage strategyId={id} onOpenClip={onOpenClip} onOpenPractice={onOpenPractice} />
+      )}
+      {section === "images" && <ImagesPanel strategyId={id} />}
     </form>
   );
 }

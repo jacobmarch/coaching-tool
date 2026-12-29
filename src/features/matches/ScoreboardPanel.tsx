@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { scoreboardApi, type BatchRow, type CommitReport, type Conflict, type Field, type PlayerMatch, type Preview, type ResolvedLine, type ScoreLine, type StatView } from "../../services/scoreboardApi";
 import { rosterApi } from "../../services/rosterApi";
+import { Select } from "../../ui/controls";
+import { Button } from "../../ui/Button";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
 
 const FIELD_OPTIONS: { value: Field | ""; label: string }[] = [
   { value: "", label: "ignore column" },
@@ -18,6 +21,9 @@ const FIELD_OPTIONS: { value: Field | ""; label: string }[] = [
 
 const pct = (v: number | null) => (v === null ? "unknown" : `${Math.round(v * 100)}%`);
 const num = (v: number | null) => (v === null ? "unknown" : String(v));
+
+/** A paste the import accepts: a header row, then one player per line. */
+const PASTE_EXAMPLE = "Player,K,D,A,ACS,Rounds\nAlpha,12,8,4,260,14\nBravo,7,11,2,180,14";
 
 /**
  * Scoreboard import for one map: paste or CSV, preview (writes nothing), map columns, match names
@@ -64,6 +70,28 @@ export function ScoreboardPanel({
     // refresh reads this map's stored totals; the map changes only through this panel and its parent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapId]);
+
+  const readScreenshot = async () => {
+    setError(null);
+    try {
+      const read = await scoreboardApi.readScreenshot();
+      if (!read) return;
+      setText(read.text);
+      await runPreview(overrides, read.text);
+      const parts = ["Read the screenshot on this PC. Nothing is saved until you commit."];
+      if (read.headerNotes.length > 0) parts.push(`Columns: ${read.headerNotes.join("; ")}.`);
+      if (read.uncertain.length > 0) {
+        parts.push(
+          `Check ${read.uncertain.length} uncertain cell${read.uncertain.length === 1 ? "" : "s"}: ${read.uncertain
+            .map((u) => `row ${u.line + 1}, column ${u.column + 1} "${u.text}" (${u.reason})`)
+            .join("; ")}.`,
+        );
+      }
+      setMessage(parts.join(" "));
+    } catch (e: unknown) {
+      setError(errText(e));
+    }
+  };
 
   const runPreview = async (ov: Record<string, Field | "">, source: string = text) => {
     setError(null);
@@ -139,6 +167,40 @@ export function ScoreboardPanel({
   };
 
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+
+  const askDeleteRow = (s: StatView) =>
+    setConfirmDelete({
+      title: `Delete ${s.player}'s row for this map?`,
+      lines: [
+        "Only this player's kills, deaths, assists and other stats for this map go.",
+        "The other players and maps stay. Undoing an earlier import can bring the row back.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete row",
+      run: async () => {
+        await scoreboardApi.deleteRow(mapId, s.playerId);
+        await refresh();
+        onChanged();
+      },
+    });
+
+  const askClearMap = () =>
+    setConfirmDelete({
+      title: "Clear this map's whole scoreboard?",
+      lines: [
+        "Every player's stats for this map go, and its imported batches with them.",
+        "The map, its rounds and its overtime history stay. You can import the scoreboard again afterwards.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Clear scoreboard",
+      run: async () => {
+        await scoreboardApi.clearMap(mapId);
+        await refresh();
+        onChanged();
+      },
+    });
   const [editValues, setEditValues] = useState<[string, string, string]>(["", "", ""]);
 
   const startEdit = (s: StatView) => {
@@ -275,6 +337,7 @@ export function ScoreboardPanel({
 
   return (
     <section aria-label="Scoreboard" style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid #303641", paddingTop: 12 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <strong>Scoreboard</strong>
         <label style={{ fontSize: 13 }}>
@@ -325,12 +388,37 @@ export function ScoreboardPanel({
         </div>
       )}
       <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span style={{ fontSize: 13, color: "#a0a7b4" }}>Paste a scoreboard (tab or comma separated, with a header row)</span>
+        <span style={{ fontSize: 13, color: "#a0a7b4" }}>
+          Paste one map's scoreboard here: a header row, then one row per player. Tab or comma separated.
+        </span>
         <textarea aria-label="Scoreboard text" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
+      <details style={{ fontSize: 13, color: "#a0a7b4" }}>
+        <summary style={{ cursor: "pointer" }}>What format does the paste need?</summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 0" }}>
+          <span>The first line names the columns. Each later line is one player. Example:</span>
+          <pre aria-label="Paste example" style={{ margin: 0, padding: 8, borderRadius: 6, background: "#1a1e26", color: "#e8eaed", overflowX: "auto" }}>
+            {PASTE_EXAMPLE}
+          </pre>
+          <span>
+            The player column can be Player or Name. Stat columns can be K or Kills, D or Deaths, A or Assists, ACS or Score,
+            Rounds, Damage or DMG, FK, FD, and KAST (with a % sign, such as 72%). A blank cell means unknown. A typed 0 means zero.
+            Columns with other names are kept in the paste but not imported; you can choose their stat in the preview.
+          </span>
+          <span>
+            Want a starting file? <button type="button" onClick={() => void downloadTemplate()}>Download the CSV template</button>
+          </span>
+        </div>
+      </details>
       <div>
-        <button type="button" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</button>
+        <Button variant="primary" disabled={!text.trim()} onClick={() => void runPreview(overrides)}>Preview</Button>{" "}
+        <Button onClick={() => void readScreenshot()}>Read a screenshot (PNG)</Button>
       </div>
+      <span style={{ fontSize: 12, color: "#a0a7b4" }}>
+        Screenshot: choose a PNG of the scoreboard, up to 8 MB and 8192 pixels on each side. Reading uses Windows text recognition,
+        so it works on Windows only. The text is put in the preview, where you check every cell before anything is saved.
+        Screenshot reading has been tested on synthetic test images only, so check each number against the screen.
+      </span>
 
       {preview && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -338,17 +426,20 @@ export function ScoreboardPanel({
             {preview.lines.length} player lines ready, {preview.problems.length} problems. Nothing is written until you commit.
           </div>
           {preview.unmappedHeaders.length > 0 && (
-            <div aria-label="Column mapping" style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 13 }}>
-              {preview.unmappedHeaders.map((h) => (
-                <label key={h}>
-                  {h}{" "}
-                  <select aria-label={`Map column ${h}`} value={overrides[h] ?? ""} onChange={(e) => setMapping(h, e.target.value as Field | "")}>
-                    {FIELD_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+            <div aria-label="Column mapping" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <span style={{ fontSize: 13, color: "#a0a7b4" }}>Choose a stat for each column the reader could not name.</span>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                {preview.unmappedHeaders.map((h) => (
+                  <label key={h} style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                    <span>Column “{h}”</span>
+                    <Select aria-label={`Map column ${h}`} value={overrides[h] ?? ""} onChange={(e) => setMapping(h, e.target.value as Field | "")}>
+                      {FIELD_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </Select>
+                  </label>
+                ))}
+              </div>
             </div>
           )}
           {preview.problems.length > 0 && (
@@ -373,7 +464,7 @@ export function ScoreboardPanel({
                         {m?.status === "matched" && m.via === "name" && <span>{playerName(m.playerId)} (name)</span>}
                         {m?.status === "matched" && m.via === "alias" && <span>{playerName(m.playerId)} (saved name)</span>}
                         {(m?.status === "ambiguous" || m?.status === "unmatched" || !m) && (
-                          <select aria-label={`Player for ${l.player}`} value={choice[i] ?? ""} onChange={(e) => {
+                          <Select aria-label={`Player for ${l.player}`} value={choice[i] ?? ""} onChange={(e) => {
                                 setChoice({ ...choice, [i]: e.target.value });
                                 // A name the coach matches by hand is remembered unless they untick it.
                                 if (e.target.value) setRemember({ ...remember, [i]: true });
@@ -382,7 +473,7 @@ export function ScoreboardPanel({
                             {(m?.status === "ambiguous" ? m.playerIds : players.map((p) => p.id)).map((id) => (
                               <option key={id} value={id}>{playerName(id)}</option>
                             ))}
-                          </select>
+                          </Select>
                         )}
                       </td>
                       <td>
@@ -429,6 +520,7 @@ export function ScoreboardPanel({
       {error && <p role="alert" style={{ margin: 0, color: "#f0a5a5", fontSize: 13 }}>{error}</p>}
 
       {stats.length > 0 && (
+        <div style={{ overflowX: "auto", maxWidth: "100%" }}>
         <table aria-label="Stored totals" style={{ fontSize: 13, borderCollapse: "collapse" }}>
           <thead>
             <tr>
@@ -465,12 +557,20 @@ export function ScoreboardPanel({
                     </>
                   ) : (
                     <button type="button" onClick={() => startEdit(s)}>Correct kills, deaths, assists</button>
-                  )}
+                  )}{" "}
+                  {editing !== s.playerId && <button type="button" onClick={() => askDeleteRow(s)}>Delete row</button>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
+      )}
+
+      {stats.length > 0 && (
+        <div>
+          <button type="button" onClick={askClearMap}>Clear this map's scoreboard</button>
+        </div>
       )}
 
       {batches.length > 0 && (

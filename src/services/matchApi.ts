@@ -72,13 +72,37 @@ export interface SessionRow {
   kind: SessionKind;
   playedOn: string;
   maps: [string, number, string][];
+  /** Rounds won and lost across the session's maps. */
+  roundsWon: number;
+  roundsLost: number;
+}
+
+export interface SessionImpact {
+  maps: number;
+  rounds: number;
+  scoreboardRows: number;
+  attempts: number;
+  filmLinks: number;
+}
+
+export interface MapImpact {
+  rounds: number;
+  scoreboardRows: number;
+  attempts: number;
 }
 
 export const matchApi = {
   listSessions: () => invoke<SessionRow[]>("match_list_sessions"),
   createSession: (input: { name: string; opponent: string; kind: SessionKind; playedOn: string }) =>
     invoke<string>("match_create_session", { input }),
+  updateSession: (input: { sessionId: string; name: string; opponent: string; kind: SessionKind; playedOn: string }) =>
+    invoke<void>("match_update_session", { input }),
+  sessionImpact: (sessionId: string) => invoke<SessionImpact>("match_session_impact", { sessionId }),
+  deleteSession: (sessionId: string) => invoke<void>("match_delete_session", { sessionId }),
   addMap: (sessionId: string, mapName: string) => invoke<string>("match_add_map", { sessionId, mapName }),
+  updateMap: (mapId: string, mapName: string) => invoke<void>("match_update_map", { mapId, mapName }),
+  mapImpact: (mapId: string) => invoke<MapImpact>("match_map_impact", { mapId }),
+  deleteMap: (mapId: string) => invoke<void>("match_delete_map", { mapId }),
   /** Corrects the overtime flag against the map's overtimeRevision. Returns the new revision. */
   setOvertime: (mapId: string, overtime: boolean, expectedRevision: number) =>
     invoke<number>("match_set_overtime", { mapId, overtime, expectedRevision }),

@@ -3,7 +3,8 @@ import type { StrategySummary, Side } from "../contracts/types";
 import { isWireError, strategyApi } from "../services/strategyApi";
 import { StrategyEditor } from "../features/playbook/StrategyEditor";
 import { Button } from "../ui/Button";
-import { initialTabs, reduceTabs } from "./tabs";
+import { initialTabs, isScreenId, reduceTabs } from "./tabs";
+import { popBack, pushBack } from "./navigation";
 import { filterPalette, moveHighlight } from "./palette";
 import { FilmRoom } from "../features/film/FilmRoom";
 import { AnalyticsScreen } from "../features/analytics/AnalyticsScreen";
@@ -25,6 +26,8 @@ import { BackupPanel } from "../features/backup/BackupPanel";
 import { RecoveryScreen } from "../features/backup/RecoveryScreen";
 import { startupApi, type StartupFailure } from "../services/startupApi";
 import styles from "./App.module.css";
+import { Select } from "../ui/controls";
+import { UpdateBanner } from "../features/updates/UpdateBanner";
 
 const SESSION_KEY = "coach.session.v1";
 /** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
@@ -40,6 +43,47 @@ const BACKUP_TAB = "backup";
 const PRACTICE_TAB = "practice";
 const HOME_TAB = "home";
 const SETTINGS_TAB = "settings";
+/**
+ * Sidebar sections, in the order a coach moves through them: start, record, review, then
+ * the reference material and settings. Each screen lives under exactly one section.
+ */
+/** Home stands alone at the top. Each group holds one short list; Needs review lives in Film Room, Backup in Settings. */
+const NAV_HOME = { id: HOME_TAB, label: "Home", hint: "Next steps and recent work" };
+const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: string }[] }[] = [
+  {
+    title: "Play",
+    items: [{ id: MATCHES_TAB, label: "Matches", hint: "Record rounds as they happen" }],
+  },
+  {
+    title: "Review",
+    items: [
+      { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs, and check items that need review" },
+      { id: ANALYTICS_TAB, label: "Analytics", hint: "Trends across matches" },
+    ],
+  },
+  {
+    title: "Practice",
+    items: [{ id: PRACTICE_TAB, label: "Practice", hint: "Plans and drills" }],
+  },
+  {
+    title: "Players",
+    items: [
+      { id: ROSTER_TAB, label: "Roster", hint: "Teams, seasons and players" },
+      { id: PROFILES_TAB, label: "Profiles", hint: "Players and development" },
+    ],
+  },
+  {
+    title: "Settings",
+    items: [{ id: SETTINGS_TAB, label: "Settings", hint: "Preferences, backups and restore" }],
+  },
+];
+const SCREEN_LABEL: Record<string, string> = Object.fromEntries(
+  [NAV_HOME, ...NAV_GROUPS.flatMap((g) => g.items)].map((item) => [item.id, item.label]),
+);
+SCREEN_LABEL[COMPS_TAB] = "Compositions";
+SCREEN_LABEL[NOTES_TAB] = "Notes";
+SCREEN_LABEL[RECONCILE_TAB] = "Needs review";
+SCREEN_LABEL[BACKUP_TAB] = "Backup";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
 
@@ -55,7 +99,10 @@ function loadSession(): SavedSession {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedSession>;
       return {
-        openIds: Array.isArray(parsed.openIds) ? parsed.openIds.filter((x): x is string => typeof x === "string") : [],
+        // Screens are not tabs any more; older saved sessions may still list them.
+        openIds: Array.isArray(parsed.openIds)
+          ? parsed.openIds.filter((x): x is string => typeof x === "string" && !isScreenId(x))
+          : [],
         activeId: typeof parsed.activeId === "string" ? parsed.activeId : null,
         sidebarOpen: parsed.sidebarOpen !== false,
       };
@@ -73,6 +120,18 @@ function Workspace() {
     activeId: saved.activeId,
   }));
   const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
+  // Tabs the coach came from through links, most recent last. Back returns to the top entry.
+  const [navStack, setNavStack] = useState<string[]>([]);
+  // Player whose profile a link asked for. The profile screen reads it when it mounts.
+  const [profileTarget, setProfileTarget] = useState<string | null>(null);
+  // The note open in Notes, kept here so Back restores it after a link.
+  const [noteId, setNoteId] = useState<string | null>(null);
+  // The match map open in Matches, kept here so Back restores it after a link.
+  const [matchMapId, setMatchMapId] = useState<string | null>(null);
+  // The practice plan a link asked for, so Back and links reopen the same plan.
+  const [planTarget, setPlanTarget] = useState<string | null>(null);
+  // The video open in Film Room, kept here so Back restores it after a link.
+  const [filmVideoId, setFilmVideoId] = useState<string | null>(null);
   // A clip opened from an attempt: the target to seek to, and the tab to return to.
   const [clipTarget, setClipTarget] = useState<ClipTarget | null>(null);
   const [returnTab, setReturnTab] = useState<string | null>(null);
@@ -82,6 +141,7 @@ function Workspace() {
       const detail = (e as CustomEvent<unknown>).detail;
       if (!isClipTarget(detail)) return;
       setReturnTab(activeTabId);
+      setNavStack((stack) => pushBack(stack, activeTabId));
       setClipTarget(detail);
       dispatch({ type: "open", id: FILM_ROOM_TAB });
     };
@@ -96,6 +156,17 @@ function Workspace() {
   const [searchScopeValue, setSearchScopeValue] = useState("all");
   const [teams, setTeams] = useState<Team[]>([]);
   const [paletteIndex, setPaletteIndex] = useState(0);
+
+  // Tabs for strategies that no longer exist (deleted, or from an old saved session) are dropped.
+  useEffect(() => {
+    if (strategies === null) return;
+    const known = new Set(strategies.map((x) => x.id));
+    for (const id of tabs.openIds) {
+      if (isScreenId(id)) continue;
+      const strategyId = id.startsWith(BOARD_PREFIX) ? id.slice(BOARD_PREFIX.length) : id;
+      if (!known.has(strategyId)) dispatch({ type: "close", id });
+    }
+  }, [strategies]);
 
   const refresh = async () => {
     try {
@@ -201,7 +272,6 @@ function Workspace() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // createStrategy only uses stable setters and dispatch, so binding once is correct.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Palette entries. An empty query lists strategies; a query searches every kind on the server.
@@ -241,35 +311,117 @@ function Workspace() {
           open: () => openHit(hit),
         }));
 
+  /** Opens a record from a link. Back returns to the tab the coach is on now. */
+  const openLinked = (id: string, profilePlayerId?: string) => {
+    setNavStack((stack) => pushBack(stack, tabs.activeId));
+    if (profilePlayerId) setProfileTarget(profilePlayerId);
+    dispatch({ type: "open", id });
+  };
+  /** Opens a clip in Film Room from a link. Back returns to the tab the coach is on now. */
+  const openClipLinked = (target: ClipTarget) => {
+    setNavStack((stack) => pushBack(stack, tabs.activeId));
+    setFilmVideoId(target.videoId);
+    setClipTarget(target);
+    dispatch({ type: "open", id: FILM_ROOM_TAB });
+  };
+  const goBack = () => {
+    const { stack, target } = popBack(navStack);
+    setNavStack(stack);
+    if (target) dispatch({ type: "open", id: target });
+  };
+  const backTarget = navStack[navStack.length - 1] ?? null;
+
   const titleOf = (id: string) =>
-    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === PROFILES_TAB ? "Profiles" : id === RECONCILE_TAB ? "Needs review" : id === BACKUP_TAB ? "Backup" : id === PRACTICE_TAB ? "Practice" : id === HOME_TAB ? "Home" : id === SETTINGS_TAB ? "Settings" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+    SCREEN_LABEL[id] ??
+    (id.startsWith(BOARD_PREFIX)
+      ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}`
+      : (strategies?.find((s) => s.id === id)?.name ?? "Strategy"));
 
   return (
     <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
       {sidebarOpen && (
-        <nav className={styles.sidebar} aria-label="Playbook">
-          <div className={styles.sidebarHeader}>
-            <span>Playbook</span>
-            <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
-          </div>
-          {listError && <p role="alert" className={styles.error}>{listError}</p>}
-          {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
-          {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
-          <ul className={styles.list}>
-            {strategies?.map((s) => (
-              <li key={s.id}>
+        <nav className={styles.sidebar} aria-label="Main">
+          <div className={styles.section}>
+            <ul className={styles.list}>
+              <li>
                 <button
                   type="button"
                   className={styles.item}
-                  aria-current={tabs.activeId === s.id ? "true" : undefined}
-                  onClick={() => dispatch({ type: "open", id: s.id })}
+                  aria-current={tabs.activeId === HOME_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: HOME_TAB })}
                 >
-                  <span className={styles.itemName}>{s.name}</span>
-                  <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
+                  <span className={styles.itemName}>{NAV_HOME.label}</span>
                 </button>
               </li>
-            ))}
-          </ul>
+            </ul>
+          </div>
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>Plan</h2>
+              <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
+            </div>
+            {listError && <p role="alert" className={styles.error}>{listError}</p>}
+            {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
+            {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
+            <ul className={styles.list}>
+              <li>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === COMPS_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: COMPS_TAB })}
+                >
+                  <span className={styles.itemName}>Compositions</span>
+                  <span className={styles.itemMeta}>Agent comps and imports</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === NOTES_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: NOTES_TAB })}
+                >
+                  <span className={styles.itemName}>Notes</span>
+                  <span className={styles.itemMeta}>Scouting notes and ideas</span>
+                </button>
+              </li>
+            </ul>
+            <ul className={styles.scrollList}>
+              {strategies?.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    className={styles.item}
+                    aria-current={tabs.activeId === s.id ? "true" : undefined}
+                    onClick={() => dispatch({ type: "open", id: s.id })}
+                  >
+                    <span className={styles.itemName}>{s.name}</span>
+                    <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className={styles.section}>
+              <h2 className={styles.sectionTitle}>{group.title}</h2>
+              <ul className={styles.list}>
+                {group.items.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={styles.item}
+                      aria-current={tabs.activeId === item.id ? "true" : undefined}
+                      onClick={() => dispatch({ type: "open", id: item.id })}
+                    >
+                      <span className={styles.itemName}>{item.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
       )}
       {paletteOpen && (
@@ -299,13 +451,13 @@ function Workspace() {
             />
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, margin: "6px 0" }}>
               Scope
-              <select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
+              <Select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
                 <option value="all">Everything</option>
                 <option value="personal">Personal library</option>
                 {teams.map((t) => (
                   <option key={t.id} value={`team:${t.id}`}>Team: {t.name}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <ul role="listbox" aria-label="Matches">
               {paletteItems.map((item, i) => (
@@ -328,22 +480,21 @@ function Workspace() {
         </div>
       )}
       <div className={styles.workArea}>
-        <div className={styles.tabBar} role="tablist" aria-label="Open strategies">
-          <Button onClick={() => setSidebarOpen((open) => !open)} aria-expanded={sidebarOpen}>
-            {sidebarOpen ? "Hide" : "Show"} playbook (Ctrl+B)
+        <div className={styles.tabBar}>
+          <Button
+            onClick={() => setSidebarOpen((open) => !open)}
+            aria-expanded={sidebarOpen}
+            title="Toggle the sidebar (Ctrl+B)"
+          >
+            {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
           </Button>
-          <Button onClick={() => dispatch({ type: "open", id: FILM_ROOM_TAB })}>Film Room</Button>
-          <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
-          <Button onClick={() => dispatch({ type: "open", id: COMPS_TAB })}>Compositions</Button>
-          <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Matches</Button>
-          <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
-          <Button onClick={() => dispatch({ type: "open", id: ANALYTICS_TAB })}>Analytics</Button>
-          <Button onClick={() => dispatch({ type: "open", id: PROFILES_TAB })}>Profiles</Button>
-          <Button onClick={() => dispatch({ type: "open", id: HOME_TAB })}>Home</Button>
-          <Button onClick={() => dispatch({ type: "open", id: PRACTICE_TAB })}>Practice</Button>
-          <Button onClick={() => dispatch({ type: "open", id: SETTINGS_TAB })}>Settings</Button>
-          <Button onClick={() => dispatch({ type: "open", id: RECONCILE_TAB })}>Needs review</Button>
-          <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
+          {backTarget && (
+            <Button onClick={goBack} style={{ whiteSpace: "nowrap" }}>
+              ← Back to {titleOf(backTarget)}
+            </Button>
+          )}
+          <div className={styles.tabList} role="tablist" aria-label="Open tabs">
+          {tabs.openIds.length === 0 && <span className={styles.tabHint}>Open a screen or strategy from the sidebar</span>}
           {tabs.openIds.map((id) => (
             <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
               <button
@@ -365,38 +516,62 @@ function Workspace() {
               </button>
             </div>
           ))}
+          </div>
         </div>
         <main className={styles.main}>
+          {/* Kept mounted while other tabs are open, so the selected session, the open map,
+              unsaved scoreboard text and round drafts survive switching screens. */}
+          <div hidden={tabs.activeId !== MATCHES_TAB}>
+            <QuickEntry
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenClip={openClipLinked}
+              initialMapId={matchMapId}
+              onSelectMap={setMatchMapId}
+            />
+          </div>
           {tabs.activeId === FILM_ROOM_TAB ? (
             <FilmRoom
               target={clipTarget}
               onReturn={returnTab ? () => dispatch({ type: "activate", id: returnTab }) : undefined}
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)}
+              initialVideoId={filmVideoId}
+              onSelectVideo={setFilmVideoId}
+              onOpenReview={() => dispatch({ type: "open", id: RECONCILE_TAB })}
             />
           ) : tabs.activeId === ROSTER_TAB ? (
-            <RosterScreen />
+            <RosterScreen onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)} />
           ) : tabs.activeId === COMPS_TAB ? (
             <CompositionsScreen />
-          ) : tabs.activeId === MATCHES_TAB ? (
-            <QuickEntry />
-          ) : tabs.activeId === NOTES_TAB ? (
-            <NotesScreen />
+          ) : tabs.activeId === MATCHES_TAB ? null : tabs.activeId === NOTES_TAB ? (
+            <NotesScreen
+              initialNoteId={noteId}
+              onSelectNote={setNoteId}
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenPlayer={(id) => openLinked(PROFILES_TAB, id)}
+              onOpenMatchMap={(id) => {
+                setMatchMapId(id);
+                openLinked(MATCHES_TAB);
+              }}
+            />
           ) : tabs.activeId === ANALYTICS_TAB ? (
             <AnalyticsScreen />
           ) : tabs.activeId === PROFILES_TAB ? (
-            <ProfileScreen />
+            <ProfileScreen
+              initialPlayerId={profileTarget}
+              onOpenStrategy={(id) => openLinked(id)}
+              onOpenClip={openClipLinked}
+              onOpenRoster={() => dispatch({ type: "open", id: ROSTER_TAB })}
+            />
           ) : tabs.activeId === PRACTICE_TAB ? (
-            <PracticeScreen />
+            <PracticeScreen onOpenStrategy={(id) => openLinked(id)} initialPlanId={planTarget} />
           ) : tabs.activeId === HOME_TAB ? (
             <HomeScreen
               onCreateStrategy={() => void createStrategy()}
-              onOpen={(target: HomeTarget) => {
-                if (target.kind === "strategy") dispatch({ type: "open", id: target.id });
-                else if (target.kind === "practice") dispatch({ type: "open", id: PRACTICE_TAB });
-                else dispatch({ type: "open", id: PROFILES_TAB });
-              }}
+              onOpen={(target: HomeTarget) => dispatch({ type: "open", id: target.id })}
             />
           ) : tabs.activeId === SETTINGS_TAB ? (
-            <SettingsScreen />
+            <SettingsScreen onOpenBackup={() => dispatch({ type: "open", id: BACKUP_TAB })} />
           ) : tabs.activeId === RECONCILE_TAB ? (
             <ReconciliationScreen />
           ) : tabs.activeId === BACKUP_TAB ? (
@@ -409,13 +584,31 @@ function Workspace() {
               key={tabs.activeId}
               id={tabs.activeId}
               onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
+              onSaved={() => void refresh()}
+              onOpenClip={openClipLinked}
+              onOpenPractice={(planId) => {
+                setPlanTarget(planId);
+                openLinked(PRACTICE_TAB);
+              }}
               onDuplicated={(copyId) => {
                 dispatch({ type: "open", id: copyId });
                 notifyStrategiesChanged();
               }}
+              onDeleted={() => {
+                dispatch({ type: "close", id: tabs.activeId ?? "" });
+                notifyStrategiesChanged();
+              }}
             />
           ) : (
-            <p className={styles.muted}>Open a strategy from the playbook, or press Ctrl+N to create one.</p>
+            <div className={styles.emptyState}>
+              <h1 className={styles.emptyTitle}>What do you want to work on?</h1>
+              <p className={styles.muted}>Pick a screen in the sidebar, open a strategy from the playbook, or press Ctrl+N to create one.</p>
+              <div className={styles.emptyActions}>
+                <Button variant="primary" onClick={() => dispatch({ type: "open", id: HOME_TAB })}>Open Home</Button>
+                <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Record a match</Button>
+                <Button onClick={() => void createStrategy()}>New strategy</Button>
+              </div>
+            </div>
           )}
         </main>
       </div>
@@ -434,5 +627,10 @@ export function App() {
   }, []);
   if (failure === undefined) return null;
   if (failure) return <RecoveryScreen failure={failure} />;
-  return <Workspace />;
+  return (
+    <>
+      <Workspace />
+      <UpdateBanner />
+    </>
+  );
 }

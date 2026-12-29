@@ -1,7 +1,9 @@
 .shell {
   display: grid;
   grid-template-columns: 260px 1fr;
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
+  overflow: hidden;
 }
 .shell[data-sidebar="closed"] {
   grid-template-columns: 1fr;
@@ -12,18 +14,38 @@
   padding: var(--space-3);
   overflow: auto;
 }
-.sidebarHeader {
+.section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   margin-bottom: var(--space-3);
-  font-size: 18px;
+}
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.sectionTitle {
+  margin: 0;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
 }
 .list {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+/* Strategies can grow long, so they scroll in their own box and the rest of the sidebar stays in view. */
+.scrollList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 120px;
+  overflow-y: auto;
 }
 .item {
   display: flex;
@@ -36,7 +58,7 @@
   color: var(--text);
   border: 0;
   border-left: 2px solid transparent;
-  padding: var(--space-2);
+  padding: 5px var(--space-2);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -50,6 +72,14 @@
 .item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+.itemName,
+.itemMeta {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .itemName {
   font-size: 14px;
@@ -77,11 +107,41 @@
 }
 .tabBar {
   display: flex;
-  align-items: stretch;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-2);
   border-bottom: 1px solid var(--divider);
+  min-width: 0;
+}
+.tabList {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-width: 0;
   overflow-x: auto;
+}
+.tabHint {
+  color: var(--text-secondary);
+  font-size: 13px;
+  align-self: center;
+  white-space: nowrap;
+}
+.emptyState {
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: 12vh;
+}
+.emptyTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+.emptyActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 .tab {
   display: flex;
@@ -99,6 +159,10 @@
   border: 0;
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   white-space: nowrap;
 }
 .tab[data-active="true"] .tabTitle {
@@ -136,12 +200,8 @@
 }
 .palette input {
   width: 100%;
-  font: inherit;
-  background: var(--sidebar);
-  color: var(--text);
-  border: 1px solid var(--divider);
-  border-radius: 6px;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: 15px;
 }
 .palette ul {
   list-style: none;
@@ -165,4 +225,5 @@
 
 .tabBar > button {
   white-space: nowrap;
+  flex-shrink: 0;
 }

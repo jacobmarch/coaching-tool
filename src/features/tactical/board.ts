@@ -169,6 +169,50 @@ export function addPicture(doc: BoardDoc, pic: BoardPicture): BoardDoc {
   return { ...doc, pictures: [...doc.pictures, pic] };
 }
 
+/** Narrowest a lineup picture may be, as a fraction of the board width. */
+export const MIN_PICTURE_WIDTH = 0.02;
+
+/**
+ * The widest a picture may be and still fit on the board. Its height follows its own shape and the
+ * map's aspect ratio, so a very tall picture cannot be wider than the board allows.
+ */
+export function maxPictureWidth(doc: BoardDoc, pic: Pick<BoardPicture, "widthPx" | "heightPx">): number {
+  const heightPerWidth = mapAspect(doc) * (pic.heightPx / pic.widthPx);
+  return Math.max(MIN_PICTURE_WIDTH, Math.min(1, 1 / heightPerWidth));
+}
+
+/**
+ * Moves and resizes a picture. Width is clamped to the board, and the picture is kept fully on the
+ * board: its right and bottom edges may not pass the board's edges. Unknown IDs and non-finite
+ * values leave the picture as it was. Returns the same document when nothing changes.
+ */
+export function setPicture(doc: BoardDoc, id: string, patch: { position?: { x: number; y: number }; width?: number }): BoardDoc {
+  const pic = doc.pictures.find((x) => x.id === id);
+  if (!pic) return doc;
+  // A value that is not finite keeps the current one.
+  const requestedWidth = Number.isFinite(patch.width) ? (patch.width as number) : pic.width;
+  const width = clampRange(requestedWidth, MIN_PICTURE_WIDTH, maxPictureWidth(doc, pic));
+  const height = width * mapAspect(doc) * (pic.heightPx / pic.widthPx);
+  const from = {
+    x: Number.isFinite(patch.position?.x) ? (patch.position?.x as number) : pic.position.x,
+    y: Number.isFinite(patch.position?.y) ? (patch.position?.y as number) : pic.position.y,
+  };
+  const position = {
+    x: clampRange(from.x, 0, Math.max(0, 1 - width)),
+    y: clampRange(from.y, 0, Math.max(0, 1 - height)),
+  };
+  // Rounded to a millionth so repeated nudges do not leave float noise in the saved document.
+  const round = (v: number) => Math.round(v * 1e6) / 1e6;
+  const next: BoardPicture = { ...pic, width: round(width), position: { x: round(position.x), y: round(position.y) } };
+  if (next.width === pic.width && next.position.x === pic.position.x && next.position.y === pic.position.y) return doc;
+  return { ...doc, pictures: doc.pictures.map((x) => (x.id === id ? next : x)) };
+}
+
+/** Clamps a finite value into [lo, hi]. Callers pass only finite values. */
+function clampRange(value: number, lo: number, hi: number): number {
+  return Math.min(Math.max(value, lo), hi);
+}
+
 export function removePicture(doc: BoardDoc, id: string): BoardDoc {
   return { ...doc, pictures: doc.pictures.filter((x) => x.id !== id) };
 }

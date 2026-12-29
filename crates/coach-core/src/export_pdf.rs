@@ -6,18 +6,25 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
+use crate::picture::{RasterImage, zlib};
+
 /// A4 landscape, in points.
 const PAGE_W: f64 = 842.0;
 const PAGE_H: f64 = 595.0;
-/// The board box on the page, 16:9.
+/// The board box on the page. Its width is the most it may take; its height follows the map's
+/// aspect ratio (16:9 without a map picture) and is capped so the sheet stays on one page.
 const BOARD_X: f64 = 40.0;
 const BOARD_TOP: f64 = 120.0;
 const BOARD_W: f64 = 520.0;
-const BOARD_H: f64 = BOARD_W * 9.0 / 16.0;
+const BOARD_MAX_H: f64 = 435.0;
 const KAPPA: f64 = 0.5523;
 
 /// What the sheet shows. Notes are present only when the coach chose to include them.
 pub struct SheetContent<'a> {
+    /// Width divided by height of the map picture, or 16:9 without one. The board takes this shape.
+    pub board_aspect: f64,
+    /// Pictures drawn over the board, in order: the map first, then lineup pictures.
+    pub images: &'a [PlacedImage],
     pub title: &'a str,
     pub map: &'a str,
     pub side: &'a str,
@@ -25,6 +32,15 @@ pub struct SheetContent<'a> {
     pub note: Option<&'a str>,
     pub board: Option<&'a Value>,
     pub omitted: &'a [&'a str],
+}
+
+/// A picture placed on the board. `x` and `y` are its top-left corner and `w` its width, as
+/// fractions of the board. Its height follows the picture's own shape.
+pub struct PlacedImage {
+    pub raster: RasterImage,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
 }
 
 /// Replaces anything outside printable ASCII and escapes PDF string delimiters.
@@ -56,11 +72,6 @@ fn num(v: &Value, key: &str, fallback: f64) -> f64 {
         .and_then(Value::as_f64)
         .filter(|x| x.is_finite())
         .unwrap_or(fallback)
-}
-
-/// Board fraction (0..1, top-left origin) to page points.
-fn to_page(x: f64, y: f64) -> (f64, f64) {
-    (BOARD_X + x * BOARD_W, PAGE_H - BOARD_TOP - y * BOARD_H)
 }
 
 struct Canvas {
@@ -132,6 +143,15 @@ impl Canvas {
 /// Builds the one-page PDF bytes. Pure: the caller decides what the sheet may contain.
 pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
     let mut c = Canvas { ops: String::new() };
+    // The board keeps the map's shape and never grows past the page's free height.
+    let aspect = if content.board_aspect.is_finite() {
+        content.board_aspect.clamp(0.25, 4.0)
+    } else {
+        16.0 / 9.0
+    };
+    let bw = BOARD_W.min(BOARD_MAX_H * aspect);
+    let bh = bw / aspect;
+    let page = |x: f64, y: f64| (BOARD_X + x * bw, PAGE_H - BOARD_TOP - y * bh);
 
     // Heading and facts.
     c.color("#1a1d22", false);
@@ -149,21 +169,35 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
     // Board frame and placeholder grid.
     c.color("#c9ced6", true);
     let _ = writeln!(c.ops, "0.75 w");
-    let (fx, fy) = to_page(0.0, 0.0);
-    let _ = writeln!(
-        c.ops,
-        "{fx:.2} {:.2} {BOARD_W:.2} {BOARD_H:.2} re S",
-        fy - BOARD_H
-    );
+    let (fx, fy) = page(0.0, 0.0);
+    let _ = writeln!(c.ops, "{fx:.2} {:.2} {bw:.2} {bh:.2} re S", fy - bh);
+
+    // Pictures sit on the frame, under the grid and the board entities, as on screen.
+    let mut image_refs: Vec<&RasterImage> = Vec::with_capacity(content.images.len());
+    for (i, placed) in content.images.iter().enumerate() {
+        let w = placed.w.clamp(0.0, 1.0) * bw;
+        let h = w * f64::from(placed.raster.height) / f64::from(placed.raster.width.max(1));
+        let (x0, top) = page(placed.x, placed.y);
+        let _ = writeln!(
+            c.ops,
+            "q {w:.2} 0 0 {h:.2} {x0:.2} {:.2} cm /Im{} Do Q",
+            top - h,
+            i + 1
+        );
+        image_refs.push(&placed.raster);
+    }
+    c.color("#c9ced6", true);
+    let _ = writeln!(c.ops, "0.75 w");
+    let _ = writeln!(c.ops, "{fx:.2} {:.2} {bw:.2} {bh:.2} re S", fy - bh);
     c.color("#eef0f3", true);
     let _ = writeln!(c.ops, "0.4 w");
     for i in 1..4 {
         let t = f64::from(i) * 0.25;
-        let (x0, y0) = to_page(t, 0.0);
-        let (_, y1) = to_page(t, 1.0);
+        let (x0, y0) = page(t, 0.0);
+        let (_, y1) = page(t, 1.0);
         let _ = writeln!(c.ops, "{x0:.2} {y0:.2} m {x0:.2} {y1:.2} l S");
-        let (x2, y2) = to_page(0.0, t);
-        let (x3, _) = to_page(1.0, t);
+        let (x2, y2) = page(0.0, t);
+        let (x3, _) = page(1.0, t);
         let _ = writeln!(c.ops, "{x2:.2} {y2:.2} m {x3:.2} {y2:.2} l S");
     }
 
@@ -177,8 +211,8 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
             .into_iter()
             .flatten()
         {
-            let (x0, y0) = to_page(num(&line["from"], "x", 0.0), num(&line["from"], "y", 0.0));
-            let (x1, y1) = to_page(num(&line["to"], "x", 0.0), num(&line["to"], "y", 0.0));
+            let (x0, y0) = page(num(&line["from"], "x", 0.0), num(&line["from"], "y", 0.0));
+            let (x1, y1) = page(num(&line["to"], "x", 0.0), num(&line["to"], "y", 0.0));
             c.color(
                 line.get("color")
                     .and_then(Value::as_str)
@@ -197,11 +231,11 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
             .into_iter()
             .flatten()
         {
-            let (cx, cy) = to_page(
+            let (cx, cy) = page(
                 num(&area["center"], "x", 0.5),
                 num(&area["center"], "y", 0.5),
             );
-            let r = num(area, "radius", 0.05).clamp(0.0, 0.5) * BOARD_W;
+            let r = num(area, "radius", 0.05).clamp(0.0, 0.5) * bw;
             let color = area
                 .get("color")
                 .and_then(Value::as_str)
@@ -232,7 +266,7 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
             .into_iter()
             .flatten()
         {
-            let (x, y) = to_page(
+            let (x, y) = page(
                 num(&marker["position"], "x", 0.5),
                 num(&marker["position"], "y", 0.5),
             );
@@ -338,10 +372,14 @@ pub fn strategy_sheet(content: &SheetContent<'_>) -> Vec<u8> {
         28.0,
         8.0,
         false,
-        "Placeholder map grid. No licensed map art is included. Estimates are dashed.",
+        if content.images.is_empty() {
+            "Placeholder map grid. No licensed map art is included. Estimates are dashed."
+        } else {
+            "Map and lineup pictures are the coach's own files. Estimates are dashed."
+        },
     );
 
-    build_pdf(&c.ops)
+    build_pdf(&c.ops, &image_refs)
 }
 
 fn arrowhead(c: &mut Canvas, from: (f64, f64), to: (f64, f64)) {
@@ -409,38 +447,95 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 /// Assembles the PDF file with a cross-reference table whose offsets are measured as written.
-fn build_pdf(content: &str) -> Vec<u8> {
-    let objects: Vec<String> = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".into(),
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+/// Builds the one-page PDF. Objects 1–6 are the catalogue, page, content and two fonts. Each
+/// picture is an image object after them, with a separate soft mask when it has transparency.
+fn build_pdf(content: &str, images: &[&RasterImage]) -> Vec<u8> {
+    // Each object is its bytes without the `N 0 obj` wrapper.
+    let mut objects: Vec<Vec<u8>> = Vec::new();
+    let mut xobjects = String::new();
+    let mut image_objects: Vec<Vec<u8>> = Vec::new();
+    for (i, raster) in images.iter().enumerate() {
+        let mut smask = String::new();
+        if let Some(alpha) = &raster.alpha {
+            // The soft mask is an object of its own, placed before its colour image.
+            let mask_no = 7 + image_objects.len();
+            let data = zlib(alpha).unwrap_or_default();
+            image_objects.push(stream_object(
+                &format!(
+                    "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>",
+                    data.len(),
+                    w = raster.width,
+                    h = raster.height
+                ),
+                &data,
+            ));
+            smask = format!(" /SMask {mask_no} 0 R");
+        }
+        let colour_no = 7 + image_objects.len();
+        let data = zlib(&raster.rgb).unwrap_or_default();
+        image_objects.push(stream_object(
+            &format!(
+                "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode{smask} /Length {} >>",
+                data.len(),
+                w = raster.width,
+                h = raster.height
+            ),
+            &data,
+        ));
+        let _ = write!(xobjects, " /Im{} {colour_no} 0 R", i + 1);
+    }
+    objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    objects.push(b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec());
+    objects.push(
         format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W} {PAGE_H}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>"
-        ),
-        format!(
-            "<< /Length {} >>\nstream\n{}endstream",
-            content.len(),
-            content
-        ),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
-            .into(),
-    ];
-    let mut out = String::from("%PDF-1.4\n%\u{e2}\u{e3}\n");
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W} {PAGE_H}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> /XObject <<{xobjects} >> >> /Contents 4 0 R >>"
+        )
+        .into_bytes(),
+    );
+    objects.push(stream_object(
+        &format!("<< /Length {} >>", content.len()),
+        content.as_bytes(),
+    ));
+    objects.push(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+    );
+    objects.push(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+    );
+    objects.extend(image_objects);
+
+    // ASCII only: tools and the text checks read the header as text.
+    let mut out: Vec<u8> = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::with_capacity(objects.len());
     for (i, body) in objects.iter().enumerate() {
         offsets.push(out.len());
-        let _ = write!(out, "{} 0 obj\n{body}\nendobj\n", i + 1);
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
     }
     let xref = out.len();
-    let _ = writeln!(out, "xref\n0 {}", objects.len() + 1);
-    out.push_str("0000000000 65535 f \n");
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
     for off in &offsets {
-        let _ = writeln!(out, "{off:010} 00000 n ");
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
     }
-    let _ = write!(
-        out,
-        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-        objects.len() + 1
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
     );
-    out.into_bytes()
+    out
+}
+
+/// A stream object: its dictionary, then the bytes between `stream` and `endstream`.
+fn stream_object(dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = dict.as_bytes().to_vec();
+    out.extend_from_slice(b"\nstream\n");
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"\nendstream");
+    out
 }

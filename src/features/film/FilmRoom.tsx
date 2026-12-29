@@ -6,8 +6,14 @@ import { Button } from "../../ui/Button";
 import { filmApi, type Marker, type MapSegment, type VideoRow } from "../../services/filmApi";
 import { matchApi, type SessionRow } from "../../services/matchApi";
 import { rosterApi, type Player } from "../../services/rosterApi";
+import { strategyApi } from "../../services/strategyApi";
 import { ObservationForm } from "./ObservationForm";
 import type { ClipTarget } from "../../shell/clipJump";
+import { PageHeader, EmptyState } from "../../ui/blocks";
+import { RecordLink } from "../../ui/blocks";
+import { Select } from "../../ui/controls";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { reconciliationApi } from "../../services/observationApi";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
@@ -25,12 +31,37 @@ function errorText(e: unknown): string {
 export function FilmRoom({
   target,
   onReturn,
+  onOpenStrategy,
+  onOpenProfile,
+  initialVideoId,
+  onSelectVideo,
+  onOpenReview,
 }: {
   /** A clip the coach opened from an attempt. The matching video is selected and sought to. */
   target?: ClipTarget | null;
+  /** Opens the Needs review list. */
+  onOpenReview?: () => void;
   /** Returns to the tab the coach came from. */
   onReturn?: (() => void) | undefined;
+  /** Opens a strategy from a marker. */
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  /** Opens a player's profile from a marker. */
+  onOpenProfile?: ((playerId: string) => void) | undefined;
+  /** The video that was selected when the coach last left, so Back can restore it. */
+  initialVideoId?: string | null;
+  /** Tells the shell which video is selected, so it survives leaving this screen. */
+  onSelectVideo?: ((videoId: string | null) => void) | undefined;
 } = {}) {
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
+  useEffect(() => {
+    reconciliationApi.needingReview().then((rows) => setReviewCount(rows.length)).catch(() => setReviewCount(null));
+  }, []);
+  const [strategyNames, setStrategyNames] = useState<Record<string, string>>({});
+  const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    void strategyApi.list().then((list) => setStrategyNames(Object.fromEntries(list.map((s) => [s.id, s.name])))).catch(() => undefined);
+    void rosterApi.listPlayers().then((list) => setPlayerNames(Object.fromEntries(list.map((p) => [p.id, p.displayName])))).catch(() => undefined);
+  }, []);
   const [videos, setVideos] = useState<VideoRow[]>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<VideoRow | null>(null);
@@ -52,6 +83,22 @@ export function FilmRoom({
     void loadVideos();
   }, [loadVideos]);
 
+  // Restore the video the coach had open before following a link away and back.
+  useEffect(() => {
+    if (initialVideoId && !selected) {
+      const match = videos.find((v) => v.id === initialVideoId);
+      if (match) setSelected(match);
+    }
+    // Only when the library loads; a later change of selection is the coach's own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videos]);
+
+  // Report the selection to the shell whenever the coach changes it.
+  const reportSelection = useCallback((v: VideoRow | null) => {
+    setSelected(v);
+    onSelectVideo?.(v ? v.id : null);
+  }, [onSelectVideo]);
+
   // Opening a clip selects its video. The detail view seeks once its player is ready.
   const [seekTo, setSeekTo] = useState<{ videoId: string; atMs: number } | null>(null);
   useEffect(() => {
@@ -62,7 +109,7 @@ export function FilmRoom({
       .then((all) => {
         const v = all.find((row) => row.id === target.videoId);
         if (v) {
-          setSelected(v);
+          reportSelection(v);
           setPlayerStatus("loading");
         } else {
           setError("That video is no longer in the library.");
@@ -83,7 +130,7 @@ export function FilmRoom({
       setAddress("");
       setNewTitle("");
       setAddError(null);
-      setSelected(row);
+      reportSelection(row);
       setPlayerStatus("loading");
       await loadVideos();
     } catch (e) {
@@ -94,7 +141,11 @@ export function FilmRoom({
   return (
     <section aria-label="Film Room" style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, width: 300 }}>
-        <h1 style={{ fontSize: 18, margin: 0 }}>Film Room</h1>
+        <PageHeader
+          title="Film Room"
+          subtitle="Watch a video, mark moments and link them to players and strategies."
+          action={onOpenReview ? <Button onClick={onOpenReview}>{reviewCount === null ? "Needs review" : `Needs review (${reviewCount})`}</Button> : undefined}
+        />
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Video address</span>
           <input value={address} onChange={(e) => setAddress(e.target.value)} style={field} />
@@ -118,12 +169,12 @@ export function FilmRoom({
                 type="button"
                 aria-current={selected?.id === v.id ? "true" : undefined}
                 onClick={() => {
-                  setSelected(v);
+                  reportSelection(v);
                   setPlayerStatus("loading");
                 }}
                 style={{ ...field, width: "100%", textAlign: "left", cursor: "pointer", background: selected?.id === v.id ? "#303641" : "#20242c" }}
               >
-                {v.title} <span style={muted}>· {v.mapCount} maps · {v.markerCount} markers</span>
+                {v.title} <span style={muted}>· {v.mapCount} {v.mapCount === 1 ? "map" : "maps"} · {v.markerCount} {v.markerCount === 1 ? "marker" : "markers"}</span>
               </button>
             </li>
           ))}
@@ -136,16 +187,20 @@ export function FilmRoom({
             video={selected}
             initialSeekMs={seekTo && seekTo.videoId === selected.id ? seekTo.atMs : null}
             onReturn={onReturn}
+            strategyNames={strategyNames}
+            playerNames={playerNames}
+            onOpenStrategy={onOpenStrategy}
+            onOpenProfile={onOpenProfile}
             onChanged={loadVideos}
             onRemoved={() => {
-              setSelected(null);
+              reportSelection(null);
               void loadVideos();
             }}
             playerStatus={playerStatus}
             onPlayerStatus={setPlayerStatus}
           />
         ) : (
-          <p style={muted}>Choose a video to see its maps and markers.</p>
+          <EmptyState title="No video selected" text="Add a video with its link on the left, or pick one from the library. Its maps and markers appear here." />
         )}
       </div>
     </section>
@@ -156,12 +211,20 @@ function VideoDetail({
   video,
   initialSeekMs,
   onReturn,
+  strategyNames,
+  playerNames,
+  onOpenStrategy,
+  onOpenProfile,
   onChanged,
   onRemoved,
   playerStatus,
   onPlayerStatus,
 }: {
   video: VideoRow;
+  strategyNames: Record<string, string>;
+  playerNames: Record<string, string>;
+  onOpenStrategy?: ((strategyId: string) => void) | undefined;
+  onOpenProfile?: ((playerId: string) => void) | undefined;
   onChanged: () => void;
   onRemoved: () => void;
   playerStatus: "loading" | "responding" | "silent";
@@ -300,8 +363,35 @@ function VideoDetail({
   const mapOptions = sessions.flatMap((s) => s.maps.map(([id, no, name]) => ({ id, label: `${s.name}, map ${no}: ${name}` })));
   const canonical = canonicalWatchUrl(video.youtubeId);
 
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteMarker = async (m: Marker) => {
+    let linked = 0;
+    try {
+      linked = await filmApi.markerObservationCount(m.id);
+    } catch (e) {
+      setError(errorText(e));
+      return;
+    }
+    setConfirmDelete({
+      title: "Delete this marker?",
+      lines: [
+        "The marker and its note and tags go.",
+        linked > 0
+          ? `${linked} ${linked === 1 ? "observation was" : "observations were"} made from this marker. ${linked === 1 ? "It stays" : "They stay"} on the player, flagged for review, but ${linked === 1 ? "loses" : "lose"} the clip link.`
+          : "No observation uses this marker.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete marker",
+      run: async () => {
+        await filmApi.deleteMarker(m.id);
+        await refresh();
+      },
+    });
+  };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       {onReturn && (
         <div>
           <Button onClick={onReturn}>Back to the attempt</Button>
@@ -361,12 +451,12 @@ function VideoDetail({
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Recorded map (optional)</span>
-          <select value={matchMapId} onChange={(e) => setMatchMapId(e.target.value)} style={field}>
+          <Select value={matchMapId} onChange={(e) => setMatchMapId(e.target.value)}>
             <option value="">Not linked</option>
             {mapOptions.map((o) => (
               <option key={o.id} value={o.id}>{o.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <Button onClick={addSegment}>Add map</Button>
       </div>
@@ -383,6 +473,18 @@ function VideoDetail({
             {m.tags.map((t) => (
               <span key={t} style={{ ...muted, border: "1px solid #303641", borderRadius: 6, padding: "0 6px" }}>{t}</span>
             ))}
+            {m.strategyId && (
+              <RecordLink
+                label={`Strategy: ${strategyNames[m.strategyId] ?? "open"}`}
+                onOpen={onOpenStrategy ? () => onOpenStrategy(m.strategyId as string) : undefined}
+              />
+            )}
+            {m.playerId && (
+              <RecordLink
+                label={`Player: ${playerNames[m.playerId] ?? "open"}`}
+                onOpen={onOpenProfile ? () => onOpenProfile(m.playerId as string) : undefined}
+              />
+            )}
             <button type="button" onClick={() => {
               setEditing(m);
               setAtText(formatClock(m.atMs));
@@ -394,14 +496,7 @@ function VideoDetail({
             <button type="button" onClick={() => setObservingClip(m)} style={{ ...field, cursor: "pointer" }}>
               Observe
             </button>
-            <button type="button" onClick={async () => {
-              try {
-                await filmApi.deleteMarker(m.id);
-                await refresh();
-              } catch (e) {
-                setError(errorText(e));
-              }
-            }} style={{ ...field, cursor: "pointer" }}>
+            <button type="button" onClick={() => void askDeleteMarker(m)} style={{ ...field, cursor: "pointer" }}>
               Delete
             </button>
           </li>

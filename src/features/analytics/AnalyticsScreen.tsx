@@ -14,8 +14,9 @@ import {
   type GroupRef,
   type WinLossReport,
 } from "../../services/analyticsApi";
+import { DateField, Select } from "../../ui/controls";
 
-const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
+const field = { font: "inherit", padding: "6px 10px", minHeight: 34, boxSizing: "border-box", fontSize: 14, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
 const cell = { padding: "4px 8px", borderBottom: "1px solid #303641", textAlign: "left" as const, verticalAlign: "top" as const };
 
@@ -25,6 +26,8 @@ function errorText(e: unknown): string {
 }
 
 /** Each figure is a row with its denominator, plus a drill-down that lists the records behind it. */
+type GroupBy = "version" | "map" | "team" | "composition";
+
 export function AnalyticsScreen() {
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState("");
@@ -37,6 +40,7 @@ export function AnalyticsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [drill, setDrill] = useState<{ label: string; ids: string[] } | null>(null);
+  const [groupBy, setGroupBy] = useState<GroupBy>("version");
 
   useEffect(() => {
     strategyApi.list().then(setStrategies).catch(() => setStrategies([]));
@@ -99,8 +103,8 @@ export function AnalyticsScreen() {
       <td style={cell}>
         {group && (
           <span style={{ display: "inline-flex", gap: 4 }}>
-            <Button onClick={() => showRecords(`${label}: wins`, "rawWins", group)}>Wins</Button>
-            <Button onClick={() => showRecords(`${label}: losses`, "rawLosses", group)}>Losses</Button>
+            <Button onClick={() => showRecords(`${label}: wins`, "rawWins", group)}>See wins</Button>
+            <Button onClick={() => showRecords(`${label}: losses`, "rawLosses", group)}>See losses</Button>
           </span>
         )}
       </td>
@@ -108,21 +112,21 @@ export function AnalyticsScreen() {
   );
 
   const winTable = (rows: [string, WinLossReport, GroupRef | null][]) => (
-    <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+    <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
       <thead>
         <tr style={muted}>
           <th style={cell}>Group</th>
-          <th style={cell}>Raw win rate (all completed)</th>
-          <th style={cell}>Excluding flagged</th>
-          <th style={cell}>Flagged</th>
-          <th style={cell}>Friendly hero share of wins</th>
+          <th style={cell}>Win rate</th>
+          <th style={cell}>Win rate, hero plays left out</th>
+          <th style={cell}>Hero plays</th>
+          <th style={cell}>Hero share of wins</th>
           <th style={cell}>Execution mistakes</th>
           <th style={cell}>Review state</th>
-          <th style={cell}>Drill</th>
+          <th style={cell}>Records</th>
         </tr>
       </thead>
       <tbody>{rows.map(([l, r, g]) => winRow(l, r, g))}</tbody>
-    </table>
+    </table></div>
   );
 
   const rateRow = (label: string, r: AnalyticsSummary["adr"]) => (
@@ -145,12 +149,12 @@ export function AnalyticsScreen() {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Strategy</span>
-          <select value={strategyId} onChange={(e) => setStrategyId(e.target.value)} style={field}>
+          <Select value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
             <option value="">All strategies</option>
             {strategies.map((s) => (
               <option key={s.id} value={s.id}>{s.name}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Map name</span>
@@ -158,30 +162,30 @@ export function AnalyticsScreen() {
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Match kind</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value)} style={field}>
+          <Select value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="">All kinds</option>
             <option value="official">Official</option>
             <option value="scrim">Scrim</option>
             <option value="ranked">Ranked</option>
             <option value="other">Other</option>
-          </select>
+          </Select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span>From (YYYY-MM-DD)</span>
-          <input value={from} onChange={(e) => setFrom(e.target.value)} style={{ ...field, width: 120 }} />
+          <span>From</span>
+          <DateField aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span>To (YYYY-MM-DD)</span>
-          <input value={to} onChange={(e) => setTo(e.target.value)} style={{ ...field, width: 120 }} />
+          <span>To</span>
+          <DateField aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Last maps</span>
-          <select value={lastMaps} onChange={(e) => setLastMaps(e.target.value)} style={field}>
+          <Select value={lastMaps} onChange={(e) => setLastMaps(e.target.value)}>
             <option value="">All</option>
             <option value="5">Last 5</option>
             <option value="10">Last 10</option>
             <option value="20">Last 20</option>
-          </select>
+          </Select>
         </label>
         <Button variant="primary" onClick={run}>{loading ? "Working…" : "Apply filters"}</Button>
       </div>
@@ -193,53 +197,68 @@ export function AnalyticsScreen() {
         <>
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Win and loss</h2>
           <p style={muted}>
-            {summary.winLoss.wins} wins, {summary.winLoss.losses} losses from {summary.winLoss.completed} completed attempts.
+            {summary.winLoss.wins} {summary.winLoss.wins === 1 ? "win" : "wins"}, {summary.winLoss.losses} {summary.winLoss.losses === 1 ? "loss" : "losses"} from {summary.winLoss.completed} completed {summary.winLoss.completed === 1 ? "attempt" : "attempts"}.
           </p>
           {winTable([
             ["All versions combined", summary.winLoss, null],
           ])}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <Button onClick={() => showRecords("Raw wins", "rawWins")}>Raw wins</Button>
-            <Button onClick={() => showRecords("Raw losses", "rawLosses")}>Raw losses</Button>
-            <Button onClick={() => showRecords("Flagged", "flagged")}>Flagged (hero plays)</Button>
-            <Button onClick={() => showRecords("Friendly hero wins", "friendlyHeroWins")}>Friendly hero wins</Button>
+            <Button onClick={() => showRecords("Wins", "rawWins")}>Wins</Button>
+            <Button onClick={() => showRecords("Losses", "rawLosses")}>Losses</Button>
+            <Button onClick={() => showRecords("Flagged", "flagged")}>Hero plays</Button>
+            <Button onClick={() => showRecords("Friendly hero wins", "friendlyHeroWins")}>Hero wins</Button>
             <Button onClick={() => showRecords("Execution mistakes", "executionMistakes")}>Execution mistakes</Button>
             <Button onClick={() => showRecords("Unfinished", "unfinished")}>Unfinished</Button>
           </div>
 
-          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By version</h2>
-          {Object.keys(summary.byVersion).length === 0 ? (
-            <p style={muted}>No attempts in this scope.</p>
-          ) : (
-            winTable(Object.entries(summary.byVersion).map(([k, r]): [string, WinLossReport, GroupRef | null] => [k || "Unversioned", r, { dimension: "version", key: k }]))
+          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Results by group</h2>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, width: 220 }}>
+            <span>Group by</span>
+            <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+              <option value="version">Version</option>
+              <option value="map">Map</option>
+              <option value="team">Team</option>
+              <option value="composition">Composition</option>
+            </Select>
+          </label>
+          {groupBy === "version" && (
+            Object.keys(summary.byVersion).length === 0 ? (
+              <p style={muted}>No attempts in this scope.</p>
+            ) : (
+              winTable(Object.entries(summary.byVersion).map(([k, r]): [string, WinLossReport, GroupRef | null] => [k || "Unversioned", r, { dimension: "version", key: k }]))
+            )
           )}
-
-          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By map</h2>
-          {Object.keys(summary.byMap).length === 0 ? (
-            <p style={muted}>No attempts in this scope.</p>
-          ) : (
-            winTable(Object.entries(summary.byMap).map(([k, r]): [string, WinLossReport, GroupRef | null] => [k || "Unassigned", r, { dimension: "map", key: k }]))
+          {groupBy === "map" && (
+            Object.keys(summary.byMap).length === 0 ? (
+              <p style={muted}>No attempts in this scope.</p>
+            ) : (
+              winTable(Object.entries(summary.byMap).map(([k, r]): [string, WinLossReport, GroupRef | null] => [k || "Unassigned", r, { dimension: "map", key: k }]))
+            )
           )}
-
-          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By team</h2>
-          <p style={muted}>Grouped by the team each match was played for. Unassigned attempts have no match yet.</p>
-          {Object.keys(summary.byTeam).length === 0 ? (
-            <p style={muted}>No attempts in this scope.</p>
-          ) : (
-            winTable(Object.entries(summary.byTeam).map(([k, r]): [string, WinLossReport, GroupRef | null] => [groupLabel(k, summary.teamLabels, "Unassigned"), r, { dimension: "team", key: k }]))
+          {groupBy === "team" && (
+            <>
+              <p style={muted}>Grouped by the team each match was played for. Unassigned attempts have no match yet.</p>
+              {Object.keys(summary.byTeam).length === 0 ? (
+                <p style={muted}>No attempts in this scope.</p>
+              ) : (
+                winTable(Object.entries(summary.byTeam).map(([k, r]): [string, WinLossReport, GroupRef | null] => [groupLabel(k, summary.teamLabels, "Unassigned"), r, { dimension: "team", key: k }]))
+              )}
+            </>
           )}
-
-          <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By composition</h2>
-          <p style={muted}>Grouped by the composition frozen into each published version. Unversioned attempts are listed as unknown.</p>
-          {Object.keys(summary.byComposition).length === 0 ? (
-            <p style={muted}>No attempts in this scope.</p>
-          ) : (
-            winTable(Object.entries(summary.byComposition).map(([k, r]): [string, WinLossReport, GroupRef | null] => [groupLabel(k, summary.compositionLabels, "No composition"), r, { dimension: "composition", key: k }]))
+          {groupBy === "composition" && (
+            <>
+              <p style={muted}>Grouped by the composition frozen into each published version. Unversioned attempts are listed as unknown.</p>
+              {Object.keys(summary.byComposition).length === 0 ? (
+                <p style={muted}>No attempts in this scope.</p>
+              ) : (
+                winTable(Object.entries(summary.byComposition).map(([k, r]): [string, WinLossReport, GroupRef | null] => [groupLabel(k, summary.compositionLabels, "No composition"), r, { dimension: "composition", key: k }]))
+              )}
+            </>
           )}
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Player rates</h2>
           <p style={muted}>Per-round rates use the player's map stats. Estimated means a source-reported rate stood in for a missing raw total.</p>
-          <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+          <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
             <thead>
               <tr style={muted}>
                 <th style={cell}>Rate</th>
@@ -254,21 +273,21 @@ export function AnalyticsScreen() {
               {rateRow("ACS", summary.acs)}
               {rateRow("KAST", summary.kast)}
             </tbody>
-          </table>
+          </table></div>
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>By player</h2>
           <p style={muted}>Each player's own per-round rates. A dash means no eligible rounds.</p>
           {summary.byPlayer.length === 0 ? (
             <p style={muted}>No player stats in this scope.</p>
           ) : (
-            <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+            <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
               <thead>
                 <tr style={muted}>
                   <th style={cell}>Player</th>
                   <th style={cell}>ADR</th>
                   <th style={cell}>ACS</th>
                   <th style={cell}>KAST</th>
-                  <th style={cell}>Drill</th>
+                  <th style={cell}>Records</th>
                 </tr>
               </thead>
               <tbody>
@@ -284,20 +303,20 @@ export function AnalyticsScreen() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
 
           <h2 style={{ fontSize: 14, margin: "8px 0 0" }}>Mistake tags</h2>
           {Object.keys(summary.mistakeTagCounts).length === 0 ? (
             <p style={muted}>No mistake tags on completed attempts.</p>
           ) : (
-            <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+            <div style={{ overflowX: "auto", maxWidth: "100%" }}><table style={{ borderCollapse: "collapse", fontSize: 13 }}>
               <tbody>
                 {Object.entries(summary.mistakeTagCounts).map(([tag, n]) => (
                   <tr key={tag}><td style={cell}>{tag}</td><td style={cell}>{n} rounds</td></tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </>
       )}

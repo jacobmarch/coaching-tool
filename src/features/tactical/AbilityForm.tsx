@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { compApi } from "../../services/compApi";
 import { ABILITY_NOTE_MAX, ABILITY_SLOTS, checkAbilityInfo, type AbilityInfo, type AbilitySlot } from "./abilities";
+import { Select } from "../../ui/controls";
 
 const fieldStyle = { font: "inherit", padding: 4, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 
@@ -53,9 +54,9 @@ export function AbilityFields({ value, onChange, catalog }: { value: AbilityInfo
       <div style={{ display: "flex", gap: 6 }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1 }}>
           Slot
-          <select value={value.slot} onChange={(e) => set("slot", e.target.value as AbilitySlot)} style={fieldStyle}>
+          <Select value={value.slot} onChange={(e) => set("slot", e.target.value as AbilitySlot)}>
             {ABILITY_SLOTS.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
+          </Select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: 3 }}>
           Ability

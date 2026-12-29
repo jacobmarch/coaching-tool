@@ -8,6 +8,7 @@ mod commands_attempts;
 mod commands_backup;
 mod commands_board;
 mod commands_comp;
+mod commands_delete;
 mod commands_development;
 mod commands_export;
 mod commands_film;
@@ -17,9 +18,11 @@ mod commands_observations;
 mod commands_practice;
 mod commands_roster;
 mod commands_scoreboard;
+mod commands_scoreboard_ocr;
 mod commands_search;
 mod commands_settings;
 mod commands_startup;
+mod ocr_engine;
 mod worker;
 
 use std::path::PathBuf;
@@ -45,6 +48,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let path = database_path(app)?;
             match coach_core::startup::open_for_startup(&path) {
@@ -132,6 +137,7 @@ pub fn run() {
             commands::strategy_save_draft,
             commands::strategy_duplicate,
             commands_assets::strategy_attach_image,
+            commands_scoreboard_ocr::scoreboard_read_screenshot,
             commands_assets::strategy_images,
             commands_assets::strategy_image_data,
             commands::strategy_publish,
@@ -139,6 +145,19 @@ pub fn run() {
             commands::strategy_restore_version,
             commands::strategy_set_composition,
             commands::strategy_version_parts,
+            commands_delete::observation_delete,
+            commands_delete::practice_delete_plan,
+            commands_delete::objective_delete,
+            commands_delete::comp_delete,
+            commands_delete::strategy_delete,
+            commands_delete::attempt_delete,
+            commands_delete::scoreboard_alias_delete,
+            commands_delete::scoreboard_delete_row,
+            commands_delete::scoreboard_clear_map,
+            commands_delete::strategy_archive,
+            commands_delete::strategy_restore,
+            commands_delete::strategy_list_archived,
+            commands_delete::film_marker_observation_count,
             commands_roster::roster_list_teams,
             commands_roster::roster_create_team,
             commands_roster::roster_list_seasons,
@@ -150,6 +169,16 @@ pub fn run() {
             commands_roster::roster_end_membership,
             commands_roster::roster_season_roster,
             commands_roster::roster_player_history,
+            commands_roster::roster_player_impact,
+            commands_roster::roster_delete_player,
+            commands_roster::roster_update_membership,
+            commands_roster::roster_delete_membership,
+            commands_roster::roster_update_season,
+            commands_roster::roster_season_impact,
+            commands_roster::roster_delete_season,
+            commands_roster::roster_rename_team,
+            commands_roster::roster_team_impact,
+            commands_roster::roster_delete_team,
             commands_board::board_get,
             commands_board::board_save,
             commands_comp::comp_seed_synthetic,
@@ -172,6 +201,12 @@ pub fn run() {
             commands_match::match_correct_round,
             commands_match::match_set_round_detail,
             commands_match::match_set_completed,
+            commands_match::match_update_session,
+            commands_match::match_session_impact,
+            commands_match::match_delete_session,
+            commands_match::match_update_map,
+            commands_match::match_map_impact,
+            commands_match::match_delete_map,
             commands_scoreboard::scoreboard_preview,
             commands_scoreboard::scoreboard_template,
             commands_scoreboard::scoreboard_match,

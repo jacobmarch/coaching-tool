@@ -48,6 +48,8 @@ pub struct OcrImport {
     pub text: String,
     pub preview: Preview,
     pub uncertain: Vec<UncertainCell>,
+    /// Column names that were filled in or left for the coach, and why.
+    pub header_notes: Vec<String>,
 }
 
 fn invalid(reason: &str) -> CoreError {
@@ -134,6 +136,7 @@ pub fn read_scoreboard_png(engine: &dyn OcrEngine, png: &[u8]) -> CoreResult<Ocr
     if rows.is_empty() {
         return Err(invalid("no text was found in the image"));
     }
+    let (rows, header_notes) = repair_header(rows);
 
     let mut uncertain = Vec::new();
     let mut lines_text = Vec::new();
@@ -169,7 +172,113 @@ pub fn read_scoreboard_png(engine: &dyn OcrEngine, png: &[u8]) -> CoreResult<Ocr
         text,
         preview,
         uncertain,
+        header_notes,
     })
+}
+
+/// The column order of a standard scoreboard. It is used only to name columns the reader dropped.
+pub const STANDARD_HEADERS: [&str; 6] = ["Player", "K", "D", "A", "ACS", "Rounds"];
+
+/// The standard name of a header word, using the same aliases as the scoreboard import.
+fn canonical_header(raw: &str) -> Option<&'static str> {
+    let n: String = raw
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    match n.as_str() {
+        "player" => Some("Player"),
+        "k" | "kills" | "kill" => Some("K"),
+        "d" | "deaths" | "death" => Some("D"),
+        "a" | "assists" | "assist" => Some("A"),
+        "acs" | "combatscore" | "score" => Some("ACS"),
+        "rounds" | "roundsplayed" | "rnd" => Some("Rounds"),
+        _ => None,
+    }
+}
+
+/// The only standard header of `width` columns that contains the names read, in the same order.
+/// Returns None when there is no such header or more than one, so nothing is guessed.
+fn standard_header_for(read: &[String], width: usize) -> Option<Vec<&'static str>> {
+    let mut found = Vec::new();
+    for mask in 0u32..(1u32 << STANDARD_HEADERS.len()) {
+        if mask.count_ones() as usize != width {
+            continue;
+        }
+        let names: Vec<&'static str> = STANDARD_HEADERS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| mask & (1 << i) != 0)
+            .map(|(_, n)| *n)
+            .collect();
+        let mut pos = 0;
+        let mut fits = true;
+        for raw in read {
+            let Some(name) = canonical_header(raw) else {
+                fits = false;
+                break;
+            };
+            match names[pos..].iter().position(|n| *n == name) {
+                Some(p) => pos += p + 1,
+                None => {
+                    fits = false;
+                    break;
+                }
+            }
+        }
+        if fits {
+            found.push(names);
+        }
+    }
+    if found.len() == 1 { found.pop() } else { None }
+}
+
+/// When the reader dropped header words, the header has fewer cells than the rows. The standard
+/// order fills in the names when exactly one standard header fits. Otherwise every column gets a
+/// placeholder name and the coach assigns them in the preview; nothing is matched by guess.
+type Cells = Vec<Vec<(String, Option<f64>)>>;
+
+fn repair_header(mut rows: Cells) -> (Cells, Vec<String>) {
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let read: Vec<String> = rows
+        .first()
+        .map(|r| r.iter().map(|(t, _)| t.trim().to_string()).collect())
+        .unwrap_or_default();
+    if rows.len() < 2 || read.len() >= width {
+        return (rows, Vec::new());
+    }
+    let mut notes = Vec::new();
+    let names: Vec<String> = match standard_header_for(&read, width) {
+        Some(standard) => {
+            for (i, name) in standard.iter().enumerate() {
+                if !read.iter().any(|r| canonical_header(r) == Some(name)) {
+                    notes.push(format!(
+                        "column {} had no readable name and is named \"{name}\" from the standard order",
+                        i + 1
+                    ));
+                }
+            }
+            standard.iter().map(|s| (*s).to_string()).collect()
+        }
+        None => {
+            notes.push(format!(
+                "the header read {} of {} column names, so the columns are left for you to name in the preview. Column 1 is treated as the player column",
+                read.len(),
+                width
+            ));
+            (0..width)
+                .map(|i| {
+                    if i == 0 {
+                        "Player".to_string()
+                    } else {
+                        format!("Column {}", i + 1)
+                    }
+                })
+                .collect()
+        }
+    };
+    rows[0] = names.into_iter().map(|n| (n, None)).collect();
+    (rows, notes)
 }
 
 #[cfg(test)]
@@ -217,5 +326,107 @@ mod tests {
         assert_eq!(rows[0][0].0, "Player");
         assert_eq!(rows[1][0].0, "Synthetic Ana");
         assert_eq!(rows[1][1].0, "12");
+    }
+
+    struct FakeEngine(Vec<OcrWord>);
+    impl OcrEngine for FakeEngine {
+        fn recognize(&self, _png: &[u8]) -> CoreResult<Vec<OcrWord>> {
+            Ok(self.0.clone())
+        }
+    }
+
+    fn word(t: &str, x: f64, y: f64) -> OcrWord {
+        OcrWord {
+            text: t.into(),
+            x,
+            y,
+            w: 40.0,
+            h: 20.0,
+            confidence: None,
+        }
+    }
+
+    /// A real PNG (synthetic scoreboard fixture), so the PNG check passes.
+    const FIXTURE: &[u8] =
+        include_bytes!("../../../src-tauri/tests/fixtures/scoreboard_synthetic.png");
+
+    /// Six columns in the standard order, with the header read as only four names: A and ACS dropped.
+    fn dropped_header_words() -> Vec<OcrWord> {
+        let mut words = vec![
+            word("Player", 10.0, 10.0),
+            word("K", 200.0, 10.0),
+            word("D", 260.0, 10.0),
+            word("Rounds", 500.0, 10.0),
+        ];
+        let rows = [
+            ["Alpha", "12", "8", "3", "245", "10"],
+            ["Bravo", "9", "11", "2", "198", "10"],
+            ["Charlie", "7", "10", "5", "176", "10"],
+        ];
+        let xs = [10.0, 200.0, 260.0, 320.0, 380.0, 500.0];
+        for (r, row) in rows.iter().enumerate() {
+            let y = 50.0 + 40.0 * r as f64;
+            for (c, cell) in row.iter().enumerate() {
+                words.push(word(cell, xs[c], y));
+            }
+        }
+        words
+    }
+
+    #[test]
+    fn dropped_header_words_are_filled_from_the_standard_order() {
+        let import = read_scoreboard_png(&FakeEngine(dropped_header_words()), FIXTURE).unwrap();
+        assert_eq!(
+            import.text.lines().next().unwrap(),
+            "Player\tK\tD\tA\tACS\tRounds"
+        );
+        assert_eq!(
+            import.header_notes.len(),
+            2,
+            "A and ACS are both inferred: {:?}",
+            import.header_notes
+        );
+        assert!(
+            import.preview.problems.is_empty(),
+            "no rows may be rejected: {:?}",
+            import.preview.problems
+        );
+        assert_eq!(import.preview.lines.len(), 3);
+    }
+
+    #[test]
+    fn header_in_another_order_is_not_guessed() {
+        // Same six cells, but the header reads as Rounds before K: no standard header fits, so the
+        // coach names the columns and nothing is matched by position.
+        let words = vec![
+            word("Player", 10.0, 10.0),
+            word("Rounds", 200.0, 10.0),
+            word("K", 260.0, 10.0),
+            word("D", 320.0, 10.0),
+        ];
+        let mut all = words;
+        all.extend(dropped_header_words().into_iter().filter(|w| w.y > 20.0));
+        let import = read_scoreboard_png(&FakeEngine(all), FIXTURE).unwrap();
+        assert_eq!(
+            import.text.lines().next().unwrap(),
+            "Player\tColumn 2\tColumn 3\tColumn 4\tColumn 5\tColumn 6"
+        );
+        assert!(import.header_notes[0].contains("left for you to name"));
+        assert_eq!(import.preview.unmapped_headers.len(), 5);
+    }
+
+    #[test]
+    fn full_header_is_left_alone() {
+        let words = vec![
+            word("Player", 10.0, 10.0),
+            word("K", 200.0, 10.0),
+            word("Rounds", 260.0, 10.0),
+            word("Alpha", 10.0, 50.0),
+            word("12", 200.0, 50.0),
+            word("10", 260.0, 50.0),
+        ];
+        let import = read_scoreboard_png(&FakeEngine(words), FIXTURE).unwrap();
+        assert!(import.header_notes.is_empty());
+        assert_eq!(import.text.lines().next().unwrap(), "Player\tK\tRounds");
     }
 }

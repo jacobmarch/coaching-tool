@@ -166,3 +166,66 @@ pub async fn match_undo(db: State<'_, DbWorker>, map_id: String, seq: i64) -> R<
     .await
     .map_err(|e| e.to_wire())
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditSession {
+    pub session_id: String,
+    pub name: String,
+    pub opponent: String,
+    pub kind: SessionKind,
+    pub played_on: String,
+}
+
+#[tauri::command]
+pub async fn match_update_session(db: State<'_, DbWorker>, input: EditSession) -> R<()> {
+    db.run(move |s| {
+        s.update_session(
+            &input.session_id,
+            &input.name,
+            &input.opponent,
+            input.kind,
+            &input.played_on,
+        )
+    })
+    .await
+    .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn match_session_impact(
+    db: State<'_, DbWorker>,
+    session_id: String,
+) -> R<coach_core::SessionImpact> {
+    db.run(move |s| s.session_impact(&session_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn match_delete_session(db: State<'_, DbWorker>, session_id: String) -> R<()> {
+    db.run(move |s| s.delete_session(&session_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn match_update_map(db: State<'_, DbWorker>, map_id: String, map_name: String) -> R<()> {
+    db.run(move |s| s.update_map(&map_id, &map_name))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn match_map_impact(db: State<'_, DbWorker>, map_id: String) -> R<coach_core::MapImpact> {
+    db.run(move |s| s.map_impact(&map_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
+pub async fn match_delete_map(db: State<'_, DbWorker>, map_id: String) -> R<()> {
+    db.run(move |s| s.delete_map(&map_id))
+        .await
+        .map_err(|e| e.to_wire())
+}
