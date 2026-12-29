@@ -54,7 +54,7 @@ export function AbilityFields({ value, onChange, catalog }: { value: AbilityInfo
       <div style={{ display: "flex", gap: 6 }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1 }}>
           Slot
-          <Select value={value.slot} onChange={(e) => set("slot", e.target.value as AbilitySlot)} style={fieldStyle}>
+          <Select value={value.slot} onChange={(e) => set("slot", e.target.value as AbilitySlot)}>
             {ABILITY_SLOTS.map((s) => <option key={s} value={s}>{s}</option>)}
           </Select>
         </label>

@@ -211,7 +211,7 @@ export function NotesScreen({
         <div aria-label="Note list" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {notes.length === 0 && <span style={{ color: "#a0a7b4" }}>No notes match.</span>}
           {notes.map((n) => (
-            <button key={n.id} type="button" onClick={() => choose(n)} style={{ textAlign: "left" }}>
+            <button key={n.id} type="button" onClick={() => choose(n)} aria-pressed={selectedId === n.id} style={{ textAlign: "left", width: "100%", background: selectedId === n.id ? "#2a3040" : undefined }}>
               {n.kind === "idea" ? "Idea: " : ""}{n.title}
               {n.promotedStrategyId ? " (promoted)" : ""}
               {n.archived ? " (archived)" : ""}

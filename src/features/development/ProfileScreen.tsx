@@ -101,7 +101,7 @@ export function ProfileScreen({
       <h1 style={{ fontSize: 18, margin: 0 }}>Profiles</h1>
       <div style={{ maxWidth: 280 }}>
         <Field label="Player">
-          <Select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
+          <Select value={playerId} onChange={(e) => choose(e.target.value)}>
             <option value="">Choose a player</option>
             {players.map((p) => (
               <option key={p.id} value={p.id}>{p.displayName}</option>
@@ -271,7 +271,7 @@ function AssessmentForm({
       <legend style={{ fontSize: 13, padding: "0 4px" }}>New assessment (rubric {rubric.version})</legend>
       <div style={{ maxWidth: 220 }}>
         <Field label="Role">
-          <Select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
+          <Select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }}>
             {rubric.roles.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
           </Select>
         </Field>
@@ -282,7 +282,6 @@ function AssessmentForm({
           <Select
             value={scores[c] ?? ""}
             onChange={(e) => setScores({ ...scores, [c]: Number(e.target.value) })}
-            style={fieldStyle}
             aria-label={c}
           >
             <option value="">Not rated</option>

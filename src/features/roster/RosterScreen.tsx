@@ -153,7 +153,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
         <div className={styles.panel}>
           <h2>Team</h2>
           <label className={styles.field}>
-            <span>Team</span>
+            <span>Current team</span>
             <Select value={teamId ?? ""} onChange={(e) => setTeamId(e.target.value || null)}>
               {teams.length === 0 && <option value="">No teams yet</option>}
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -174,7 +174,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
         <div className={styles.panel}>
           <h2>Season</h2>
           <label className={styles.field}>
-            <span>Season</span>
+            <span>Current season</span>
             <Select value={seasonId ?? ""} onChange={(e) => setSeasonId(e.target.value || null)} disabled={!teamId}>
               {seasons.length === 0 && <option value="">No seasons yet</option>}
               {seasons.map((s) => <option key={s.id} value={s.id}>{s.name} (from {formatDate(s.startsOn)})</option>)}
@@ -213,8 +213,10 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
                   <td>{r.membership.role}</td>
                   <td>{formatDate(r.membership.startOn)}</td>
                   <td>
-                    <RecordLink label="Profile" onOpen={onOpenProfile ? () => onOpenProfile(r.membership.playerId) : undefined} />
-                    <Button onClick={() => void onRemove(r)}>End place today</Button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <RecordLink label="Profile" onOpen={onOpenProfile ? () => onOpenProfile(r.membership.playerId) : undefined} />
+                      <Button onClick={() => void onRemove(r)}>End place today</Button>
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -47,7 +47,14 @@ function placePopup(trigger: HTMLElement | null, width?: number): CSSProperties 
   const w = width ?? r.width;
   const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
   const flip = window.innerHeight - r.bottom < FLIP_SPACE && r.top > FLIP_SPACE;
-  const style: CSSProperties = { position: "fixed", left, width: w, zIndex: 60 };
+  // At least as wide as the trigger, grows to fit its longest option, and never past the window edge.
+  const style: CSSProperties = {
+    position: "fixed",
+    left,
+    minWidth: w,
+    maxWidth: Math.max(w, window.innerWidth - left - 8),
+    zIndex: 60,
+  };
   if (flip) style.bottom = window.innerHeight - r.top + 4;
   else style.top = r.bottom + 4;
   return style;

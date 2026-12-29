@@ -70,8 +70,7 @@ export function AttemptClips({ attemptId, callOrder }: { attemptId: string; call
       <Button onClick={openPicker}>Link a clip</Button>
       {all && (
         <>
-          <Select aria-label="Clip to link" value={pick} onChange={(e) => setPick(e.target.value)}
-            style={{ font: "inherit", padding: 4, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 }}>
+          <Select aria-label="Clip to link" value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">Choose a clip</option>
             {all.map((m) => (
               <option key={m.id} value={m.id}>{m.youtubeId} {formatClock(m.atMs)} {m.note}</option>

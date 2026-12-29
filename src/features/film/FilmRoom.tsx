@@ -423,7 +423,7 @@ function VideoDetail({
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Recorded map (optional)</span>
-          <Select value={matchMapId} onChange={(e) => setMatchMapId(e.target.value)} style={field}>
+          <Select value={matchMapId} onChange={(e) => setMatchMapId(e.target.value)}>
             <option value="">Not linked</option>
             {mapOptions.map((o) => (
               <option key={o.id} value={o.id}>{o.label}</option>

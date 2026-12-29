@@ -47,7 +47,7 @@ export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) 
       </section>
       <section style={{ color: "#a0a7b4" }}>
         <h3 style={{ margin: "0 0 4px", color: "#e8eaed", fontSize: 15 }}>Backups</h3>
-        <p style={{ margin: 0 }}>Use the Backup tab to make a backup or restore one. Restores are checked before they replace the active workspace.</p>
+        <p style={{ margin: 0 }}>Use "Open backups and restore" above to make a backup or restore one. Restores are checked before they replace the active workspace.</p>
       </section>
     </div>
   );
