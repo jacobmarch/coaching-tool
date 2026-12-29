@@ -89,7 +89,7 @@ export function ObservationForm({ marker, players, onSaved }: { marker: Marker; 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Category</span>
-          <Select value={category} onChange={(e) => setCategory(e.target.value as ObservationCategory)} style={field}>
+          <Select value={category} onChange={(e) => setCategory(e.target.value as ObservationCategory)}>
             {(Object.keys(CATEGORY_LABELS) as ObservationCategory[]).map((c) => (
               <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
             ))}
@@ -97,25 +97,25 @@ export function ObservationForm({ marker, players, onSaved }: { marker: Marker; 
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Our hero play</span>
-          <Select value={heroOurs} onChange={(e) => setHeroOurs(e.target.value as typeof heroOurs)} style={field}>
+          <Select value={heroOurs} onChange={(e) => setHeroOurs(e.target.value as typeof heroOurs)}>
             {HERO.map((h) => <option key={h} value={h}>{h}</option>)}
           </Select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Their hero play</span>
-          <Select value={heroTheirs} onChange={(e) => setHeroTheirs(e.target.value as typeof heroTheirs)} style={field}>
+          <Select value={heroTheirs} onChange={(e) => setHeroTheirs(e.target.value as typeof heroTheirs)}>
             {HERO.map((h) => <option key={h} value={h}>{h}</option>)}
           </Select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Design quality</span>
-          <Select value={design} onChange={(e) => setDesign(e.target.value as Rating)} style={field}>
+          <Select value={design} onChange={(e) => setDesign(e.target.value as Rating)}>
             {RATINGS.map((r) => <option key={r} value={r}>{r}</option>)}
           </Select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Execution quality</span>
-          <Select value={execution} onChange={(e) => setExecution(e.target.value as Rating)} style={field}>
+          <Select value={execution} onChange={(e) => setExecution(e.target.value as Rating)}>
             {RATINGS.map((r) => <option key={r} value={r}>{r}</option>)}
           </Select>
         </label>

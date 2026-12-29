@@ -385,6 +385,8 @@ function Workspace() {
                   <span className={styles.itemMeta}>Scouting notes and ideas</span>
                 </button>
               </li>
+            </ul>
+            <ul className={styles.scrollList}>
               {strategies?.map((s) => (
                 <li key={s.id}>
                   <button
@@ -558,6 +560,7 @@ function Workspace() {
               initialPlayerId={profileTarget}
               onOpenStrategy={(id) => openLinked(id)}
               onOpenClip={openClipLinked}
+              onOpenRoster={() => dispatch({ type: "open", id: ROSTER_TAB })}
             />
           ) : tabs.activeId === PRACTICE_TAB ? (
             <PracticeScreen onOpenStrategy={(id) => openLinked(id)} initialPlanId={planTarget} />
@@ -580,6 +583,7 @@ function Workspace() {
               key={tabs.activeId}
               id={tabs.activeId}
               onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
+              onSaved={() => void refresh()}
               onOpenClip={openClipLinked}
               onOpenPractice={(planId) => {
                 setPlanTarget(planId);
@@ -587,6 +591,10 @@ function Workspace() {
               }}
               onDuplicated={(copyId) => {
                 dispatch({ type: "open", id: copyId });
+                notifyStrategiesChanged();
+              }}
+              onDeleted={() => {
+                dispatch({ type: "close", id: tabs.activeId ?? "" });
                 notifyStrategiesChanged();
               }}
             />

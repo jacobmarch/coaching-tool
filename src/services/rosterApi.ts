@@ -34,6 +34,29 @@ export interface RosterEntry {
   playerName: string;
 }
 
+export interface PlayerImpact {
+  places: number;
+  aliases: number;
+  linkedRecords: number;
+  observations: number;
+  assessments: number;
+  objectives: number;
+  compositions: number;
+  practice: number;
+  scoreboardRows: number;
+}
+
+export interface SeasonImpact {
+  places: number;
+}
+
+export interface TeamImpact {
+  seasons: number;
+  places: number;
+  sessions: number;
+  practicePlans: number;
+}
+
 export const rosterApi = {
   listTeams: () => invoke<Team[]>("roster_list_teams"),
   createTeam: (name: string) => invoke<string>("roster_create_team", { name }),
@@ -50,6 +73,18 @@ export const rosterApi = {
     invoke<void>("roster_end_membership", { membershipId, endOn }),
   seasonRoster: (seasonId: string) => invoke<RosterEntry[]>("roster_season_roster", { seasonId }),
   playerHistory: (playerId: string) => invoke<RosterEntry[]>("roster_player_history", { playerId }),
+  playerImpact: (playerId: string) => invoke<PlayerImpact>("roster_player_impact", { playerId }),
+  deletePlayer: (playerId: string) => invoke<void>("roster_delete_player", { playerId }),
+  updateMembership: (membershipId: string, role: Role, startOn: string, endOn: string | null) =>
+    invoke<void>("roster_update_membership", { input: { membershipId, role, startOn, endOn } }),
+  deleteMembership: (membershipId: string) => invoke<void>("roster_delete_membership", { membershipId }),
+  updateSeason: (seasonId: string, name: string, startsOn: string) =>
+    invoke<void>("roster_update_season", { seasonId, name, startsOn }),
+  seasonImpact: (seasonId: string) => invoke<SeasonImpact>("roster_season_impact", { seasonId }),
+  deleteSeason: (seasonId: string) => invoke<void>("roster_delete_season", { seasonId }),
+  renameTeam: (teamId: string, name: string) => invoke<void>("roster_rename_team", { teamId, name }),
+  teamImpact: (teamId: string) => invoke<TeamImpact>("roster_team_impact", { teamId }),
+  deleteTeam: (teamId: string) => invoke<void>("roster_delete_team", { teamId }),
 };
 
 export const todayIso = (): string => new Date().toISOString().slice(0, 10);
