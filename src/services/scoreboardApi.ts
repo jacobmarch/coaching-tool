@@ -103,6 +103,10 @@ export const scoreboardApi = {
   batches: (mapId: string) => invoke<BatchRow[]>("scoreboard_batches", { mapId }),
   totalsCheck: (recorded: [number, number] | null, imported: [number, number] | null) =>
     invoke<string | null>("scoreboard_totals_check", { recorded, imported }),
+  /** Removes one player's row for a map. The rest of the map stays. */
+  deleteRow: (mapId: string, playerId: string) => invoke<void>("scoreboard_delete_row", { mapId, playerId }),
+  /** Clears the whole scoreboard for one map so it can be imported again. */
+  clearMap: (mapId: string) => invoke<void>("scoreboard_clear_map", { mapId }),
   saveManual: (mapId: string, playerId: string, line: ScoreLine) =>
     invoke<void>("scoreboard_save_manual", { input: { mapId, playerId, line } }),
   setCompleted: (mapId: string, completed: boolean) => invoke<void>("match_set_completed", { mapId, completed }),

@@ -202,3 +202,138 @@ fn a_saved_scoreboard_name_is_removed_and_the_player_stays() {
     assert!(store.list_player_aliases().unwrap().is_empty());
     assert_eq!(store.list_players().unwrap().len(), 1);
 }
+
+fn score(player: &str, kills: i64) -> coach_core::scoreboard::ScoreLine {
+    coach_core::scoreboard::ScoreLine {
+        line: 2,
+        player: player.into(),
+        kills: Some(kills),
+        deaths: Some(3),
+        assists: None,
+        rounds_played: None,
+        damage: None,
+        combat_score: None,
+        kast_rounds: None,
+        first_kills: None,
+        first_deaths: None,
+        kast_fraction: None,
+    }
+}
+
+#[test]
+fn one_scoreboard_row_can_be_deleted_and_the_rest_of_the_map_stays() {
+    use coach_core::scoreboard_store::ResolvedLine;
+    let mut store = Store::open_in_memory().unwrap();
+    let session = store
+        .create_session("Scrim", "Opp", SessionKind::Scrim, "2026-01-02", None, 1)
+        .unwrap();
+    let map = store.add_map(&session, "Synthetic map").unwrap();
+    let a = store.create_player("Alpha", 1).unwrap().id;
+    let b = store.create_player("Bravo", 1).unwrap().id;
+    let lines = vec![
+        ResolvedLine {
+            player_id: a.clone(),
+            line: score("Alpha", 14),
+        },
+        ResolvedLine {
+            player_id: b.clone(),
+            line: score("Bravo", 9),
+        },
+    ];
+    store
+        .commit_scoreboard(&map, "csv", &lines, false, 2)
+        .unwrap();
+
+    store.delete_scoreboard_row(&map, &a).unwrap();
+    assert!(store.stat_row(&map, &a).unwrap().is_none());
+    assert!(store.stat_row(&map, &b).unwrap().is_some());
+    assert!(matches!(
+        store.delete_scoreboard_row(&map, &a),
+        Err(CoreError::NotFound { .. })
+    ));
+}
+
+#[test]
+fn clearing_one_map_scoreboard_empties_it_and_allows_a_fresh_import() {
+    use coach_core::scoreboard_store::ResolvedLine;
+    let mut store = Store::open_in_memory().unwrap();
+    let session = store
+        .create_session("Scrim", "Opp", SessionKind::Scrim, "2026-01-02", None, 1)
+        .unwrap();
+    let map1 = store.add_map(&session, "Bind").unwrap();
+    let map2 = store.add_map(&session, "Ascent").unwrap();
+    let a = store.create_player("Alpha", 1).unwrap().id;
+    let line = |m: &str| {
+        vec![ResolvedLine {
+            player_id: a.clone(),
+            line: score("Alpha", if m == "one" { 14 } else { 5 }),
+        }]
+    };
+    store
+        .commit_scoreboard(&map1, "csv", &line("one"), false, 2)
+        .unwrap();
+    store
+        .commit_scoreboard(&map2, "csv", &line("two"), false, 3)
+        .unwrap();
+
+    store.clear_map_scoreboard(&map1).unwrap();
+    assert!(store.stat_row(&map1, &a).unwrap().is_none());
+    assert!(
+        store.stat_row(&map2, &a).unwrap().is_some(),
+        "other map untouched"
+    );
+
+    let again = store
+        .commit_scoreboard(&map1, "csv", &line("one"), false, 4)
+        .unwrap();
+    assert!(
+        !again.already_imported,
+        "a cleared map can be imported again"
+    );
+}
+
+#[test]
+fn an_archived_strategy_leaves_the_lists_keeps_its_versions_and_comes_back_on_restore() {
+    let mut store = Store::open_in_memory().unwrap();
+    let kept = store
+        .create_strategy(draft("Published by mistake"), 1)
+        .unwrap();
+    store
+        .publish_version(&kept.summary.id, kept.summary.revision, "v1", 2)
+        .unwrap();
+
+    let err = store.delete_strategy(kept.summary.id.as_str()).unwrap_err();
+    match err {
+        CoreError::Validation { reason, .. } => {
+            assert!(
+                reason.contains("Archive"),
+                "refusal must point to archive: {reason}"
+            )
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+
+    store.archive_strategy(kept.summary.id.as_str(), 3).unwrap();
+    assert!(
+        store
+            .list_strategies(50)
+            .unwrap()
+            .iter()
+            .all(|s| s.id != kept.summary.id)
+    );
+    assert_eq!(store.list_archived_strategies().unwrap().len(), 1);
+    assert!(
+        store.get_strategy(&kept.summary.id).is_ok(),
+        "still readable by id"
+    );
+
+    store.restore_strategy(kept.summary.id.as_str()).unwrap();
+    assert!(
+        store
+            .list_strategies(50)
+            .unwrap()
+            .iter()
+            .any(|s| s.id == kept.summary.id)
+    );
+    assert!(store.list_archived_strategies().unwrap().is_empty());
+}

@@ -63,6 +63,14 @@ export function StrategyEditor({
         onDeleted?.();
       },
     });
+  const archive = async () => {
+    try {
+      await deleteApi.archiveStrategy(id);
+      onDeleted?.();
+    } catch (e: unknown) {
+      setDuplicateError(e instanceof Error ? e.message : "The strategy could not be archived.");
+    }
+  };
   const duplicate = async () => {
     setDuplicateError(null);
     try {
@@ -239,6 +247,7 @@ export function StrategyEditor({
         </span>
         <Button onClick={() => onOpenBoard?.(id)}>Open board</Button>
         <Button onClick={() => void duplicate()}>Duplicate</Button>
+        <Button onClick={() => void archive()}>Archive strategy</Button>
         <Button variant="danger" onClick={askDelete}>Delete strategy</Button>
         {status.kind === "failed" && status.retryable && (
           <Button onClick={() => { dirtyRef.current = true; void flush(); }}>Retry save</Button>

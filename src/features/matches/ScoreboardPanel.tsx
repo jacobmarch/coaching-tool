@@ -3,6 +3,7 @@ import { scoreboardApi, type BatchRow, type CommitReport, type Conflict, type Fi
 import { rosterApi } from "../../services/rosterApi";
 import { Select } from "../../ui/controls";
 import { Button } from "../../ui/Button";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
 
 const FIELD_OPTIONS: { value: Field | ""; label: string }[] = [
   { value: "", label: "ignore column" },
@@ -166,6 +167,40 @@ export function ScoreboardPanel({
   };
 
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+
+  const askDeleteRow = (s: StatView) =>
+    setConfirmDelete({
+      title: `Delete ${s.player}'s row for this map?`,
+      lines: [
+        "Only this player's kills, deaths, assists and other stats for this map go.",
+        "The other players and maps stay. Undoing an earlier import can bring the row back.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete row",
+      run: async () => {
+        await scoreboardApi.deleteRow(mapId, s.playerId);
+        await refresh();
+        onChanged();
+      },
+    });
+
+  const askClearMap = () =>
+    setConfirmDelete({
+      title: "Clear this map's whole scoreboard?",
+      lines: [
+        "Every player's stats for this map go, and its imported batches with them.",
+        "The map, its rounds and its overtime history stay. You can import the scoreboard again afterwards.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Clear scoreboard",
+      run: async () => {
+        await scoreboardApi.clearMap(mapId);
+        await refresh();
+        onChanged();
+      },
+    });
   const [editValues, setEditValues] = useState<[string, string, string]>(["", "", ""]);
 
   const startEdit = (s: StatView) => {
@@ -302,6 +337,7 @@ export function ScoreboardPanel({
 
   return (
     <section aria-label="Scoreboard" style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid #303641", paddingTop: 12 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <strong>Scoreboard</strong>
         <label style={{ fontSize: 13 }}>
@@ -520,12 +556,19 @@ export function ScoreboardPanel({
                     </>
                   ) : (
                     <button type="button" onClick={() => startEdit(s)}>Correct kills, deaths, assists</button>
-                  )}
+                  )}{" "}
+                  {editing !== s.playerId && <button type="button" onClick={() => askDeleteRow(s)}>Delete row</button>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+
+      {stats.length > 0 && (
+        <div>
+          <button type="button" onClick={askClearMap}>Clear this map's scoreboard</button>
+        </div>
       )}
 
       {batches.length > 0 && (

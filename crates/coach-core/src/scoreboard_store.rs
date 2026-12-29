@@ -639,3 +639,50 @@ impl Store {
         Ok(rows)
     }
 }
+
+/// Removes every scoreboard row, import batch and change record for one map. Called inside the
+/// caller's transaction. Used by a whole-map clear and by deleting the map itself.
+pub(crate) fn clear_scoreboard_rows(
+    tx: &rusqlite::Transaction<'_>,
+    map_id: &str,
+) -> CoreResult<()> {
+    tx.execute(
+        "DELETE FROM scoreboard_change WHERE map_id = ?1",
+        rusqlite::params![map_id],
+    )?;
+    tx.execute(
+        "DELETE FROM player_map_stat WHERE map_id = ?1",
+        rusqlite::params![map_id],
+    )?;
+    tx.execute(
+        "DELETE FROM scoreboard_batch WHERE map_id = ?1",
+        rusqlite::params![map_id],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    /// Deletes one player's row for one map. The player and their other maps stay. Undoing an
+    /// earlier import can still restore this row, as undo always restores what it replaced.
+    pub fn delete_scoreboard_row(&mut self, map_id: &str, player_id: &str) -> CoreResult<()> {
+        let changed = self.conn().execute(
+            "DELETE FROM player_map_stat WHERE map_id = ?1 AND player_id = ?2",
+            rusqlite::params![map_id, player_id],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::NotFound {
+                entity: "scoreboard row",
+            });
+        }
+        Ok(())
+    }
+
+    /// Clears one map's whole scoreboard, so it can be imported again from scratch. The map,
+    /// its rounds and its overtime history stay.
+    pub fn clear_map_scoreboard(&mut self, map_id: &str) -> CoreResult<()> {
+        let tx = self.conn_mut().transaction()?;
+        clear_scoreboard_rows(&tx, map_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+}

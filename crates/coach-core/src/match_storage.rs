@@ -475,18 +475,7 @@ pub struct SessionImpact {
 /// Removes a map's scoreboard data and overtime history. Those rows point at the map without
 /// a cascade, so they must go first. Called inside the same transaction as the map delete.
 fn clear_map_scoreboard(tx: &rusqlite::Transaction<'_>, map_id: &str) -> CoreResult<()> {
-    tx.execute(
-        "DELETE FROM scoreboard_change WHERE map_id = ?1",
-        params![map_id],
-    )?;
-    tx.execute(
-        "DELETE FROM player_map_stat WHERE map_id = ?1",
-        params![map_id],
-    )?;
-    tx.execute(
-        "DELETE FROM scoreboard_batch WHERE map_id = ?1",
-        params![map_id],
-    )?;
+    crate::scoreboard_store::clear_scoreboard_rows(tx, map_id)?;
     tx.execute(
         "DELETE FROM match_overtime_log WHERE map_id = ?1",
         params![map_id],

@@ -8,4 +8,8 @@ export const deleteApi = {
   composition: (id: string) => invoke<void>("comp_delete", { id }),
   strategy: (id: string) => invoke<void>("strategy_delete", { id }),
   attempt: (id: string) => invoke<void>("attempt_delete", { id }),
+  /** Hides a strategy from the lists. Its versions and attempts stay. */
+  archiveStrategy: (id: string) => invoke<void>("strategy_archive", { id }),
+  restoreStrategy: (id: string) => invoke<void>("strategy_restore", { id }),
+  archivedStrategies: () => invoke<[string, string][]>("strategy_list_archived"),
 };

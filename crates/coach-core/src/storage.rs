@@ -678,6 +678,14 @@ pub const MIGRATIONS: &[Migration] = &[
         ) STRICT;
     "#,
     },
+    Migration {
+        version: 28,
+        sql: r#"
+        -- A strategy can be hidden from the lists without deleting it. Its published versions and
+        -- attempts stay exactly as they were; restoring it brings it back.
+        ALTER TABLE strategy ADD COLUMN archived_at_ms INTEGER;
+        "#,
+    },
 ];
 
 impl Store {
@@ -860,7 +868,7 @@ impl Store {
     pub fn list_strategies(&self, limit: u32) -> CoreResult<Vec<StrategySummary>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, map, side, revision, updated_at_ms
-               FROM strategy ORDER BY updated_at_ms DESC, id ASC LIMIT ?1",
+               FROM strategy WHERE archived_at_ms IS NULL ORDER BY updated_at_ms DESC, id ASC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![i64::from(limit.clamp(1, 500))], summary_from_row)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)

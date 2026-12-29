@@ -129,7 +129,7 @@ impl Store {
             return Err(refuse(
                 "strategyId",
                 format!(
-                    "This strategy has {}. Published versions are kept permanently so past attempts still read correctly.",
+                    "This strategy has {}, which are kept permanently so past attempts still read correctly. Archive the strategy instead: it leaves the lists, and its versions stay.",
                     plural(versions, "published version", "published versions")
                 ),
             ));
@@ -205,5 +205,36 @@ impl Store {
             return Err(CoreError::NotFound { entity: "alias" });
         }
         Ok(())
+    }
+
+    /// Hides a strategy from the lists. Nothing is removed: versions, attempts and the draft stay,
+    /// and `restore_strategy` brings it back.
+    pub fn archive_strategy(&mut self, id: &str, now_ms: i64) -> CoreResult<()> {
+        self.exists_in("strategy", id)?;
+        self.conn().execute(
+            "UPDATE strategy SET archived_at_ms = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn restore_strategy(&mut self, id: &str) -> CoreResult<()> {
+        self.exists_in("strategy", id)?;
+        self.conn().execute(
+            "UPDATE strategy SET archived_at_ms = NULL WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    /// Archived strategies, most recently archived first, as (id, name).
+    pub fn list_archived_strategies(&self) -> CoreResult<Vec<(String, String)>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT id, name FROM strategy WHERE archived_at_ms IS NOT NULL ORDER BY archived_at_ms DESC, id",
+        )?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 }
