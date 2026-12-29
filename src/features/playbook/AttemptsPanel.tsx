@@ -1,0 +1,145 @@
+import { useEffect, useState } from "react";
+import { attemptApi, type AttemptKind, type AttemptRow, type ExecutionOutcome } from "../../services/attemptApi";
+import { isWireError } from "../../services/strategyApi";
+import { Button } from "../../ui/Button";
+import { AttemptClips } from "./AttemptClips";
+
+type Version = { id: string; versionNo: number; label: string };
+type Scope = "version" | "unassigned" | "all";
+
+const tri = (v: boolean | null) => (v === null ? "unknown" : v ? "yes" : "no");
+const fromTri = (raw: string): boolean | null => (raw === "yes" ? true : raw === "no" ? false : null);
+
+/**
+ * Calls made in rounds of this strategy. The default view is the chosen version; "all" combines
+ * versions and is an explicit choice. An attempt without a version is kept as unassigned.
+ */
+export function AttemptsPanel({ strategyId, versions }: { strategyId: string; versions: Version[] }) {
+  // With no published version yet, start on unassigned so spontaneous plays can still be logged and seen.
+  const [scope, setScope] = useState<Scope>(versions.length === 0 ? "unassigned" : "version");
+  const [versionId, setVersionId] = useState<string>(versions[0]?.id ?? "");
+  const [rows, setRows] = useState<AttemptRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<AttemptKind>("primary");
+  const [order, setOrder] = useState(1);
+  const [stage, setStage] = useState("");
+  const [outcome, setOutcome] = useState<ExecutionOutcome | "">("");
+  const [objective, setObjective] = useState("unknown");
+  const [site, setSite] = useState("unknown");
+  const [freeLabel, setFreeLabel] = useState("");
+  const [logAs, setLogAs] = useState<"version" | "free" | "unassigned">(versions.length === 0 ? "free" : "version");
+
+  useEffect(() => {
+    if (!versionId && versions[0]) setVersionId(versions[0].id);
+  }, [versions, versionId]);
+
+  const load = async () => {
+    // Nothing to show for one version until a version exists.
+    if (scope === "version" && !versionId) {
+      setRows([]);
+      return;
+    }
+    try {
+      setRows(await attemptApi.list(strategyId, scope, scope === "version" ? versionId || null : null));
+    } catch (e: unknown) {
+      setError(isWireError(e) ? e.message : "Attempts could not be loaded.");
+    }
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strategyId, scope, versionId]);
+
+  const add = async () => {
+    setError(null);
+    try {
+      await attemptApi.add({
+        strategyId,
+        versionId: logAs === "version" && versionId ? versionId : null,
+        // A free label is optional; an attempt with neither is unassigned and can be linked later.
+        freeLabel: logAs === "free" && freeLabel.trim() ? freeLabel.trim() : null,
+        mapId: null,
+        roundNo: null,
+        callOrder: order,
+        kind,
+        stageReached: stage.trim() || null,
+        executionOutcome: outcome || null,
+        objectiveAchieved: fromTri(objective),
+        siteTaken: fromTri(site),
+      });
+      setStage("");
+      setFreeLabel("");
+      await load();
+    } catch (e: unknown) {
+      setError(isWireError(e) ? e.message : "The attempt could not be saved.");
+    }
+  };
+
+  return (
+    <section aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
+      <h2 style={{ fontSize: 15, margin: 0 }}>Attempts</h2>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <label>Show
+          <select aria-label="Attempt scope" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+            <option value="version">One version</option>
+            <option value="unassigned">Unassigned</option>
+            <option value="all">All versions (combined)</option>
+          </select>
+        </label>
+        {versions.length === 0 && <span style={{ color: "#a0a7b4", fontSize: 12 }}>No version published yet. Log a free-label or unassigned attempt below.</span>}
+        {scope === "version" && versions.length > 0 && (
+          <select aria-label="Attempt version" value={versionId} onChange={(e) => setVersionId(e.target.value)}>
+            {versions.map((v) => <option key={v.id} value={v.id}>v{v.versionNo}{v.label ? ` · ${v.label}` : ""}</option>)}
+          </select>
+        )}
+      </div>
+      {error && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{error}</p>}
+      <ul aria-label="Attempt list" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+        {rows.length === 0 && <span style={{ color: "#a0a7b4" }}>No attempts in this view.</span>}
+        {rows.map((r) => (
+          <li key={r.id} style={{ fontSize: 13 }}>
+            call {r.callOrder} · {r.kind}{r.stageReached ? ` · stage ${r.stageReached}` : ""} · execution {r.executionOutcome ?? "unknown"} · objective {tri(r.objectiveAchieved)} · site {tri(r.siteTaken)}
+            {r.freeLabel ? ` · ${r.freeLabel}` : ""}
+            {!r.versionId && <em style={{ color: "#a0a7b4" }}> · unassigned</em>}
+            <AttemptClips attemptId={r.id} callOrder={r.callOrder} />
+          </li>
+        ))}
+      </ul>
+      <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 8, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <legend style={{ color: "#a0a7b4" }}>Log an attempt</legend>
+        <select aria-label="Attempt kind" value={kind} onChange={(e) => setKind(e.target.value as AttemptKind)}>
+          <option value="primary">Primary call</option>
+          <option value="secondary">Secondary call</option>
+          <option value="aborted">Aborted</option>
+          <option value="repeat">Repeat</option>
+        </select>
+        <input aria-label="Call order" type="number" min={1} value={order} onChange={(e) => setOrder(Math.max(1, Number(e.target.value) || 1))} style={{ width: 70 }} />
+        <input aria-label="Stage reached" placeholder="Stage reached" value={stage} onChange={(e) => setStage(e.target.value)} />
+        <select aria-label="Execution outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as ExecutionOutcome | "")}>
+          <option value="">Execution: not set</option>
+          <option value="executed">Executed</option>
+          <option value="partial">Partial</option>
+          <option value="failed">Failed</option>
+          <option value="unknown">Unknown</option>
+        </select>
+        <label>Objective
+          <select aria-label="Objective achieved" value={objective} onChange={(e) => setObjective(e.target.value)}>
+            <option value="unknown">unknown</option><option value="yes">yes</option><option value="no">no</option>
+          </select>
+        </label>
+        <label>Site taken
+          <select aria-label="Site taken" value={site} onChange={(e) => setSite(e.target.value)}>
+            <option value="unknown">unknown</option><option value="yes">yes</option><option value="no">no</option>
+          </select>
+        </label>
+        <select aria-label="Logged against" value={logAs} onChange={(e) => setLogAs(e.target.value as "version" | "free" | "unassigned")}>
+          <option value="version" disabled={versions.length === 0}>Logged against the version</option>
+          <option value="free">Free label (spontaneous play)</option>
+          <option value="unassigned">Unassigned (link to a version later)</option>
+        </select>
+        {logAs === "free" && <input aria-label="Free label" placeholder="What was run" value={freeLabel} onChange={(e) => setFreeLabel(e.target.value)} />}
+        <Button variant="primary" onClick={() => void add()} disabled={logAs === "version" && !versionId}>Add attempt</Button>
+      </fieldset>
+    </section>
+  );
+}

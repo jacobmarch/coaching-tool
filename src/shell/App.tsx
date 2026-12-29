@@ -1,0 +1,438 @@
+import { useEffect, useReducer, useState } from "react";
+import type { StrategySummary, Side } from "../contracts/types";
+import { isWireError, strategyApi } from "../services/strategyApi";
+import { StrategyEditor } from "../features/playbook/StrategyEditor";
+import { Button } from "../ui/Button";
+import { initialTabs, reduceTabs } from "./tabs";
+import { filterPalette, moveHighlight } from "./palette";
+import { FilmRoom } from "../features/film/FilmRoom";
+import { AnalyticsScreen } from "../features/analytics/AnalyticsScreen";
+import { ProfileScreen } from "../features/development/ProfileScreen";
+import { PracticeScreen } from "../features/practice/PracticeScreen";
+import { ReconciliationScreen } from "../features/observations/ReconciliationScreen";
+import { OPEN_CLIP_EVENT, isClipTarget, type ClipTarget } from "./clipJump";
+import { STRATEGIES_CHANGED_EVENT, notifyStrategiesChanged } from "./strategyEvents";
+import { KIND_LABELS, searchApi, type SearchHit, type SearchScope } from "../services/searchApi";
+import { rosterApi, type Team } from "../services/rosterApi";
+import { HomeScreen, type HomeTarget } from "../features/home/HomeScreen";
+import { SettingsScreen } from "../features/settings/SettingsScreen";
+import { RosterScreen } from "../features/roster/RosterScreen";
+import { BoardView } from "../features/tactical/BoardView";
+import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
+import { QuickEntry } from "../features/matches/QuickEntry";
+import { NotesScreen } from "../features/notes/NotesScreen";
+import { BackupPanel } from "../features/backup/BackupPanel";
+import { RecoveryScreen } from "../features/backup/RecoveryScreen";
+import { startupApi, type StartupFailure } from "../services/startupApi";
+import styles from "./App.module.css";
+
+const SESSION_KEY = "coach.session.v1";
+/** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
+const FILM_ROOM_TAB = "film_room";
+const ROSTER_TAB = "roster";
+const COMPS_TAB = "compositions";
+const MATCHES_TAB = "matches";
+const NOTES_TAB = "notes";
+const ANALYTICS_TAB = "analytics";
+const PROFILES_TAB = "profiles";
+const RECONCILE_TAB = "reconcile";
+const BACKUP_TAB = "backup";
+const PRACTICE_TAB = "practice";
+const HOME_TAB = "home";
+const SETTINGS_TAB = "settings";
+/** Board tabs use the id `board:<strategy id>`. */
+const BOARD_PREFIX = "board:";
+
+interface SavedSession {
+  openIds: string[];
+  activeId: string | null;
+  sidebarOpen: boolean;
+}
+
+function loadSession(): SavedSession {
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedSession>;
+      return {
+        openIds: Array.isArray(parsed.openIds) ? parsed.openIds.filter((x): x is string => typeof x === "string") : [],
+        activeId: typeof parsed.activeId === "string" ? parsed.activeId : null,
+        sidebarOpen: parsed.sidebarOpen !== false,
+      };
+    }
+  } catch {
+    // A corrupt preference must never block startup; fall back to defaults.
+  }
+  return { openIds: [], activeId: null, sidebarOpen: true };
+}
+
+function Workspace() {
+  const [saved] = useState(loadSession);
+  const [tabs, dispatch] = useReducer(reduceTabs, initialTabs, () => ({
+    openIds: saved.openIds,
+    activeId: saved.activeId,
+  }));
+  const [sidebarOpen, setSidebarOpen] = useState(saved.sidebarOpen);
+  // A clip opened from an attempt: the target to seek to, and the tab to return to.
+  const [clipTarget, setClipTarget] = useState<ClipTarget | null>(null);
+  const [returnTab, setReturnTab] = useState<string | null>(null);
+  const activeTabId = tabs.activeId;
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (!isClipTarget(detail)) return;
+      setReturnTab(activeTabId);
+      setClipTarget(detail);
+      dispatch({ type: "open", id: FILM_ROOM_TAB });
+    };
+    window.addEventListener(OPEN_CLIP_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CLIP_EVENT, onOpen);
+  }, [activeTabId]);
+  const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searchScopeValue, setSearchScopeValue] = useState("all");
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [paletteIndex, setPaletteIndex] = useState(0);
+
+  const refresh = async () => {
+    try {
+      setStrategies(await strategyApi.list());
+      setListError(null);
+    } catch (e: unknown) {
+      setListError(isWireError(e) ? e.message : "Could not load strategies.");
+    }
+  };
+
+  useEffect(() => {
+    const onChanged = () => void refresh();
+    window.addEventListener(STRATEGIES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(STRATEGIES_CHANGED_EVENT, onChanged);
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  // Persist the session: open tabs, active tab and sidebar state. Panel sizes come later.
+  useEffect(() => {
+    window.localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ openIds: tabs.openIds, activeId: tabs.activeId, sidebarOpen }),
+    );
+  }, [tabs, sidebarOpen]);
+
+  const createStrategy = async (side: Side = "attack") => {
+    try {
+      const created = await strategyApi.create({
+        name: "Untitled strategy",
+        map: "",
+        side,
+        objective: "",
+        noteMarkdown: "",
+      });
+      dispatch({ type: "open", id: created.id });
+      await refresh();
+    } catch (e: unknown) {
+      setListError(isWireError(e) ? e.message : "Could not create the strategy.");
+    }
+  };
+
+  // Search as the coach types. Each change cancels the pending request, so a late reply never
+  // replaces the results for a newer query.
+  useEffect(() => {
+    const q = paletteQuery.trim();
+    if (q === "") {
+      setSearchHits([]);
+      return;
+    }
+    let cancelled = false;
+    const scope: SearchScope =
+      searchScopeValue === "personal"
+        ? { scope: "personal" }
+        : searchScopeValue.startsWith("team:")
+          ? { scope: "team", teamId: searchScopeValue.slice(5) }
+          : { scope: "all" };
+    const timer = window.setTimeout(() => {
+      searchApi
+        .global(q, scope)
+        .then((hits) => {
+          if (!cancelled) setSearchHits(hits);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchHits([]);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [paletteQuery, searchScopeValue]);
+
+  useEffect(() => {
+    if (paletteOpen && teams.length === 0) {
+      void rosterApi.listTeams().then(setTeams).catch(() => setTeams([]));
+    }
+  }, [paletteOpen, teams.length]);
+
+  // Scoped shortcuts. Ctrl+N creates, Ctrl+B toggles the sidebar, Ctrl+W closes the active tab.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "k") {
+        e.preventDefault();
+        setPaletteQuery("");
+        setPaletteIndex(0);
+        setPaletteOpen(true);
+      } else if (key === "n") {
+        e.preventDefault();
+        void createStrategy();
+      } else if (key === "b") {
+        e.preventDefault();
+        setSidebarOpen((open) => !open);
+      } else if (key === "w") {
+        e.preventDefault();
+        dispatch({ type: "closeActive" });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // createStrategy only uses stable setters and dispatch, so binding once is correct.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Palette entries. An empty query lists strategies; a query searches every kind on the server.
+  interface PaletteEntry {
+    key: string;
+    title: string;
+    detail: string;
+    open: () => void;
+  }
+  const openTabFromPalette = (id: string) => {
+    dispatch({ type: "open", id });
+    setPaletteOpen(false);
+  };
+  const openHit = (hit: SearchHit) => {
+    const target =
+      hit.kind === "strategy"
+        ? hit.id
+        : hit.kind === "player" || hit.kind === "observation"
+          ? PROFILES_TAB
+          : hit.kind === "practice"
+            ? PRACTICE_TAB
+            : hit.kind === "note"
+              ? NOTES_TAB
+              : MATCHES_TAB;
+    openTabFromPalette(target);
+  };
+  const paletteItems: PaletteEntry[] =
+    paletteQuery.trim() === ""
+      ? filterPalette(
+          (strategies ?? []).map((s) => ({ id: s.id, title: s.name, detail: `${s.map || "No map"} · ${s.side}` })),
+          "",
+        ).map((item) => ({ key: `strategy-${item.id}`, title: item.title, detail: item.detail, open: () => openTabFromPalette(item.id) }))
+      : searchHits.map((hit) => ({
+          key: `${hit.kind}-${hit.id}`,
+          title: hit.title,
+          detail: [KIND_LABELS[hit.kind], hit.detail && hit.detail !== KIND_LABELS[hit.kind] ? hit.detail : null, hit.scope].filter(Boolean).join(" · "),
+          open: () => openHit(hit),
+        }));
+
+  const titleOf = (id: string) =>
+    id === FILM_ROOM_TAB ? "Film Room" : id === ROSTER_TAB ? "Roster" : id === COMPS_TAB ? "Compositions" : id === MATCHES_TAB ? "Matches" : id === NOTES_TAB ? "Notes" : id === ANALYTICS_TAB ? "Analytics" : id === PROFILES_TAB ? "Profiles" : id === RECONCILE_TAB ? "Needs review" : id === BACKUP_TAB ? "Backup" : id === PRACTICE_TAB ? "Practice" : id === HOME_TAB ? "Home" : id === SETTINGS_TAB ? "Settings" : id.startsWith(BOARD_PREFIX) ? `Board: ${strategies?.find((x) => x.id === id.slice(BOARD_PREFIX.length))?.name ?? "strategy"}` : (strategies?.find((s) => s.id === id)?.name ?? "Strategy");
+
+  return (
+    <div className={styles.shell} data-sidebar={sidebarOpen ? "open" : "closed"}>
+      {sidebarOpen && (
+        <nav className={styles.sidebar} aria-label="Playbook">
+          <div className={styles.sidebarHeader}>
+            <span>Playbook</span>
+            <Button variant="primary" onClick={() => void createStrategy()}>New strategy</Button>
+          </div>
+          {listError && <p role="alert" className={styles.error}>{listError}</p>}
+          {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
+          {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
+          <ul className={styles.list}>
+            {strategies?.map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === s.id ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: s.id })}
+                >
+                  <span className={styles.itemName}>{s.name}</span>
+                  <span className={styles.itemMeta}>{s.map || "No map"} · {s.side}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      {paletteOpen && (
+        <div className={styles.paletteScrim} onMouseDown={() => setPaletteOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Open a strategy"
+            className={styles.palette}
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setPaletteOpen(false);
+              if (e.key === "ArrowDown") setPaletteIndex((i) => moveHighlight(i, 1, paletteItems.length));
+              if (e.key === "ArrowUp") setPaletteIndex((i) => moveHighlight(i, -1, paletteItems.length));
+              if (e.key === "Enter" && paletteItems[paletteIndex]) paletteItems[paletteIndex]?.open();
+            }}
+          >
+            <input
+              autoFocus
+              aria-label="Search"
+              placeholder="Search strategies, players, practice and matches…"
+              value={paletteQuery}
+              onChange={(e) => {
+                setPaletteQuery(e.target.value);
+                setPaletteIndex(0);
+              }}
+            />
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, margin: "6px 0" }}>
+              Scope
+              <select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
+                <option value="all">Everything</option>
+                <option value="personal">Personal library</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={`team:${t.id}`}>Team: {t.name}</option>
+                ))}
+              </select>
+            </label>
+            <ul role="listbox" aria-label="Matches">
+              {paletteItems.map((item, i) => (
+                <li
+                  key={item.key}
+                  role="option"
+                  aria-selected={i === paletteIndex}
+                  className={styles.paletteItem}
+                  data-highlight={i === paletteIndex ? "true" : undefined}
+                  onMouseEnter={() => setPaletteIndex(i)}
+                  onClick={() => item.open()}
+                >
+                  <span>{item.title}</span>
+                  <span className={styles.itemMeta}>{item.detail}</span>
+                </li>
+              ))}
+            </ul>
+            {paletteItems.length === 0 && <p className={styles.muted}>Nothing matches.</p>}
+          </div>
+        </div>
+      )}
+      <div className={styles.workArea}>
+        <div className={styles.tabBar} role="tablist" aria-label="Open strategies">
+          <Button onClick={() => setSidebarOpen((open) => !open)} aria-expanded={sidebarOpen}>
+            {sidebarOpen ? "Hide" : "Show"} playbook (Ctrl+B)
+          </Button>
+          <Button onClick={() => dispatch({ type: "open", id: FILM_ROOM_TAB })}>Film Room</Button>
+          <Button onClick={() => dispatch({ type: "open", id: ROSTER_TAB })}>Roster</Button>
+          <Button onClick={() => dispatch({ type: "open", id: COMPS_TAB })}>Compositions</Button>
+          <Button onClick={() => dispatch({ type: "open", id: MATCHES_TAB })}>Matches</Button>
+          <Button onClick={() => dispatch({ type: "open", id: NOTES_TAB })}>Notes</Button>
+          <Button onClick={() => dispatch({ type: "open", id: ANALYTICS_TAB })}>Analytics</Button>
+          <Button onClick={() => dispatch({ type: "open", id: PROFILES_TAB })}>Profiles</Button>
+          <Button onClick={() => dispatch({ type: "open", id: HOME_TAB })}>Home</Button>
+          <Button onClick={() => dispatch({ type: "open", id: PRACTICE_TAB })}>Practice</Button>
+          <Button onClick={() => dispatch({ type: "open", id: SETTINGS_TAB })}>Settings</Button>
+          <Button onClick={() => dispatch({ type: "open", id: RECONCILE_TAB })}>Needs review</Button>
+          <Button onClick={() => dispatch({ type: "open", id: BACKUP_TAB })}>Backup</Button>
+          {tabs.openIds.map((id) => (
+            <div key={id} className={styles.tab} data-active={tabs.activeId === id ? "true" : undefined}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tabs.activeId === id}
+                className={styles.tabTitle}
+                onClick={() => dispatch({ type: "activate", id })}
+              >
+                {titleOf(id)}
+              </button>
+              <button
+                type="button"
+                className={styles.tabClose}
+                aria-label={`Close ${titleOf(id)}`}
+                onClick={() => dispatch({ type: "close", id })}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+        <main className={styles.main}>
+          {tabs.activeId === FILM_ROOM_TAB ? (
+            <FilmRoom
+              target={clipTarget}
+              onReturn={returnTab ? () => dispatch({ type: "activate", id: returnTab }) : undefined}
+            />
+          ) : tabs.activeId === ROSTER_TAB ? (
+            <RosterScreen />
+          ) : tabs.activeId === COMPS_TAB ? (
+            <CompositionsScreen />
+          ) : tabs.activeId === MATCHES_TAB ? (
+            <QuickEntry />
+          ) : tabs.activeId === NOTES_TAB ? (
+            <NotesScreen />
+          ) : tabs.activeId === ANALYTICS_TAB ? (
+            <AnalyticsScreen />
+          ) : tabs.activeId === PROFILES_TAB ? (
+            <ProfileScreen />
+          ) : tabs.activeId === PRACTICE_TAB ? (
+            <PracticeScreen />
+          ) : tabs.activeId === HOME_TAB ? (
+            <HomeScreen
+              onCreateStrategy={() => void createStrategy()}
+              onOpen={(target: HomeTarget) => {
+                if (target.kind === "strategy") dispatch({ type: "open", id: target.id });
+                else if (target.kind === "practice") dispatch({ type: "open", id: PRACTICE_TAB });
+                else dispatch({ type: "open", id: PROFILES_TAB });
+              }}
+            />
+          ) : tabs.activeId === SETTINGS_TAB ? (
+            <SettingsScreen />
+          ) : tabs.activeId === RECONCILE_TAB ? (
+            <ReconciliationScreen />
+          ) : tabs.activeId === BACKUP_TAB ? (
+            <BackupPanel />
+          ) : tabs.activeId?.startsWith(BOARD_PREFIX) ? (
+            <BoardView key={tabs.activeId} strategyId={tabs.activeId.slice(BOARD_PREFIX.length)} />
+          ) : tabs.activeId ? (
+            // Only the active document is mounted. Its editor flushes pending edits on unmount.
+            <StrategyEditor
+              key={tabs.activeId}
+              id={tabs.activeId}
+              onOpenBoard={(sid) => dispatch({ type: "open", id: BOARD_PREFIX + sid })}
+              onDuplicated={(copyId) => {
+                dispatch({ type: "open", id: copyId });
+                notifyStrategiesChanged();
+              }}
+            />
+          ) : (
+            <p className={styles.muted}>Open a strategy from the playbook, or press Ctrl+N to create one.</p>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** Opens the recovery screen when the workspace could not open at launch. */
+export function App() {
+  const [failure, setFailure] = useState<StartupFailure | null | undefined>(undefined);
+  useEffect(() => {
+    startupApi
+      .status()
+      .then((f) => setFailure(f))
+      .catch(() => setFailure(null));
+  }, []);
+  if (failure === undefined) return null;
+  if (failure) return <RecoveryScreen failure={failure} />;
+  return <Workspace />;
+}

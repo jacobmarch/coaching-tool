@@ -1,0 +1,380 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Button } from "../../ui/Button";
+import { rosterApi, type Player } from "../../services/rosterApi";
+import { formatRate } from "../../services/analyticsApi";
+import {
+  developmentApi,
+  type AssessmentRow,
+  type ObjectiveInput,
+  type ObjectiveRow,
+  type PlayerProfile,
+  type RubricInfo,
+} from "../../services/developmentApi";
+import { CATEGORY_LABELS } from "../../services/observationApi";
+
+const fieldStyle = {
+  font: "inherit",
+  padding: 6,
+  background: "#20242c",
+  color: "#e8eaed",
+  border: "1px solid #303641",
+  borderRadius: 6,
+} as const;
+const muted = { color: "#a0a7b4", fontSize: 12 } as const;
+const splitCell = { padding: "4px 8px", borderBottom: "1px solid #303641", textAlign: "left" as const };
+const section = { display: "flex", flexDirection: "column", gap: 8, border: "1px solid #303641", borderRadius: 8, padding: 12 } as const;
+
+function errorText(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/**
+ * Player profile. Measured rates come from the analytics and sit apart from the coach's assessments,
+ * so a rating never reads as a statistic. Objectives keep their history when their status changes.
+ */
+export function ProfileScreen() {
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [playerId, setPlayerId] = useState("");
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [rubric, setRubric] = useState<RubricInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    rosterApi.listPlayers().then(setPlayers).catch((e) => setError(errorText(e)));
+    developmentApi.rubric().then(setRubric).catch((e) => setError(errorText(e)));
+  }, []);
+
+  const load = async (id: string) => {
+    try {
+      setProfile(await developmentApi.profile(id));
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const choose = (id: string) => {
+    setPlayerId(id);
+    setProfile(null);
+    setNotice(null);
+    setError(null);
+    if (id) void load(id);
+  };
+
+  const fail = (e: unknown) => {
+    setNotice(null);
+    setError(errorText(e));
+  };
+
+  return (
+    <section aria-label="Player profiles" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1000 }}>
+      <h1 style={{ fontSize: 18, margin: 0 }}>Profiles</h1>
+      <div style={{ maxWidth: 280 }}>
+        <Field label="Player">
+          <select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
+            <option value="">Choose a player</option>
+            {players.map((p) => (
+              <option key={p.id} value={p.id}>{p.displayName}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {players.length === 0 && <p style={muted}>Add players in Roster first.</p>}
+      {error && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{error}</p>}
+      {notice && <p role="status" style={{ color: "#a0a7b4", margin: 0 }}>{notice}</p>}
+
+      {profile && playerId && (
+        <>
+          <section style={section} aria-label="Measured rates">
+            <h2 style={{ fontSize: 14, margin: 0 }}>Measured rates</h2>
+            <div style={muted}>From scoreboard and map stats. Source-reported values are marked estimated when raw inputs are missing.</div>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+              <li>ADR: {formatRate(profile.adr)}</li>
+              <li>ACS: {formatRate(profile.acs)}</li>
+              <li>KAST: {formatRate(profile.kast, 2)}</li>
+            </ul>
+            <h3 style={{ fontSize: 13, margin: "8px 0 0" }}>Map splits</h3>
+            {profile.mapSplits.length === 0 ? (
+              <p style={muted}>No map stats for this player yet.</p>
+            ) : (
+              <table style={{ borderCollapse: "collapse", fontSize: 13 }} aria-label="Map splits">
+                <thead>
+                  <tr style={muted}>
+                    <th style={splitCell}>Map</th>
+                    <th style={splitCell}>ADR</th>
+                    <th style={splitCell}>ACS</th>
+                    <th style={splitCell}>KAST</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profile.mapSplits.map((m) => (
+                    <tr key={m.mapName}>
+                      <td style={splitCell}>{m.mapName}</td>
+                      <td style={splitCell}>{formatRate(m.adr)}</td>
+                      <td style={splitCell}>{formatRate(m.acs)}</td>
+                      <td style={splitCell}>{formatRate(m.kast, 2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section style={section} aria-label="Observations">
+            <h2 style={{ fontSize: 14, margin: 0 }}>Observations</h2>
+            {profile.observations.length === 0 ? (
+              <p style={muted}>No observations name this player yet.</p>
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+                {profile.observations.map((o) => (
+                  <li key={o.id}>
+                    {o.title} <span style={muted}>· {CATEGORY_LABELS[o.category]}{o.needsReview ? " · needs review" : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section style={section} aria-label="Assessments">
+            <h2 style={{ fontSize: 14, margin: 0 }}>Coach assessments</h2>
+            <AssessmentList assessments={profile.assessments} />
+            {rubric && (
+              <AssessmentForm
+                playerId={playerId}
+                rubric={rubric}
+                onSaved={() => {
+                  setNotice("Assessment saved.");
+                  void load(playerId);
+                }}
+                onError={fail}
+              />
+            )}
+          </section>
+
+          <section style={section} aria-label="Objectives">
+            <h2 style={{ fontSize: 14, margin: 0 }}>Objectives</h2>
+            <ObjectiveList
+              objectives={profile.objectives}
+              onChanged={() => {
+                setNotice("Objective updated.");
+                void load(playerId);
+              }}
+              onError={fail}
+            />
+            <ObjectiveForm
+              playerId={playerId}
+              onSaved={() => {
+                setNotice("Objective opened.");
+                void load(playerId);
+              }}
+              onError={fail}
+            />
+          </section>
+        </>
+      )}
+    </section>
+  );
+}
+
+function AssessmentList({ assessments }: { assessments: AssessmentRow[] }) {
+  if (assessments.length === 0) return <p style={muted}>No assessments yet.</p>;
+  return (
+    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: "flex", flexDirection: "column", gap: 6 }}>
+      {assessments.map((a) => (
+        <li key={a.id}>
+          {new Date(a.createdAtMs).toLocaleDateString()} · {a.role} · rubric {a.rubricVersion} · reassess on {a.reviewOn}
+          <div style={muted}>{a.ratings.map((r) => `${r.criterion}: ${r.score}`).join(" · ")}</div>
+          {a.rationale && <div style={muted}>{a.rationale}</div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AssessmentForm({
+  playerId,
+  rubric,
+  onSaved,
+  onError,
+}: {
+  playerId: string;
+  rubric: RubricInfo;
+  onSaved: () => void;
+  onError: (e: unknown) => void;
+}) {
+  const [role, setRole] = useState(rubric.roles[0]?.role ?? "");
+  const criteria = rubric.roles.find((r) => r.role === role)?.criteria ?? [];
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [rationale, setRationale] = useState("");
+  const [reviewOn, setReviewOn] = useState("");
+
+  const save = async () => {
+    const unrated = criteria.filter((c) => !scores[c]);
+    if (unrated.length > 0) {
+      onError(new Error(`Rate every criterion before saving. Not rated yet: ${unrated.join(", ")}.`));
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewOn)) {
+      onError(new Error("Enter the reassess date as YYYY-MM-DD."));
+      return;
+    }
+    try {
+      await developmentApi.createAssessment(playerId, {
+        role,
+        ratings: criteria.map((c) => ({ criterion: c, score: scores[c] ?? 0 })),
+        rationale,
+        reviewOn,
+        observationIds: [],
+      });
+      setScores({});
+      setRationale("");
+      setReviewOn("");
+      onSaved();
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  return (
+    <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <legend style={{ fontSize: 13, padding: "0 4px" }}>New assessment (rubric {rubric.version})</legend>
+      <div style={{ maxWidth: 220 }}>
+        <Field label="Role">
+          <select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
+            {rubric.roles.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
+          </select>
+        </Field>
+      </div>
+      {criteria.map((c) => (
+        <label key={c} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <span style={{ minWidth: 220 }}>{c}</span>
+          <select
+            value={scores[c] ?? ""}
+            onChange={(e) => setScores({ ...scores, [c]: Number(e.target.value) })}
+            style={fieldStyle}
+            aria-label={c}
+          >
+            <option value="">Not rated</option>
+            {rubric.anchors.map((a, i) => <option key={a} value={i + 1}>{i + 1}: {a}</option>)}
+          </select>
+        </label>
+      ))}
+      <Field label="Rationale">
+        <input value={rationale} onChange={(e) => setRationale(e.target.value)} style={fieldStyle} />
+      </Field>
+      <div style={{ maxWidth: 220 }}>
+        <Field label="Reassess on (YYYY-MM-DD)">
+          <input value={reviewOn} onChange={(e) => setReviewOn(e.target.value)} style={fieldStyle} />
+        </Field>
+      </div>
+      <div><Button variant="primary" onClick={save}>Save assessment</Button></div>
+    </fieldset>
+  );
+}
+
+function ObjectiveList({
+  objectives,
+  onChanged,
+  onError,
+}: {
+  objectives: ObjectiveRow[];
+  onChanged: () => void;
+  onError: (e: unknown) => void;
+}) {
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  if (objectives.length === 0) return <p style={muted}>No objectives yet.</p>;
+
+  const change = async (o: ObjectiveRow, status: "completed" | "reopened") => {
+    try {
+      await developmentApi.setObjectiveStatus(o.id, o.revision, status, notes[o.id] ?? "");
+      setNotes({ ...notes, [o.id]: "" });
+      onChanged();
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  return (
+    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: "flex", flexDirection: "column", gap: 10 }}>
+      {objectives.map((o) => (
+        <li key={o.id}>
+          <strong>{o.title}</strong> <span style={muted}>· {o.status}{o.dueOn ? ` · review by ${o.dueOn}` : ""}</span>
+          <div style={muted}>
+            Baseline: {o.baseline || "not recorded"} · Target: {o.target} · Measure: {o.measure}
+            {o.drill ? ` · Drill: ${o.drill}` : ""}
+          </div>
+          <div style={muted}>
+            History: {o.history.map((e) => `${e.status}${e.note ? ` (${e.note})` : ""}`).join(" → ")}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4, alignItems: "center" }}>
+            <input
+              aria-label={`Note for ${o.title}`}
+              value={notes[o.id] ?? ""}
+              onChange={(e) => setNotes({ ...notes, [o.id]: e.target.value })}
+              placeholder="Note for this change"
+              style={{ ...fieldStyle, width: 240 }}
+            />
+            {o.status === "completed" ? (
+              <Button onClick={() => change(o, "reopened")}>Reopen</Button>
+            ) : (
+              <Button onClick={() => change(o, "completed")}>Mark complete</Button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ObjectiveForm({
+  playerId,
+  onSaved,
+  onError,
+}: {
+  playerId: string;
+  onSaved: () => void;
+  onError: (e: unknown) => void;
+}) {
+  const empty: ObjectiveInput = { title: "", baseline: "", target: "", measure: "", dueOn: null, drill: "" };
+  const [input, setInput] = useState<ObjectiveInput>(empty);
+  const set = (key: keyof ObjectiveInput) => (e: { target: { value: string } }) =>
+    setInput({ ...input, [key]: key === "dueOn" ? (e.target.value || null) : e.target.value });
+
+  const save = async () => {
+    try {
+      await developmentApi.createObjective(playerId, input);
+      setInput(empty);
+      onSaved();
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  return (
+    <fieldset style={{ border: "1px solid #303641", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <legend style={{ fontSize: 13, padding: "0 4px" }}>New objective</legend>
+      <Field label="Title"><input value={input.title} onChange={set("title")} style={fieldStyle} /></Field>
+      <Field label="Baseline"><input value={input.baseline} onChange={set("baseline")} style={fieldStyle} /></Field>
+      <Field label="Target"><input value={input.target} onChange={set("target")} style={fieldStyle} /></Field>
+      <Field label="How it is measured"><input value={input.measure} onChange={set("measure")} style={fieldStyle} /></Field>
+      <Field label="Drill"><input value={input.drill} onChange={set("drill")} style={fieldStyle} /></Field>
+      <div style={{ maxWidth: 220 }}>
+        <Field label="Review by (YYYY-MM-DD)">
+          <input value={input.dueOn ?? ""} onChange={set("dueOn")} style={fieldStyle} />
+        </Field>
+      </div>
+      <div><Button variant="primary" onClick={save}>Open objective</Button></div>
+    </fieldset>
+  );
+}

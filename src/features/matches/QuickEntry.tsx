@@ -1,0 +1,437 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isWireError } from "../../services/strategyApi";
+import { matchApi, MISTAKE_TAGS, newOpId, type MapReply, type Outcome, type RoundDetail, type RoundDetailInput, type SessionKind, type SessionRow } from "../../services/matchApi";
+import { Button } from "../../ui/Button";
+import { ScoreboardPanel } from "./ScoreboardPanel";
+import { BacklinksPanel } from "../notes/BacklinksPanel";
+
+/** A second record press within this window is ignored. Rounds never end this close together. */
+export const RECORD_GUARD_MS = 400;
+
+const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Quick round entry. One click or key press records a round and advances the next round once.
+ * Double presses are guarded by a pending flag and by a per-click submission ID.
+ */
+export function QuickEntry() {
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [mapId, setMapId] = useState<string | null>(null);
+  const [reply, setReply] = useState<MapReply | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const [newSession, setNewSession] = useState({ name: "", opponent: "", kind: "scrim" as SessionKind, playedOn: today() });
+  const [newMap, setNewMap] = useState("");
+  const [sessionId, setSessionId] = useState<string | null>(null);
+
+  const loadSessions = async () => {
+    try {
+      const list = await matchApi.listSessions();
+      setSessions(list);
+    } catch (e: unknown) {
+      setError(msg(e, "Could not load sessions."));
+    }
+  };
+  useEffect(() => {
+    void loadSessions();
+  }, []);
+
+  // Resume: opening a map reads its stored state, so a restart shows the same score.
+  const loadMap = async (id: string) => {
+    try {
+      setReply(await matchApi.mapState(id));
+    } catch (e: unknown) {
+      setError(msg(e, "Could not open the map."));
+    }
+  };
+  const openMap = async (id: string) => {
+    setMapId(id);
+    setError(null);
+    await loadMap(id);
+  };
+
+  const run = async (fn: () => Promise<MapReply>) => {
+    if (pendingRef.current) return; // double press while a submission is in flight
+    pendingRef.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      setReply(await fn());
+    } catch (e: unknown) {
+      setError(msg(e, "That did not save. Nothing changed."));
+      if (mapId) void loadMap(mapId); // reload so the screen shows what is stored; keeps the error
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
+
+  const lastRecordAt = useRef<number>(-Infinity);
+  const [ignoredCue, setIgnoredCue] = useState(false);
+  const cueTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(cueTimer.current), []);
+
+  const record = (outcome: Outcome) => {
+    if (!mapId || !reply) return;
+    if (Date.now() - lastRecordAt.current < RECORD_GUARD_MS) {
+      setIgnoredCue(true);
+      clearTimeout(cueTimer.current);
+      cueTimer.current = setTimeout(() => setIgnoredCue(false), 700);
+      return;
+    }
+    lastRecordAt.current = Date.now();
+    const round = reply.state.nextRound;
+    const opId = newOpId();
+    void run(() => matchApi.recordRound(mapId, opId, round, outcome));
+  };
+
+  const correct = (roundNo: number, outcome: Outcome) => {
+    if (!mapId || !reply) return;
+    const rev = reply.revisions.find(([r]) => r === roundNo)?.[1];
+    if (rev === undefined) return;
+    const opId = newOpId();
+    void run(() => matchApi.correctRound(mapId, opId, roundNo, outcome, rev));
+  };
+
+  const undo = () => {
+    if (!mapId || !reply || reply.newestSeq === null) return;
+    const seq = reply.newestSeq;
+    void run(() => matchApi.undo(mapId, seq));
+  };
+
+  // Keyboard: W win, L loss, Ctrl+Z undo. Ignored while typing in a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName)) return;
+      if (!mapId) return;
+      if (e.key.toLowerCase() === "w" && !e.ctrlKey && !e.metaKey) record("win");
+      else if (e.key.toLowerCase() === "l" && !e.ctrlKey && !e.metaKey) record("loss");
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // Reads the latest reply through the closure; re-bound whenever it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapId, reply]);
+
+  const createSession = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const id = await matchApi.createSession(newSession);
+      setNewSession({ name: "", opponent: "", kind: "scrim", playedOn: today() });
+      await loadSessions();
+      setSessionId(id);
+    } catch (err: unknown) {
+      setError(msg(err, "Could not create the session."));
+    }
+  };
+
+  const addMap = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!sessionId) return;
+    try {
+      const id = await matchApi.addMap(sessionId, newMap);
+      setNewMap("");
+      await loadSessions();
+      await openMap(id);
+    } catch (err: unknown) {
+      setError(msg(err, "Could not add the map."));
+    }
+  };
+
+  const st = reply?.state;
+  const session = sessions.find((s) => s.maps.some(([id]) => id === mapId));
+
+  return (
+    <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
+      <h1 style={{ fontSize: 18, margin: 0 }}>Matches</h1>
+      {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
+
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <form onSubmit={createSession} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6, width: 260 }}>
+          <strong>New session</strong>
+          <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
+          <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
+          <select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
+            <option value="scrim">Scrim</option>
+            <option value="official">Official</option>
+            <option value="ranked">Ranked</option>
+            <option value="other">Other</option>
+          </select>
+          <input aria-label="Date played" type="date" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
+          <Button type="submit" disabled={!newSession.name.trim()}>Create session</Button>
+        </form>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
+          <strong>Sessions</strong>
+          <select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>
+            <option value="">Choose a session</option>
+            {sessions.map((s) => <option key={s.id} value={s.id}>{s.playedOn} · {s.name} vs {s.opponent || "?"}</option>)}
+          </select>
+          {sessionId && (
+            <form onSubmit={addMap} style={{ display: "flex", gap: 6 }}>
+              <input aria-label="Map name" placeholder="Map name" value={newMap} onChange={(e) => setNewMap(e.target.value)} />
+              <Button type="submit" disabled={!newMap.trim()}>Add map</Button>
+            </form>
+          )}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {sessions.find((s) => s.id === sessionId)?.maps.map(([id, no, name]) => (
+              <Button key={id} onClick={() => void openMap(id)} variant={mapId === id ? "primary" : "secondary"}>Map {no}: {name}</Button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {st && (
+        <div aria-label="Map" style={{ border: "1px solid #303641", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
+            <h2 style={{ fontSize: 16, margin: 0 }}>{session?.name ?? "Session"} · {st.mapName}</h2>
+            <span aria-live="polite" style={{ fontSize: 28, fontWeight: 600 }}>{st.wins} – {st.losses}</span>
+            <span style={{ color: "#a0a7b4" }}>Next round {st.nextRound}</span>
+            {st.completed && st.wins === st.losses && st.wins + st.losses > 0 && (
+              <span aria-label="Map result" style={{ color: "#f0c674" }}>Draw: counts as neither a win nor a loss</span>
+            )}
+            {ignoredCue && <span role="status" style={{ color: "#f0c674" }}>Repeat press ignored</span>}
+            <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <input type="checkbox" checked={st.overtime} onChange={(e) => void matchApi.setOvertime(st.mapId, e.target.checked, st.overtimeRevision).then(() => openMap(st.mapId))} />
+              Overtime
+            </label>
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <Button variant="primary" disabled={pending} onClick={() => record("win")} aria-keyshortcuts="W">Win round (W)</Button>
+            <Button disabled={pending} onClick={() => record("loss")} aria-keyshortcuts="L">Lose round (L)</Button>
+            <Button disabled={pending || !st.canUndo} onClick={undo} aria-keyshortcuts="Control+Z">Undo last (Ctrl+Z)</Button>
+          </div>
+          <div aria-label="Rounds" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {st.rounds.map(([no, outcome]) => (
+              <button
+                key={no}
+                type="button"
+                disabled={pending}
+                onClick={() => correct(no, outcome === "win" ? "loss" : "win")}
+                title="Click to correct this round"
+                style={{ minWidth: 56, padding: "6px 8px", borderRadius: 6, border: "1px solid #303641", background: outcome === "win" ? "#20324a" : "#3a2326", color: "#e8eaed", cursor: "pointer" }}
+              >
+                {no}: {outcome === "win" ? "W" : "L"}
+              </button>
+            ))}
+            {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
+          </div>
+          <BacklinksPanel kind="match_map" id={st.mapId} />
+          <ScoreboardPanel mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
+          {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
+          <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Optional detail for one round. Collapsed by default so quick entry stays win or loss only.
+ * An unrecorded value stays empty. Saving sends the round's revision, so a stale edit is refused. */
+function RoundDetailPanel({
+  mapId,
+  details,
+  rounds,
+  onSaved,
+}: {
+  mapId: string | null;
+  details: RoundDetail[];
+  rounds: number[];
+  onSaved: () => void;
+}) {
+  const [roundNo, setRoundNo] = useState<number | null>(null);
+  const current = roundNo ?? rounds[rounds.length - 1] ?? null;
+  const stored = details.find((d) => d.roundNo === current);
+  const [draft, setDraft] = useState<RoundDetailInput>(toInput(stored));
+  const [error, setError] = useState<string | null>(null);
+
+  const select = (n: number) => {
+    setRoundNo(n);
+    setDraft(toInput(details.find((d) => d.roundNo === n)));
+    setError(null);
+  };
+
+  const save = async () => {
+    if (!mapId || current === null || !stored) return;
+    setError(null);
+    try {
+      await matchApi.setRoundDetail(mapId, current, stored.revision, draft);
+      onSaved();
+    } catch (e: unknown) {
+      setError(msg(e, "That did not save. Nothing changed."));
+    }
+  };
+
+  const pick = (key: keyof RoundDetailInput, value: string) =>
+    setDraft({ ...draft, [key]: value === "" ? null : value });
+
+  const toggleTag = (tag: string) =>
+    setDraft({
+      ...draft,
+      mistakeTags: draft.mistakeTags.includes(tag) ? draft.mistakeTags.filter((t) => t !== tag) : [...draft.mistakeTags, tag],
+    });
+
+  const economy = ["eco", "semi_eco", "semi_buy", "full_buy", "unknown"];
+  const reasons = ["elimination", "spike_detonated", "spike_defused", "time", "other", "unknown"];
+
+  return (
+    <details style={{ fontSize: 13 }}>
+      <summary style={{ cursor: "pointer", color: "#a0a7b4" }}>Round detail (optional)</summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <label>
+            Round{" "}
+            <select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
+              {rounds.map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Side{" "}
+            <select aria-label="Side" value={draft.side ?? ""} onChange={(e) => pick("side", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="attack">Attack</option>
+              <option value="defense">Defense</option>
+            </select>
+          </label>
+          <label>
+            Reason{" "}
+            <select aria-label="Outcome reason" value={draft.reason ?? ""} onChange={(e) => pick("reason", e.target.value)}>
+              <option value="">not recorded</option>
+              {reasons.map((r) => (
+                <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Our economy{" "}
+            <select aria-label="Our economy" value={draft.economyOurs ?? ""} onChange={(e) => pick("economyOurs", e.target.value)}>
+              <option value="">not recorded</option>
+              {economy.map((r) => (
+                <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Their economy{" "}
+            <select aria-label="Their economy" value={draft.economyTheirs ?? ""} onChange={(e) => pick("economyTheirs", e.target.value)}>
+              <option value="">not recorded</option>
+              {economy.map((r) => (
+                <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Plant{" "}
+            <select aria-label="Plant" value={draft.plant ?? ""} onChange={(e) => pick("plant", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="planted">planted</option>
+              <option value="not_planted">not planted</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Defuse{" "}
+            <select aria-label="Defuse" value={draft.defuse ?? ""} onChange={(e) => pick("defuse", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="defused">defused</option>
+              <option value="not_defused">not defused</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Opening duel{" "}
+            <select aria-label="Opening duel" value={draft.openingDuel ?? ""} onChange={(e) => pick("openingDuel", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="ours">ours</option>
+              <option value="theirs">theirs</option>
+              <option value="none">none</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Communication{" "}
+            <select aria-label="Communication" value={draft.communication ?? ""} onChange={(e) => pick("communication", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="good">good</option>
+              <option value="mixed">mixed</option>
+              <option value="poor">poor</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Execution{" "}
+            <select aria-label="Execution" value={draft.execution ?? ""} onChange={(e) => pick("execution", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="clean">clean</option>
+              <option value="mistake">mistake</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Our hero{" "}
+            <select aria-label="Our hero" value={draft.heroOurs ?? ""} onChange={(e) => pick("heroOurs", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="yes">yes</option>
+              <option value="no">no</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <label>
+            Their hero{" "}
+            <select aria-label="Their hero" value={draft.heroTheirs ?? ""} onChange={(e) => pick("heroTheirs", e.target.value)}>
+              <option value="">not recorded</option>
+              <option value="yes">yes</option>
+              <option value="no">no</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+        </div>
+        <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>
+          <legend style={{ color: "#a0a7b4" }}>Mistake tags</legend>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {MISTAKE_TAGS.map((t) => (
+              <label key={t}>
+                <input type="checkbox" checked={draft.mistakeTags.includes(t)} onChange={() => toggleTag(t)} /> {t.replace(/_/g, " ")}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={{ color: "#a0a7b4" }}>Note (optional, up to 2000 characters)</span>
+          <textarea aria-label="Round note" rows={2} maxLength={2000} value={draft.note ?? ""} onChange={(e) => setDraft({ ...draft, note: e.target.value === "" ? null : e.target.value })} />
+        </label>
+        <div>
+          <button type="button" onClick={() => void save()} disabled={current === null}>Save detail</button>
+        </div>
+      </div>
+      {error && <p role="alert" style={{ color: "#f0a5a5", margin: "6px 0 0" }}>{error}</p>}
+    </details>
+  );
+}
+
+function toInput(d: RoundDetail | undefined): RoundDetailInput {
+  return {
+    side: d?.side ?? null,
+    reason: d?.reason ?? null,
+    economyOurs: d?.economyOurs ?? null,
+    economyTheirs: d?.economyTheirs ?? null,
+    plant: d?.plant ?? null,
+    defuse: d?.defuse ?? null,
+    mistakeTags: d?.mistakeTags ?? [],
+    note: d?.note ?? null,
+    openingDuel: d?.openingDuel ?? null,
+    communication: d?.communication ?? null,
+    execution: d?.execution ?? null,
+    heroOurs: d?.heroOurs ?? null,
+    heroTheirs: d?.heroTheirs ?? null,
+  };
+}
