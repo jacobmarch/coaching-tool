@@ -21,6 +21,7 @@ pub use match_storage::SessionRow;
 pub mod matches;
 pub mod notes;
 pub mod observations;
+pub mod ocr;
 pub mod practice;
 pub mod roster;
 mod roster_storage;
