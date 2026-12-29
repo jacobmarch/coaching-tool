@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export interface SearchHit {
-  kind: "strategy" | "player" | "practice" | "session";
+  kind: "strategy" | "player" | "practice" | "session" | "note" | "observation";
   id: string;
   title: string;
   detail: string;
@@ -25,4 +25,6 @@ export const KIND_LABELS: Record<SearchHit["kind"], string> = {
   player: "Player",
   practice: "Practice",
   session: "Match",
+  note: "Note",
+  observation: "Observation",
 };

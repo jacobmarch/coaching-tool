@@ -155,3 +155,63 @@ fn team_scope_keeps_team_records_and_drops_personal_strategies() {
         coach_core::CoreError::NotFound { .. }
     ));
 }
+
+#[test]
+fn notes_tags_and_observations_are_found_and_archived_notes_are_not() {
+    use coach_core::observations::ObservationInput;
+
+    let mut store = Store::open_in_memory().unwrap();
+    let note = store
+        .create_note(
+            "note",
+            "Synthetic rotation idea",
+            "Watch the rotate",
+            &["smokes".to_string()],
+            1_000,
+        )
+        .unwrap();
+    store
+        .create_observation(
+            &ObservationInput {
+                title: "Late rotate on B".into(),
+                category: "utility".into(),
+                detail: "Synthetic detail".into(),
+                execution_stage: None,
+                follow_up: String::new(),
+                player_ids: Vec::new(),
+                tags: Vec::new(),
+                hero_ours: None,
+                hero_theirs: None,
+                attempt_ids: Vec::new(),
+                marker_ids: Vec::new(),
+                quality: Vec::new(),
+            },
+            1_000,
+        )
+        .unwrap();
+
+    let by_title = store.global_search("rotation", &SearchScope::All).unwrap();
+    assert!(by_title.iter().any(|h| h.kind == "note"));
+    let by_body = store
+        .global_search("rotate", &SearchScope::Personal)
+        .unwrap();
+    assert!(by_body.iter().any(|h| h.kind == "observation"));
+    let by_tag = store.global_search("smokes", &SearchScope::All).unwrap();
+    assert_eq!(by_tag.iter().filter(|h| h.kind == "note").count(), 1);
+    assert!(
+        store
+            .global_search("rotate", &SearchScope::Team("missing".into()))
+            .is_err()
+    );
+
+    // Archiving hides the note from search. The note itself is kept.
+    store
+        .conn_for_tests()
+        .execute(
+            "UPDATE note SET archived_at_ms = 2000 WHERE id = ?1",
+            [&note.id],
+        )
+        .unwrap();
+    let after = store.global_search("smokes", &SearchScope::All).unwrap();
+    assert!(after.iter().all(|h| h.kind != "note"));
+}

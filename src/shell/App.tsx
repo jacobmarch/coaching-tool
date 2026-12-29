@@ -217,7 +217,15 @@ function Workspace() {
   };
   const openHit = (hit: SearchHit) => {
     const target =
-      hit.kind === "strategy" ? hit.id : hit.kind === "player" ? PROFILES_TAB : hit.kind === "practice" ? PRACTICE_TAB : MATCHES_TAB;
+      hit.kind === "strategy"
+        ? hit.id
+        : hit.kind === "player" || hit.kind === "observation"
+          ? PROFILES_TAB
+          : hit.kind === "practice"
+            ? PRACTICE_TAB
+            : hit.kind === "note"
+              ? NOTES_TAB
+              : MATCHES_TAB;
     openTabFromPalette(target);
   };
   const paletteItems: PaletteEntry[] =

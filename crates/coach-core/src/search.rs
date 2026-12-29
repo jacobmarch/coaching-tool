@@ -14,7 +14,7 @@ pub const MAX_HITS: i64 = 50;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchHit {
-    /// One of "strategy", "player", "practice" or "session".
+    /// One of "strategy", "player", "practice", "session", "note" or "observation".
     pub kind: String,
     pub id: String,
     pub title: String,
@@ -82,6 +82,52 @@ impl Store {
                     id: r.get(0)?,
                     title: r.get(1)?,
                     detail: r.get(2)?,
+                    scope: "Personal library".into(),
+                })
+            })? {
+                hits.push(row?);
+            }
+        }
+
+        // Notes and observations have no team, so they follow the strategies: personal scopes only.
+        // A note matches on its title, body or one of its tags. Archived notes are left out.
+        if mode != "team" {
+            let mut stmt = self.conn().prepare(
+                "SELECT n.id, n.title, n.kind FROM note n
+                 WHERE n.archived_at_ms IS NULL
+                   AND (n.title LIKE ?1 ESCAPE '\\' OR n.body LIKE ?1 ESCAPE '\\'
+                        OR EXISTS (SELECT 1 FROM note_tag t WHERE t.note_id = n.id AND t.tag LIKE ?1 ESCAPE '\\'))
+                 ORDER BY n.updated_at_ms DESC, n.id LIMIT ?2",
+            )?;
+            for row in stmt.query_map(params![pattern, MAX_HITS], |r| {
+                let kind: String = r.get(2)?;
+                Ok(SearchHit {
+                    kind: "note".into(),
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    detail: if kind == "idea" {
+                        "Idea".into()
+                    } else {
+                        "Note".into()
+                    },
+                    scope: "Personal library".into(),
+                })
+            })? {
+                hits.push(row?);
+            }
+
+            let mut stmt = self.conn().prepare(
+                "SELECT o.id, o.title, o.category FROM observation o
+                 WHERE o.title LIKE ?1 ESCAPE '\\' OR o.detail LIKE ?1 ESCAPE '\\'
+                    OR EXISTS (SELECT 1 FROM observation_tag t WHERE t.observation_id = o.id AND t.tag LIKE ?1 ESCAPE '\\')
+                 ORDER BY o.id LIMIT ?2",
+            )?;
+            for row in stmt.query_map(params![pattern, MAX_HITS], |r| {
+                Ok(SearchHit {
+                    kind: "observation".into(),
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    detail: r.get::<_, String>(2)?.replace('_', " "),
                     scope: "Personal library".into(),
                 })
             })? {
