@@ -101,7 +101,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
             call {r.callOrder} · {r.kind}{r.stageReached ? ` · stage ${r.stageReached}` : ""} · execution {r.executionOutcome ?? "unknown"} · objective {tri(r.objectiveAchieved)} · site {tri(r.siteTaken)}
             {r.freeLabel ? ` · ${r.freeLabel}` : ""}
             {!r.versionId && <em style={{ color: "#a0a7b4" }}> · unassigned</em>}
-            <AttemptClips attemptId={r.id} />
+            <AttemptClips attemptId={r.id} callOrder={r.callOrder} />
           </li>
         ))}
       </ul>

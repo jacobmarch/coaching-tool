@@ -98,6 +98,13 @@ pub async fn film_markers_list(
 }
 
 #[tauri::command]
+pub async fn film_markers_all(db: State<'_, DbWorker>) -> Result<Vec<Marker>, WireError> {
+    db.run(|s| s.list_all_markers())
+        .await
+        .map_err(|e| e.to_wire())
+}
+
+#[tauri::command]
 pub async fn film_markers_for_player(
     db: State<'_, DbWorker>,
     player_id: String,

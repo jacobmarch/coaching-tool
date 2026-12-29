@@ -76,6 +76,7 @@ pub fn run() {
             commands_film::film_segment_remove,
             commands_film::film_markers_list,
             commands_film::film_markers_for_player,
+            commands_film::film_markers_all,
             commands_film::film_marker_save,
             commands_film::film_marker_delete,
             commands_observations::observation_create,

@@ -54,6 +54,7 @@ export const filmApi = {
     invoke<MapSegment>("film_segment_add", { videoId, mapName, startMs, matchMapId }),
   removeSegment: (id: string) => invoke<void>("film_segment_remove", { id }),
   markers: (videoId: string) => invoke<Marker[]>("film_markers_list", { videoId }),
+  allMarkers: () => invoke<Marker[]>("film_markers_all"),
   markersForPlayer: (playerId: string) => invoke<Marker[]>("film_markers_for_player", { playerId }),
   saveMarker: (input: MarkerInput) => invoke<Marker>("film_marker_save", { input }),
   deleteMarker: (id: string) => invoke<void>("film_marker_delete", { id }),

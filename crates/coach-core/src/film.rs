@@ -382,6 +382,18 @@ impl Store {
         ids.iter().map(|id| self.marker_row(id)).collect()
     }
 
+    /// Every marker in the library, grouped by video and in time order. Used to pick a clip to link.
+    pub fn list_all_markers(&self) -> CoreResult<Vec<Marker>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT k.id FROM film_marker k JOIN film_video v ON v.id = k.video_id
+             ORDER BY v.title, k.video_id, k.at_ms, k.id LIMIT 2000",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        ids.iter().map(|id| self.marker_row(id)).collect()
+    }
+
     /// Every marker that links to a player, across videos. Used to seek from a player profile.
     pub fn markers_for_player(&self, player_id: &str) -> CoreResult<Vec<Marker>> {
         let mut stmt = self.conn().prepare(
