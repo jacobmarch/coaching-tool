@@ -113,3 +113,42 @@ pub struct RosterEntry {
     pub membership: Membership,
     pub player_name: String,
 }
+
+/// What deleting a player would remove. Shown to the coach before they confirm.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerImpact {
+    /// Roster places in any season. They are removed with the player.
+    pub places: i64,
+    /// Scoreboard names saved for the player. They are removed with the player.
+    pub aliases: i64,
+    /// Coaching or match records that use the player. A player with any of these is kept.
+    /// This is the sum of the counts below.
+    pub linked_records: i64,
+    pub observations: i64,
+    pub assessments: i64,
+    pub objectives: i64,
+    pub compositions: i64,
+    pub practice: i64,
+    pub scoreboard_rows: i64,
+}
+
+/// What deleting a season would remove.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonImpact {
+    /// Roster places in the season. They are removed with it. Players stay in the library.
+    pub places: i64,
+}
+
+/// What deleting a team would remove.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamImpact {
+    pub seasons: i64,
+    pub places: i64,
+    /// Match sessions tagged with this team. A team with any is kept.
+    pub sessions: i64,
+    /// Practice plans for this team. A team with any is kept.
+    pub practice_plans: i64,
+}

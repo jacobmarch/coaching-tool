@@ -12,6 +12,8 @@ import {
 } from "../../services/developmentApi";
 import { CATEGORY_LABELS } from "../../services/observationApi";
 import { RecordLink } from "../../ui/blocks";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 import { filmApi } from "../../services/filmApi";
 import { DateField, Select } from "../../ui/controls";
 import { EmptyState } from "../../ui/blocks";
@@ -65,6 +67,18 @@ export function ProfileScreen({
   const [rubric, setRubric] = useState<RubricInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteObservation = (id: string, title: string) =>
+    setConfirmDelete({
+      title: `Delete “${title}”?`,
+      lines: ["The observation, its tags, and its links to attempts and clips go.", "Its clips and attempts stay. This cannot be undone."],
+      blocked: null,
+      confirmLabel: "Delete observation",
+      run: async () => {
+        await deleteApi.observation(id);
+        if (playerId) await load(playerId);
+      },
+    });
 
   useEffect(() => {
     rosterApi.listPlayers().then(setPlayers).catch((e) => setError(errorText(e)));
@@ -102,6 +116,7 @@ export function ProfileScreen({
 
   return (
     <section aria-label="Player profiles" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1000 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <h1 style={{ fontSize: 18, margin: 0 }}>Profiles</h1>
       <div style={{ maxWidth: 280 }}>
         <Field label="Player">
@@ -168,7 +183,8 @@ export function ProfileScreen({
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
                 {profile.observations.map((o) => (
                   <li key={o.id}>
-                    {o.title} <span style={muted}>· {CATEGORY_LABELS[o.category]}{o.needsReview ? " · needs review" : ""}</span>
+                    {o.title} <span style={muted}>· {CATEGORY_LABELS[o.category]}{o.needsReview ? " · needs review" : ""}</span>{" "}
+                    <Button variant="danger" onClick={() => askDeleteObservation(o.id, o.title)}>Delete</Button>
                   </li>
                 ))}
               </ul>
@@ -337,6 +353,18 @@ function ObjectiveList({
   onError: (e: unknown) => void;
 }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeleteObjective = (o: ObjectiveRow) =>
+    setConfirmDelete({
+      title: `Delete “${o.title}”?`,
+      lines: ["The objective, its status history and its markers go.", "Not allowed while a practice plan uses it. This cannot be undone."],
+      blocked: null,
+      confirmLabel: "Delete objective",
+      run: async () => {
+        await deleteApi.objective(o.id);
+        onChanged();
+      },
+    });
   if (objectives.length === 0) return <p style={muted}>No objectives yet.</p>;
 
   const change = async (o: ObjectiveRow, status: "completed" | "reopened") => {
@@ -351,6 +379,7 @@ function ObjectiveList({
 
   return (
     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: "flex", flexDirection: "column", gap: 10 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => onError(m)} />
       {objectives.map((o) => (
         <li key={o.id}>
           <strong>{o.title}</strong> <span style={muted}>· {o.status}{o.dueOn ? ` · review by ${o.dueOn}` : ""}</span>
@@ -380,6 +409,7 @@ function ObjectiveList({
             ) : (
               <Button onClick={() => change(o, "completed")}>Mark complete</Button>
             )}
+            <Button variant="danger" onClick={() => askDeleteObjective(o)}>Delete objective</Button>
           </div>
         </li>
       ))}

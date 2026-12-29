@@ -26,6 +26,8 @@ import {
 import styles from "./PracticeScreen.module.css";
 import { RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 import { Select, DateField } from "../../ui/controls";
 import { EmptyState, PageHeader } from "../../ui/blocks";
 import { formatDate } from "../../ui/format";
@@ -94,6 +96,24 @@ export function PracticeScreen({
   const [newIsTemplate, setNewIsTemplate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [seq, setSeq] = useState(0);
+
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDeletePlan = () => {
+    if (!detail) return;
+    const id = detail.id;
+    setConfirmDelete({
+      title: `Delete ${detail.title}?`,
+      lines: ["Its activities, attendance, goals and follow-ups go with it.", "This cannot be undone."],
+      blocked: null,
+      confirmLabel: "Delete plan",
+      run: async () => {
+        await deleteApi.practicePlan(id);
+        setSelectedId(null);
+        setDetail(null);
+        await loadPlans();
+      },
+    });
+  };
 
   const loadPlans = useCallback(async () => {
     try {
@@ -313,6 +333,7 @@ export function PracticeScreen({
 
   return (
     <div className={styles.screen}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <aside className={styles.side} aria-label="Practice plans">
         <PageHeader title="Practice" subtitle="Plans, templates and what is due." />
         <Button variant="primary" onClick={() => setCreating(true)}>New practice or template</Button>
@@ -433,6 +454,7 @@ export function PracticeScreen({
                 </Select>
               </label>
               <Button onClick={savePlanFields}>Save details</Button>
+              <Button variant="danger" onClick={askDeletePlan}>Delete plan</Button>
               <p className={styles.muted}>
                 Total {formatMinutes(totalMinutes(rows))} · {rows.length} activities · revision {detail.revision}
               </p>

@@ -5,6 +5,8 @@ import { Button } from "../../ui/Button";
 import { AttemptClips } from "./AttemptClips";
 import { Select } from "../../ui/controls";
 import { Dialog } from "../../ui/dialog";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
+import { deleteApi } from "../../services/deleteApi";
 
 type Version = { id: string; versionNo: number; label: string };
 type Scope = "version" | "unassigned" | "all";
@@ -55,6 +57,19 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strategyId, scope, versionId]);
 
+  const [confirmDelete, setConfirmDelete] = useState<PendingDelete | null>(null);
+  const askDelete = (r: AttemptRow) =>
+    setConfirmDelete({
+      title: "Delete this attempt?",
+      lines: ["The attempt and its link to any observation go.", "The observation itself stays. This cannot be undone."],
+      blocked: null,
+      confirmLabel: "Delete attempt",
+      run: async () => {
+        await deleteApi.attempt(r.id);
+        await load();
+      },
+    });
+
   const add = async () => {
     setError(null);
     try {
@@ -83,6 +98,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
 
   return (
     <section aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
+      <ConfirmDelete pending={confirmDelete} onClose={() => setConfirmDelete(null)} onError={(m) => setError(m)} />
       <h2 style={{ fontSize: 15, margin: 0 }}>Attempts</h2>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>Show
@@ -108,6 +124,7 @@ export function AttemptsPanel({ strategyId, versions }: { strategyId: string; ve
             {r.freeLabel ? ` · ${r.freeLabel}` : ""}
             {!r.versionId && <em style={{ color: "#a0a7b4" }}> · unassigned</em>}
             <AttemptClips attemptId={r.id} callOrder={r.callOrder} />
+            <Button variant="danger" onClick={() => askDelete(r)}>Delete attempt</Button>
           </li>
         ))}
       </ul>

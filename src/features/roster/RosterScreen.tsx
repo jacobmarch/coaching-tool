@@ -1,15 +1,30 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { isWireError } from "../../services/strategyApi";
-import { rosterApi, todayIso, type Player, type Role, type RosterEntry, type Season, type Team } from "../../services/rosterApi";
+import { rosterApi, todayIso, type Player, type PlayerImpact, type Role, type RosterEntry, type Season, type Team } from "../../services/rosterApi";
 import { Button } from "../../ui/Button";
 import styles from "./RosterScreen.module.css";
 import { PageHeader } from "../../ui/blocks";
 import { EmptyState, RecordLink } from "../../ui/blocks";
 import { Select, DateField } from "../../ui/controls";
 import { Dialog } from "../../ui/dialog";
+import { ConfirmDelete, type PendingDelete } from "../../ui/ConfirmDelete";
 import { formatDate } from "../../ui/format";
 
 const ROLES: Role[] = ["starter", "substitute", "benched"];
+/** Says what still uses the player, so the coach knows what to open and remove first. */
+function playerBlockedText(name: string, impact: PlayerImpact): string {
+  const parts: [number, string][] = [
+    [impact.observations, "observation"],
+    [impact.assessments, "player assessment"],
+    [impact.objectives, "development objective"],
+    [impact.compositions, "composition slot"],
+    [impact.practice, "practice entry"],
+    [impact.scoreboardRows, "scoreboard row"],
+  ];
+  const used = parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}${n === 1 ? "" : "s"}`);
+  return `${name} is used by ${used.join(", ")}. Open those screens and remove or change them, then delete ${name} here. Keeping the player protects that data.`;
+}
+
 const message = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 
 export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: string) => void) | undefined } = {}) {
@@ -125,6 +140,138 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
     }, "Could not end this place. Check the start date.");
 
   const [dialog, setDialog] = useState<null | "team" | "season" | "player">(null);
+  const [pending, setPending] = useState<PendingDelete | null>(null);
+  const [editPlace, setEditPlace] = useState<RosterEntry | null>(null);
+  const [placeDraft, setPlaceDraft] = useState({ role: "starter" as Role, startOn: todayIso(), endOn: "" });
+  const [editSeason, setEditSeason] = useState(false);
+  const [seasonDraft, setSeasonDraft] = useState({ name: "", startsOn: todayIso() });
+  const [editTeam, setEditTeam] = useState(false);
+  const [teamDraft, setTeamDraft] = useState("");
+
+  const openEditPlace = (entry: RosterEntry) => {
+    setEditPlace(entry);
+    setPlaceDraft({ role: entry.membership.role, startOn: entry.membership.startOn, endOn: entry.membership.endOn ?? "" });
+  };
+
+  const onSavePlace = (e: FormEvent) => {
+    e.preventDefault();
+    if (!editPlace) return;
+    const target = editPlace;
+    setEditPlace(null);
+    void guard(async () => {
+      await rosterApi.updateMembership(target.membership.id, placeDraft.role, placeDraft.startOn, placeDraft.endOn || null);
+      refreshRoster();
+    }, "Could not save this place. Check the dates.");
+  };
+
+  const askDeletePlace = (entry: RosterEntry) =>
+    setPending({
+      title: "Delete this roster place?",
+      lines: [
+        `${entry.playerName} is removed from this season's roster, from ${formatDate(entry.membership.startOn)}.`,
+        "The player stays in your library. To keep the place in history, use End place today instead.",
+        "This cannot be undone.",
+      ],
+      blocked: null,
+      confirmLabel: "Delete place",
+      run: async () => {
+        await rosterApi.deleteMembership(entry.membership.id);
+        refreshRoster();
+      },
+    });
+
+  const askDeletePlayer = (player: Player) =>
+    guard(async () => {
+      const impact = await rosterApi.playerImpact(player.id);
+      setPending({
+        title: `Delete ${player.displayName}?`,
+        lines: [
+          `${impact.places} roster ${impact.places === 1 ? "place" : "places"} will be removed from their history.`,
+          `${impact.aliases} saved scoreboard ${impact.aliases === 1 ? "name" : "names"} will be removed.`,
+          "This cannot be undone.",
+        ],
+        blocked: impact.linkedRecords > 0 ? playerBlockedText(player.displayName, impact) : null,
+        confirmLabel: "Delete player",
+        run: async () => {
+          await rosterApi.deletePlayer(player.id);
+          setHistoryPlayer((cur) => (cur === player.id ? null : cur));
+          await loadPlayers();
+          refreshRoster();
+        },
+      });
+    }, "Could not check this player.");
+
+  const onSaveSeason = (e: FormEvent) => {
+    e.preventDefault();
+    if (!seasonId || !teamId) return;
+    const team = teamId;
+    setEditSeason(false);
+    void guard(async () => {
+      await rosterApi.updateSeason(seasonId, seasonDraft.name, seasonDraft.startsOn);
+      setSeasons(await rosterApi.listSeasons(team));
+    }, "Could not save the season.");
+  };
+
+  const askDeleteSeason = (season: Season) =>
+    guard(async () => {
+      const impact = await rosterApi.seasonImpact(season.id);
+      setPending({
+        title: `Delete ${season.name}?`,
+        lines: [
+          `${impact.places} roster ${impact.places === 1 ? "place" : "places"} in this season will be removed.`,
+          "Players stay in your library and in any other season.",
+          "This cannot be undone.",
+        ],
+        blocked: null,
+        confirmLabel: "Delete season",
+        run: async () => {
+          await rosterApi.deleteSeason(season.id);
+          if (teamId) {
+            const left = await rosterApi.listSeasons(teamId);
+            setSeasons(left);
+            setSeasonId(left[0]?.id ?? null);
+          }
+        },
+      });
+    }, "Could not check this season.");
+
+  const onSaveTeam = (e: FormEvent) => {
+    e.preventDefault();
+    if (!teamId) return;
+    const id = teamId;
+    setEditTeam(false);
+    void guard(async () => {
+      await rosterApi.renameTeam(id, teamDraft);
+      setTeams(await rosterApi.listTeams());
+    }, "Could not rename the team.");
+  };
+
+  const askDeleteTeam = (team: Team) =>
+    guard(async () => {
+      const impact = await rosterApi.teamImpact(team.id);
+      setPending({
+        title: `Delete ${team.name}?`,
+        lines: [
+          `${impact.seasons} ${impact.seasons === 1 ? "season" : "seasons"} and ${impact.places} roster ${impact.places === 1 ? "place" : "places"} will be removed.`,
+          "Players stay in your library.",
+          "This cannot be undone.",
+        ],
+        blocked: impact.sessions + impact.practicePlans > 0
+          ? `${team.name} has ${impact.sessions} match ${impact.sessions === 1 ? "session" : "sessions"} and ${impact.practicePlans} practice ${impact.practicePlans === 1 ? "plan" : "plans"}. Keeping the team protects them.`
+          : null,
+        confirmLabel: "Delete team",
+        run: async () => {
+          await rosterApi.deleteTeam(team.id);
+          const left = await rosterApi.listTeams();
+          setTeams(left);
+          setTeamId(left[0]?.id ?? null);
+        },
+      });
+    }, "Could not check this team.");
+
+  const selectedSeason = seasons.find((s) => s.id === seasonId) ?? null;
+  const selectedTeam = teams.find((t) => t.id === teamId) ?? null;
+
   const [renaming, setRenaming] = useState<Player | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
 
@@ -168,6 +315,8 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
             </Select>
           </label>
           <Button onClick={() => setDialog("team")}>New team</Button>
+          <Button disabled={!selectedTeam} onClick={() => { setTeamDraft(selectedTeam?.name ?? ""); setEditTeam(true); }}>Rename team</Button>
+          <Button variant="danger" disabled={!selectedTeam} onClick={() => { if (selectedTeam) void askDeleteTeam(selectedTeam); }}>Delete team</Button>
           <Dialog open={dialog === "team"} title="New team" onClose={() => setDialog(null)}>
             <form onSubmit={(e) => { setDialog(null); onAddTeam(e); }} className={styles.dialogForm}>
               <label className={styles.field}>
@@ -189,6 +338,8 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
             </Select>
           </label>
           <Button onClick={() => setDialog("season")} disabled={!teamId}>New season</Button>
+          <Button disabled={!selectedSeason} onClick={() => { setSeasonDraft({ name: selectedSeason?.name ?? "", startsOn: selectedSeason?.startsOn ?? todayIso() }); setEditSeason(true); }}>Edit season</Button>
+          <Button variant="danger" disabled={!selectedSeason} onClick={() => { if (selectedSeason) void askDeleteSeason(selectedSeason); }}>Delete season</Button>
           <Dialog open={dialog === "season"} title="New season" onClose={() => setDialog(null)}>
             <form onSubmit={(e) => { setDialog(null); onAddSeason(e); }} className={styles.dialogForm}>
               <label className={styles.field}>
@@ -224,6 +375,8 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                       <RecordLink label="Profile" onOpen={onOpenProfile ? () => onOpenProfile(r.membership.playerId) : undefined} />
                       <Button onClick={() => void onRemove(r)}>End place today</Button>
+                      <Button onClick={() => openEditPlace(r)}>Edit</Button>
+                      <Button variant="danger" onClick={() => askDeletePlace(r)}>Delete place</Button>
                     </div>
                   </td>
                 </tr>
@@ -271,6 +424,7 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
               <span className={styles.playerName}>{p.displayName}</span>
               <Button onClick={() => { setRenaming(p); setRenameDraft(p.displayName); }}>Rename</Button>
               <Button onClick={() => onOpenHistory(p.id)}>History</Button>
+              <Button variant="danger" onClick={() => void askDeletePlayer(p)}>Delete</Button>
             </li>
           ))}
         </ul>
@@ -300,6 +454,51 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
           </ul>
         )}
       </div>
+      <ConfirmDelete pending={pending} onClose={() => setPending(null)} onError={setError} />
+
+      <Dialog open={editPlace !== null} title="Edit roster place" onClose={() => setEditPlace(null)}>
+        <form className={styles.dialogForm} onSubmit={onSavePlace}>
+          <label className={styles.field}>
+            <span>Role</span>
+            <Select value={placeDraft.role} onChange={(e) => setPlaceDraft({ ...placeDraft, role: e.target.value as Role })}>
+              {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+            </Select>
+          </label>
+          <label className={styles.field}>
+            <span>Start date</span>
+            <DateField aria-label="Place start date" value={placeDraft.startOn} onChange={(e) => setPlaceDraft({ ...placeDraft, startOn: e.target.value })} />
+          </label>
+          <label className={styles.field}>
+            <span>End date (leave empty to keep the place open)</span>
+            <DateField aria-label="Place end date" value={placeDraft.endOn} onChange={(e) => setPlaceDraft({ ...placeDraft, endOn: e.target.value })} />
+          </label>
+          <Button type="submit" variant="primary" disabled={!placeDraft.startOn}>Save place</Button>
+        </form>
+      </Dialog>
+
+      <Dialog open={editSeason} title="Edit season" onClose={() => setEditSeason(false)}>
+        <form className={styles.dialogForm} onSubmit={onSaveSeason}>
+          <label className={styles.field}>
+            <span>Season name</span>
+            <input value={seasonDraft.name} onChange={(e) => setSeasonDraft({ ...seasonDraft, name: e.target.value })} />
+          </label>
+          <label className={styles.field}>
+            <span>Start date</span>
+            <DateField aria-label="Season start date" value={seasonDraft.startsOn} onChange={(e) => setSeasonDraft({ ...seasonDraft, startsOn: e.target.value })} />
+          </label>
+          <Button type="submit" variant="primary" disabled={!seasonDraft.name.trim() || !seasonDraft.startsOn}>Save season</Button>
+        </form>
+      </Dialog>
+
+      <Dialog open={editTeam} title="Rename team" onClose={() => setEditTeam(false)}>
+        <form className={styles.dialogForm} onSubmit={onSaveTeam}>
+          <label className={styles.field}>
+            <span>Team name</span>
+            <input value={teamDraft} onChange={(e) => setTeamDraft(e.target.value)} />
+          </label>
+          <Button type="submit" variant="primary" disabled={!teamDraft.trim()}>Save team</Button>
+        </form>
+      </Dialog>
     </section>
   );
 }
