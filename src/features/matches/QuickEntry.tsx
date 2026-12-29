@@ -9,6 +9,7 @@ import { MapAttempts } from "./MapAttempts";
 import type { ClipTarget } from "../../shell/clipJump";
 import { Dialog } from "../../ui/dialog";
 import { Select, DateField } from "../../ui/controls";
+import { formatDate } from "../../ui/format";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -208,10 +209,40 @@ export function QuickEntry({
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
           <strong>Sessions</strong>
-          <Select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>
-            <option value="">Choose a session</option>
-            {sessions.map((s) => <option key={s.id} value={s.id}>{s.playedOn} · {s.name} vs {s.opponent || "?"}</option>)}
-          </Select>
+          {sessions.length === 0 && <p style={{ color: "#a0a7b4", margin: 0 }}>No sessions yet. Use New session to add one.</p>}
+          <ul aria-label="Sessions" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            {sessions.map((s) => {
+              const on = sessionId === s.id;
+              return (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSessionId(s.id)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 2,
+                      padding: "8px 10px",
+                      borderRadius: 6,
+                      border: `1px solid ${on ? "#67a8ff" : "#303641"}`,
+                      background: on ? "#20242c" : "transparent",
+                      color: "#e8eaed",
+                      font: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{s.name} <span style={{ fontWeight: 400, color: "#a0a7b4" }}>vs {s.opponent || "unknown"}</span></span>
+                    <span style={{ fontSize: 12, color: "#a0a7b4" }}>
+                      {formatDate(s.playedOn)} · {s.kind} · {s.maps.length} {s.maps.length === 1 ? "map" : "maps"}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
           {sessionId && (
             <form onSubmit={addMap} style={{ display: "flex", gap: 6 }}>
               <input aria-label="Map name" placeholder="Map name" value={newMap} onChange={(e) => setNewMap(e.target.value)} />

@@ -46,14 +46,14 @@ const SETTINGS_TAB = "settings";
  * Sidebar sections, in the order a coach moves through them: start, record, review, then
  * the reference material and settings. Each screen lives under exactly one section.
  */
+/** Home stands alone at the top. Each group holds one short list; Needs review lives in Film Room, Backup in Settings. */
+const NAV_HOME = { id: HOME_TAB, label: "Home", hint: "Next steps and recent work" };
 const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: string }[] }[] = [
   {
     title: "Record",
     items: [
-      { id: HOME_TAB, label: "Home", hint: "Today and recent work" },
       { id: MATCHES_TAB, label: "Matches", hint: "Results, rounds and attempts" },
-      { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs against notes" },
-      { id: RECONCILE_TAB, label: "Needs review", hint: "Items to check before they count" },
+      { id: FILM_ROOM_TAB, label: "Film Room", hint: "Review VODs, and check items that need review" },
     ],
   },
   {
@@ -68,21 +68,20 @@ const NAV_GROUPS: { title: string; items: { id: string; label: string; hint: str
     title: "Library",
     items: [
       { id: NOTES_TAB, label: "Notes", hint: "Scouting notes and ideas" },
-      { id: COMPS_TAB, label: "Compositions", hint: "Agent comps and imports" },
       { id: ROSTER_TAB, label: "Roster", hint: "Teams, seasons and players" },
     ],
   },
   {
     title: "App",
-    items: [
-      { id: BACKUP_TAB, label: "Backup", hint: "Copies and restore" },
-      { id: SETTINGS_TAB, label: "Settings", hint: "Preferences" },
-    ],
+    items: [{ id: SETTINGS_TAB, label: "Settings", hint: "Preferences, backups and restore" }],
   },
 ];
 const SCREEN_LABEL: Record<string, string> = Object.fromEntries(
-  NAV_GROUPS.flatMap((g) => g.items.map((item) => [item.id, item.label])),
+  [NAV_HOME, ...NAV_GROUPS.flatMap((g) => g.items)].map((item) => [item.id, item.label]),
 );
+SCREEN_LABEL[COMPS_TAB] = "Compositions";
+SCREEN_LABEL[RECONCILE_TAB] = "Needs review";
+SCREEN_LABEL[BACKUP_TAB] = "Backup";
 /** Board tabs use the id `board:<strategy id>`. */
 const BOARD_PREFIX = "board:";
 
@@ -336,6 +335,17 @@ function Workspace() {
             {strategies === null && !listError && <p className={styles.muted}>Loading…</p>}
             {strategies?.length === 0 && <p className={styles.muted}>No strategies yet. Create one to start.</p>}
             <ul className={styles.list}>
+              <li>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === COMPS_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: COMPS_TAB })}
+                >
+                  <span className={styles.itemName}>Compositions</span>
+                  <span className={styles.itemMeta}>Agent comps and imports</span>
+                </button>
+              </li>
               {strategies?.map((s) => (
                 <li key={s.id}>
                   <button
@@ -349,6 +359,20 @@ function Workspace() {
                   </button>
                 </li>
               ))}
+            </ul>
+          </div>
+          <div className={styles.section}>
+            <ul className={styles.list}>
+              <li>
+                <button
+                  type="button"
+                  className={styles.item}
+                  aria-current={tabs.activeId === HOME_TAB ? "true" : undefined}
+                  onClick={() => dispatch({ type: "open", id: HOME_TAB })}
+                >
+                  <span className={styles.itemName}>{NAV_HOME.label}</span>
+                </button>
+              </li>
             </ul>
           </div>
           {NAV_GROUPS.map((group) => (
@@ -485,6 +509,7 @@ function Workspace() {
               onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)}
               initialVideoId={filmVideoId}
               onSelectVideo={setFilmVideoId}
+              onOpenReview={() => dispatch({ type: "open", id: RECONCILE_TAB })}
             />
           ) : tabs.activeId === ROSTER_TAB ? (
             <RosterScreen onOpenProfile={(playerId) => openLinked(PROFILES_TAB, playerId)} />
@@ -521,7 +546,7 @@ function Workspace() {
               }}
             />
           ) : tabs.activeId === SETTINGS_TAB ? (
-            <SettingsScreen />
+            <SettingsScreen onOpenBackup={() => dispatch({ type: "open", id: BACKUP_TAB })} />
           ) : tabs.activeId === RECONCILE_TAB ? (
             <ReconciliationScreen />
           ) : tabs.activeId === BACKUP_TAB ? (

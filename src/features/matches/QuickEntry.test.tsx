@@ -86,7 +86,7 @@ function reply(over: Partial<MapReply["state"]> = {}, extra: Partial<MapReply> =
 async function openMap() {
   render(<QuickEntry />);
   await waitFor(() => expect(api.listSessions).toHaveBeenCalled());
-  await pickOption("Session", "sea_1");
+  fireEvent.click(await screen.findByRole("button", { name: /Scrim/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Map 1: Ascent" }));
   await screen.findByLabelText("Map");
 }

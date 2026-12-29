@@ -33,9 +33,12 @@ export function FilmRoom({
   onOpenProfile,
   initialVideoId,
   onSelectVideo,
+  onOpenReview,
 }: {
   /** A clip the coach opened from an attempt. The matching video is selected and sought to. */
   target?: ClipTarget | null;
+  /** Opens the Needs review list. */
+  onOpenReview?: () => void;
   /** Returns to the tab the coach came from. */
   onReturn?: (() => void) | undefined;
   /** Opens a strategy from a marker. */
@@ -132,7 +135,11 @@ export function FilmRoom({
   return (
     <section aria-label="Film Room" style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, width: 300 }}>
-        <PageHeader title="Film Room" subtitle="Watch a video, mark moments and link them to players and strategies." />
+        <PageHeader
+          title="Film Room"
+          subtitle="Watch a video, mark moments and link them to players and strategies."
+          action={onOpenReview ? <Button onClick={onOpenReview}>Needs review</Button> : undefined}
+        />
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Video address</span>
           <input value={address} onChange={(e) => setAddress(e.target.value)} style={field} />
