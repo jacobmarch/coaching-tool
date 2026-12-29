@@ -6,7 +6,7 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 |---|---|---|---|
 | T00 | review | Lead / root | Workspace, npm lockfile, Cargo.lock, `npm run build` and `cargo build -p coaching-tool` pass. Native window ran under Xvfb for 25 s without crashing and created the workspace database. Clippy `-D warnings` and fmt pass. Windows build not run (Linux container). |
 | T01 | review | Lead / contracts | Typed `StrategyId`, `CoreError` with stable codes, `WireError` (camelCase), `Side`, draft and summary types. Shared-fixture parity test between Rust and TypeScript is **not yet written**; types are mirrored by hand. |
-| T02 | review | Data / storage | `Store`, migration 1, revisions, stale-write rejection, failed-migration rollback, restart on disk. 15 Rust tests in `crates/coach-core`. Draft recovery after an interrupted session is **not yet built**. |
+| T02 | review | Data / storage | `Store`, migration 1, revisions, stale-write rejection, failed-migration rollback, restart on disk. 15 Rust tests in `crates/coach-core`. Strategy draft recovery (`src/services/draftStore.ts`, banner in the editor) is built and was checked natively: typed an edit, force-killed the app, relaunched, recovered, and the text saved at revision 2. |
 | T03 | review (palette and tabs added) | Design / ui and shell | Document tabs with close and neighbour selection, sidebar toggle (Ctrl+B), Ctrl+W, persisted session (open tabs, active tab, sidebar). Inactive documents unmount and flush pending edits. Tab reducer tested (5 tests). Not yet built: inspector, Ctrl+K palette, Ctrl+P, shortcut reference, panel resizing, screenshots at 1920×1080 and 125/150% scaling. Evidence: `docs/evidence/tabs-two-open.png`. |
 | T04 | partial | Media / probes/youtube | URL parser and host allowlist (28 tests). Film Room iframe player and CSP `frame-src` added. Playback unverified: this container cannot reach youtube.com. Sample ID from Google's docs. See `docs/research/youtube-spike.md`. |
 | T05 | partial | Editor / tactical/geometry | `src/features/tactical/geometry.ts`: letterboxing, inverse transforms, zoom at cursor, calibrated distance, round-trip tests at three aspects and four zooms. Board prototype uses it for placement. No zoom or pan in the UI yet. |
@@ -265,11 +265,11 @@ Compared each ticket and brief section against the code and the native checks. "
 | Brief 9, journey 3 | Not verified | Needs playback. Offline import and failure fallback not run natively this session. |
 | Brief 9, journey 4 | Partly met natively | Practice saved, attendance saved (present, late, excused), goal linked, debrief saved and completed, follow-up saved. Reassessment in Profiles not rerun natively. Original lineup and archived revisions checked in core only. |
 | Brief 9, journey 5 | Met natively | Interrupted save and recovery not run (see section 2 row). |
-| Brief 2, resilience (draft recovery) | **Open, data-loss risk** | T02: draft recovery after an interrupted session is not built. |
-| Brief 4, Matches tab state | **Open, data-loss risk (UI)** | Switching tabs forgets the selected session and unsaved scoreboard paste text. Passed to the redesign thread. |
+| Brief 2, resilience (draft recovery) | Met for strategy text | Checked natively after a force-kill. Board edits: 750 ms autosave window, no separate draft. |
+| Brief 4, Matches tab state | Closed in 99916ea (redesign thread) | Switching tabs used to forget the selected session and unsaved scoreboard paste text. |
 | Brief 4, attach picture errors | Fixed in 519dca8 | An unreadable picture file no longer reads as "database not available". |
 | T01 contracts | Partly met | Shared Rust/TypeScript fixture parity test not written. |
-| T02 storage | Partly met | Draft recovery missing (above). |
+| T02 storage | Met for strategies | Strategy draft recovery checked natively (kill mid-edit, recover, saved). Board edits still rely on the 750 ms autosave; the loss window is that delay. |
 | T03 tabs | Partly met | Inspector, Ctrl+K palette, Ctrl+P, shortcut reference, panel resizing not built. |
 | T04 Film Room player | Partly met | Playback unverified in the packaged app. |
 | T05 geometry | Partly met | No zoom or pan in the UI. |
