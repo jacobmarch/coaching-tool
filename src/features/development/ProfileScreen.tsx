@@ -13,6 +13,7 @@ import {
 import { CATEGORY_LABELS } from "../../services/observationApi";
 import { RecordLink } from "../../ui/blocks";
 import { filmApi } from "../../services/filmApi";
+import { Select } from "../../ui/controls";
 
 const fieldStyle = {
   font: "inherit",
@@ -100,12 +101,12 @@ export function ProfileScreen({
       <h1 style={{ fontSize: 18, margin: 0 }}>Profiles</h1>
       <div style={{ maxWidth: 280 }}>
         <Field label="Player">
-          <select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
+          <Select value={playerId} onChange={(e) => choose(e.target.value)} style={fieldStyle}>
             <option value="">Choose a player</option>
             {players.map((p) => (
               <option key={p.id} value={p.id}>{p.displayName}</option>
             ))}
-          </select>
+          </Select>
         </Field>
       </div>
       {players.length === 0 && <p style={muted}>Add players in Roster first.</p>}
@@ -270,15 +271,15 @@ function AssessmentForm({
       <legend style={{ fontSize: 13, padding: "0 4px" }}>New assessment (rubric {rubric.version})</legend>
       <div style={{ maxWidth: 220 }}>
         <Field label="Role">
-          <select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
+          <Select value={role} onChange={(e) => { setRole(e.target.value); setScores({}); }} style={fieldStyle}>
             {rubric.roles.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       {criteria.map((c) => (
         <label key={c} style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <span style={{ minWidth: 220 }}>{c}</span>
-          <select
+          <Select
             value={scores[c] ?? ""}
             onChange={(e) => setScores({ ...scores, [c]: Number(e.target.value) })}
             style={fieldStyle}
@@ -286,7 +287,7 @@ function AssessmentForm({
           >
             <option value="">Not rated</option>
             {rubric.anchors.map((a, i) => <option key={a} value={i + 1}>{i + 1}: {a}</option>)}
-          </select>
+          </Select>
         </label>
       ))}
       <Field label="Rationale">

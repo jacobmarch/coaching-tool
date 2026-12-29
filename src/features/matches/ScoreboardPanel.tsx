@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { scoreboardApi, type BatchRow, type CommitReport, type Conflict, type Field, type PlayerMatch, type Preview, type ResolvedLine, type ScoreLine, type StatView } from "../../services/scoreboardApi";
 import { rosterApi } from "../../services/rosterApi";
+import { Select } from "../../ui/controls";
 
 const FIELD_OPTIONS: { value: Field | ""; label: string }[] = [
   { value: "", label: "ignore column" },
@@ -342,11 +343,11 @@ export function ScoreboardPanel({
               {preview.unmappedHeaders.map((h) => (
                 <label key={h}>
                   {h}{" "}
-                  <select aria-label={`Map column ${h}`} value={overrides[h] ?? ""} onChange={(e) => setMapping(h, e.target.value as Field | "")}>
+                  <Select aria-label={`Map column ${h}`} value={overrides[h] ?? ""} onChange={(e) => setMapping(h, e.target.value as Field | "")}>
                     {FIELD_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               ))}
             </div>
@@ -373,7 +374,7 @@ export function ScoreboardPanel({
                         {m?.status === "matched" && m.via === "name" && <span>{playerName(m.playerId)} (name)</span>}
                         {m?.status === "matched" && m.via === "alias" && <span>{playerName(m.playerId)} (saved name)</span>}
                         {(m?.status === "ambiguous" || m?.status === "unmatched" || !m) && (
-                          <select aria-label={`Player for ${l.player}`} value={choice[i] ?? ""} onChange={(e) => {
+                          <Select aria-label={`Player for ${l.player}`} value={choice[i] ?? ""} onChange={(e) => {
                                 setChoice({ ...choice, [i]: e.target.value });
                                 // A name the coach matches by hand is remembered unless they untick it.
                                 if (e.target.value) setRemember({ ...remember, [i]: true });
@@ -382,7 +383,7 @@ export function ScoreboardPanel({
                             {(m?.status === "ambiguous" ? m.playerIds : players.map((p) => p.id)).map((id) => (
                               <option key={id} value={id}>{playerName(id)}</option>
                             ))}
-                          </select>
+                          </Select>
                         )}
                       </td>
                       <td>

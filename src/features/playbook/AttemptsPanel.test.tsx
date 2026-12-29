@@ -8,6 +8,7 @@ vi.mock("../../services/attemptApi", () => ({
 import { attemptApi } from "../../services/attemptApi";
 import { AttemptsPanel } from "./AttemptsPanel";
 import { describeParts } from "./VersionsPanel";
+import { pickOption } from "../../testing/pickOption";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = attemptApi as unknown as Record<string, any>;
@@ -38,7 +39,7 @@ describe("AttemptsPanel", () => {
 
   it("logs a free-label attempt with no version", async () => {
     render(<AttemptsPanel strategyId="str_x" versions={versions} />);
-    fireEvent.change(screen.getByLabelText("Logged against"), { target: { value: "free" } });
+    await pickOption("Logged against", "free");
     fireEvent.change(screen.getByLabelText("Free label"), { target: { value: "spontaneous" } });
     fireEvent.click(screen.getByRole("button", { name: "Add attempt" }));
     await waitFor(() => expect(api.add).toHaveBeenCalledTimes(1));

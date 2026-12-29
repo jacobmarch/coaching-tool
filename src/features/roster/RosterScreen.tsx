@@ -5,6 +5,7 @@ import { Button } from "../../ui/Button";
 import styles from "./RosterScreen.module.css";
 import { PageHeader } from "../../ui/blocks";
 import { RecordLink } from "../../ui/blocks";
+import { Select, DateField } from "../../ui/controls";
 
 const ROLES: Role[] = ["starter", "substitute", "benched"];
 const message = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
@@ -147,10 +148,10 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
           <h2>Team</h2>
           <label className={styles.field}>
             <span>Team</span>
-            <select value={teamId ?? ""} onChange={(e) => setTeamId(e.target.value || null)}>
+            <Select value={teamId ?? ""} onChange={(e) => setTeamId(e.target.value || null)}>
               {teams.length === 0 && <option value="">No teams yet</option>}
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+            </Select>
           </label>
           <form onSubmit={onAddTeam} className={styles.inline}>
             <input aria-label="New team name" placeholder="New team" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />
@@ -162,14 +163,14 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
           <h2>Season</h2>
           <label className={styles.field}>
             <span>Season</span>
-            <select value={seasonId ?? ""} onChange={(e) => setSeasonId(e.target.value || null)} disabled={!teamId}>
+            <Select value={seasonId ?? ""} onChange={(e) => setSeasonId(e.target.value || null)} disabled={!teamId}>
               {seasons.length === 0 && <option value="">No seasons yet</option>}
               {seasons.map((s) => <option key={s.id} value={s.id}>{s.name} (from {s.startsOn})</option>)}
-            </select>
+            </Select>
           </label>
           <form onSubmit={onAddSeason} className={styles.inline}>
             <input aria-label="New season name" placeholder="Season name" value={newSeason.name} onChange={(e) => setNewSeason({ ...newSeason, name: e.target.value })} />
-            <input aria-label="Season start date" type="date" value={newSeason.startsOn} onChange={(e) => setNewSeason({ ...newSeason, startsOn: e.target.value })} />
+            <DateField aria-label="Season start date" value={newSeason.startsOn} onChange={(e) => setNewSeason({ ...newSeason, startsOn: e.target.value })} />
             <Button type="submit" disabled={!teamId || !newSeason.name.trim()}>Add season</Button>
           </form>
         </div>
@@ -203,10 +204,10 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
           <form onSubmit={onAddPlayer} className={styles.inline}>
             <label className={styles.field}>
               <span>Existing player</span>
-              <select value={addPlayerId} onChange={(e) => setAddPlayerId(e.target.value)}>
+              <Select value={addPlayerId} onChange={(e) => setAddPlayerId(e.target.value)}>
                 <option value="">New player…</option>
                 {available.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
-              </select>
+              </Select>
             </label>
             {!addPlayerId && (
               <label className={styles.field}>
@@ -216,13 +217,13 @@ export function RosterScreen({ onOpenProfile }: { onOpenProfile?: ((playerId: st
             )}
             <label className={styles.field}>
               <span>Role</span>
-              <select value={addRole} onChange={(e) => setAddRole(e.target.value as Role)}>
+              <Select value={addRole} onChange={(e) => setAddRole(e.target.value as Role)}>
                 {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
+              </Select>
             </label>
             <label className={styles.field}>
               <span>Start date</span>
-              <input type="date" value={addStart} onChange={(e) => setAddStart(e.target.value)} />
+              <DateField value={addStart} onChange={(e) => setAddStart(e.target.value)} />
             </label>
             <Button type="submit" variant="primary" disabled={!addPlayerId && !newPlayer.trim()}>Add to roster</Button>
           </form>

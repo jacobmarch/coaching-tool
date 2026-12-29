@@ -26,6 +26,7 @@ import { BackupPanel } from "../features/backup/BackupPanel";
 import { RecoveryScreen } from "../features/backup/RecoveryScreen";
 import { startupApi, type StartupFailure } from "../services/startupApi";
 import styles from "./App.module.css";
+import { Select } from "../ui/controls";
 
 const SESSION_KEY = "coach.session.v1";
 /** Reserved tab ID for the Film Room. Strategy IDs always start with "str_", so no clash. */
@@ -398,13 +399,13 @@ function Workspace() {
             />
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, margin: "6px 0" }}>
               Scope
-              <select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
+              <Select aria-label="Search scope" value={searchScopeValue} onChange={(e) => setSearchScopeValue(e.target.value)}>
                 <option value="all">Everything</option>
                 <option value="personal">Personal library</option>
                 {teams.map((t) => (
                   <option key={t.id} value={`team:${t.id}`}>Team: {t.name}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <ul role="listbox" aria-label="Matches">
               {paletteItems.map((item, i) => (

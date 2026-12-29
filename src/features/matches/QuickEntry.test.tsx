@@ -46,6 +46,7 @@ vi.mock("../../services/rosterApi", () => ({
 
 import { matchApi } from "../../services/matchApi";
 import { QuickEntry, RECORD_GUARD_MS } from "./QuickEntry";
+import { pickOption } from "../../testing/pickOption";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const api = matchApi as unknown as Record<string, any>;
@@ -85,7 +86,7 @@ function reply(over: Partial<MapReply["state"]> = {}, extra: Partial<MapReply> =
 async function openMap() {
   render(<QuickEntry />);
   await waitFor(() => expect(api.listSessions).toHaveBeenCalled());
-  fireEvent.change(await screen.findByLabelText("Session"), { target: { value: "sea_1" } });
+  await pickOption("Session", "sea_1");
   fireEvent.click(await screen.findByRole("button", { name: "Map 1: Ascent" }));
   await screen.findByLabelText("Map");
 }
@@ -198,8 +199,8 @@ describe("QuickEntry", () => {
     api.setRoundDetail.mockResolvedValue({ roundNo: 1, side: "attack", reason: "spike_defused", revision: 4 });
     await openMap();
     fireEvent.click(await screen.findByText(/Round detail \(optional\)/));
-    fireEvent.change(screen.getByLabelText("Side"), { target: { value: "attack" } });
-    fireEvent.change(screen.getByLabelText("Outcome reason"), { target: { value: "spike_defused" } });
+    await pickOption("Side", "attack");
+    await pickOption("Outcome reason", "spike_defused");
     fireEvent.click(screen.getByRole("button", { name: "Save detail" }));
     await waitFor(() => expect(api.setRoundDetail).toHaveBeenCalledTimes(1));
     const [mapId, roundNo, rev, input] = api.setRoundDetail.mock.calls[0];

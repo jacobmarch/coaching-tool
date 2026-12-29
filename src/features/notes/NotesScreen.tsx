@@ -3,6 +3,7 @@ import { notesApi, type NoteRow } from "../../services/notesApi";
 import { parseMarkdown, type Block, type Inline } from "./markdown";
 import { RecordLink } from "../../ui/blocks";
 import { Dialog } from "../../ui/dialog";
+import { Select } from "../../ui/controls";
 
 /** An opponent note with the sections the brief asks for. Plain text, filled in by the coach. */
 export const OPPONENT_TEMPLATE = `# Opponent
@@ -201,10 +202,10 @@ export function NotesScreen({
         </div>
         <Dialog open={creatingNote} title="New note" onClose={() => setCreatingNote(false)}>
         <fieldset style={{ border: "none", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-          <select aria-label="New kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as "note" | "idea" })}>
+          <Select aria-label="New kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as "note" | "idea" })}>
             <option value="note">Note</option>
             <option value="idea">Idea</option>
-          </select>
+          </Select>
           <input aria-label="New title" placeholder="Title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
           <textarea aria-label="New body" rows={3} placeholder="Markdown: # heading, **bold**, - list" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
           <button type="button" onClick={() => setDraft({ ...draft, kind: "note", title: draft.title || "Opponent", body: OPPONENT_TEMPLATE, tags: draft.tags ? `${draft.tags}, opponent` : "opponent" })}>Use opponent template</button>
@@ -245,11 +246,11 @@ export function NotesScreen({
                 />
               ))}
               <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                <select aria-label="Link type" value={linkKind} onChange={(e) => setLinkKind(e.target.value as typeof linkKind)}>
+                <Select aria-label="Link type" value={linkKind} onChange={(e) => setLinkKind(e.target.value as typeof linkKind)}>
                   <option value="strategy">Strategy</option>
                   <option value="player">Player</option>
                   <option value="match_map">Match map</option>
-                </select>
+                </Select>
                 <input aria-label="Link id" placeholder="Record id" value={linkId} onChange={(e) => setLinkId(e.target.value)} />
                 <button type="button" onClick={() => void link()}>Link</button>
               </div>
@@ -258,10 +259,10 @@ export function NotesScreen({
               <div style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}>
                 <strong>Promote to strategy</strong>
                 <input aria-label="Promote map" placeholder="Map" value={promoteMap} onChange={(e) => setPromoteMap(e.target.value)} />
-                <select aria-label="Promote side" value={promoteSide} onChange={(e) => setPromoteSide(e.target.value as "attack" | "defense")}>
+                <Select aria-label="Promote side" value={promoteSide} onChange={(e) => setPromoteSide(e.target.value as "attack" | "defense")}>
                   <option value="attack">Attack</option>
                   <option value="defense">Defense</option>
-                </select>
+                </Select>
                 <button type="button" onClick={() => void promote()} disabled={!promoteMap.trim()}>Promote</button>
               </div>
             )}

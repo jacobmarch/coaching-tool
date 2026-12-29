@@ -11,6 +11,7 @@ import { ObservationForm } from "./ObservationForm";
 import type { ClipTarget } from "../../shell/clipJump";
 import { PageHeader, EmptyState } from "../../ui/blocks";
 import { RecordLink } from "../../ui/blocks";
+import { Select } from "../../ui/controls";
 
 const field = { font: "inherit", padding: 6, background: "#20242c", color: "#e8eaed", border: "1px solid #303641", borderRadius: 6 } as const;
 const muted = { color: "#a0a7b4", fontSize: 12 } as const;
@@ -410,12 +411,12 @@ function VideoDetail({
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Recorded map (optional)</span>
-          <select value={matchMapId} onChange={(e) => setMatchMapId(e.target.value)} style={field}>
+          <Select value={matchMapId} onChange={(e) => setMatchMapId(e.target.value)} style={field}>
             <option value="">Not linked</option>
             {mapOptions.map((o) => (
               <option key={o.id} value={o.id}>{o.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <Button onClick={addSegment}>Add map</Button>
       </div>

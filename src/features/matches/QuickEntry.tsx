@@ -8,6 +8,7 @@ import { PageHeader } from "../../ui/blocks";
 import { MapAttempts } from "./MapAttempts";
 import type { ClipTarget } from "../../shell/clipJump";
 import { Dialog } from "../../ui/dialog";
+import { Select, DateField } from "../../ui/controls";
 
 /** A second record press within this window is ignored. Rounds never end this close together. */
 export const RECORD_GUARD_MS = 400;
@@ -193,13 +194,13 @@ export function QuickEntry({
         <form onSubmit={(e) => { void createSession(e).then(() => setCreatingSession(false)); }} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
           <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
-          <select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
+          <Select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
             <option value="scrim">Scrim</option>
             <option value="official">Official</option>
             <option value="ranked">Ranked</option>
             <option value="other">Other</option>
-          </select>
-          <input aria-label="Date played" type="date" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
+          </Select>
+          <DateField aria-label="Date played" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
           <Button type="submit" disabled={!newSession.name.trim()}>Create session</Button>
         </form>
       </Dialog>
@@ -207,10 +208,10 @@ export function QuickEntry({
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
           <strong>Sessions</strong>
-          <select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>
+          <Select aria-label="Session" value={sessionId ?? ""} onChange={(e) => setSessionId(e.target.value || null)}>
             <option value="">Choose a session</option>
             {sessions.map((s) => <option key={s.id} value={s.id}>{s.playedOn} · {s.name} vs {s.opponent || "?"}</option>)}
-          </select>
+          </Select>
           {sessionId && (
             <form onSubmit={addMap} style={{ display: "flex", gap: 6 }}>
               <input aria-label="Map name" placeholder="Map name" value={newMap} onChange={(e) => setNewMap(e.target.value)} />
@@ -326,111 +327,111 @@ function RoundDetailPanel({
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <label>
             Round{" "}
-            <select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
+            <Select aria-label="Round for detail" value={current ?? ""} onChange={(e) => select(Number(e.target.value))}>
               {rounds.map((n) => (
                 <option key={n} value={n}>{n}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Side{" "}
-            <select aria-label="Side" value={draft.side ?? ""} onChange={(e) => pick("side", e.target.value)}>
+            <Select aria-label="Side" value={draft.side ?? ""} onChange={(e) => pick("side", e.target.value)}>
               <option value="">not recorded</option>
               <option value="attack">Attack</option>
               <option value="defense">Defense</option>
-            </select>
+            </Select>
           </label>
           <label>
             Reason{" "}
-            <select aria-label="Outcome reason" value={draft.reason ?? ""} onChange={(e) => pick("reason", e.target.value)}>
+            <Select aria-label="Outcome reason" value={draft.reason ?? ""} onChange={(e) => pick("reason", e.target.value)}>
               <option value="">not recorded</option>
               {reasons.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Our economy{" "}
-            <select aria-label="Our economy" value={draft.economyOurs ?? ""} onChange={(e) => pick("economyOurs", e.target.value)}>
+            <Select aria-label="Our economy" value={draft.economyOurs ?? ""} onChange={(e) => pick("economyOurs", e.target.value)}>
               <option value="">not recorded</option>
               {economy.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Their economy{" "}
-            <select aria-label="Their economy" value={draft.economyTheirs ?? ""} onChange={(e) => pick("economyTheirs", e.target.value)}>
+            <Select aria-label="Their economy" value={draft.economyTheirs ?? ""} onChange={(e) => pick("economyTheirs", e.target.value)}>
               <option value="">not recorded</option>
               {economy.map((r) => (
                 <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Plant{" "}
-            <select aria-label="Plant" value={draft.plant ?? ""} onChange={(e) => pick("plant", e.target.value)}>
+            <Select aria-label="Plant" value={draft.plant ?? ""} onChange={(e) => pick("plant", e.target.value)}>
               <option value="">not recorded</option>
               <option value="planted">planted</option>
               <option value="not_planted">not planted</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Defuse{" "}
-            <select aria-label="Defuse" value={draft.defuse ?? ""} onChange={(e) => pick("defuse", e.target.value)}>
+            <Select aria-label="Defuse" value={draft.defuse ?? ""} onChange={(e) => pick("defuse", e.target.value)}>
               <option value="">not recorded</option>
               <option value="defused">defused</option>
               <option value="not_defused">not defused</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Opening duel{" "}
-            <select aria-label="Opening duel" value={draft.openingDuel ?? ""} onChange={(e) => pick("openingDuel", e.target.value)}>
+            <Select aria-label="Opening duel" value={draft.openingDuel ?? ""} onChange={(e) => pick("openingDuel", e.target.value)}>
               <option value="">not recorded</option>
               <option value="ours">ours</option>
               <option value="theirs">theirs</option>
               <option value="none">none</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Communication{" "}
-            <select aria-label="Communication" value={draft.communication ?? ""} onChange={(e) => pick("communication", e.target.value)}>
+            <Select aria-label="Communication" value={draft.communication ?? ""} onChange={(e) => pick("communication", e.target.value)}>
               <option value="">not recorded</option>
               <option value="good">good</option>
               <option value="mixed">mixed</option>
               <option value="poor">poor</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Execution{" "}
-            <select aria-label="Execution" value={draft.execution ?? ""} onChange={(e) => pick("execution", e.target.value)}>
+            <Select aria-label="Execution" value={draft.execution ?? ""} onChange={(e) => pick("execution", e.target.value)}>
               <option value="">not recorded</option>
               <option value="clean">clean</option>
               <option value="mistake">mistake</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Our hero{" "}
-            <select aria-label="Our hero" value={draft.heroOurs ?? ""} onChange={(e) => pick("heroOurs", e.target.value)}>
+            <Select aria-label="Our hero" value={draft.heroOurs ?? ""} onChange={(e) => pick("heroOurs", e.target.value)}>
               <option value="">not recorded</option>
               <option value="yes">yes</option>
               <option value="no">no</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
           <label>
             Their hero{" "}
-            <select aria-label="Their hero" value={draft.heroTheirs ?? ""} onChange={(e) => pick("heroTheirs", e.target.value)}>
+            <Select aria-label="Their hero" value={draft.heroTheirs ?? ""} onChange={(e) => pick("heroTheirs", e.target.value)}>
               <option value="">not recorded</option>
               <option value="yes">yes</option>
               <option value="no">no</option>
               <option value="unknown">unknown</option>
-            </select>
+            </Select>
           </label>
         </div>
         <fieldset style={{ border: "1px solid #303641", borderRadius: 6, padding: 8 }}>

@@ -11,6 +11,7 @@ import { Button } from "../../ui/Button";
 import styles from "./StrategyEditor.module.css";
 import { StrategyUsage } from "./StrategyUsage";
 import type { ClipTarget } from "../../shell/clipJump";
+import { Select } from "../../ui/controls";
 
 const AUTOSAVE_IDLE_MS = 750;
 
@@ -249,10 +250,10 @@ export function StrategyEditor({
         </label>
         <label className={styles.field}>
           <span>Side</span>
-          <select value={draft.side} onChange={(e) => update({ side: e.target.value as Side })}>
+          <Select value={draft.side} onChange={(e) => update({ side: e.target.value as Side })}>
             <option value="attack">Attack</option>
             <option value="defense">Defense</option>
-          </select>
+          </Select>
         </label>
       </div>
       <label className={styles.field}>

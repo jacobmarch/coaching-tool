@@ -49,6 +49,7 @@ import { ExportPanel } from "./ExportPanel";
 import { PresentView } from "./PresentView";
 import { useSheetImages } from "./boardImages";
 import { strategyApi } from "../../services/strategyApi";
+import { Select } from "../../ui/controls";
 
 const SAVE_IDLE_MS = 750;
 const SNAP_STEP = 0.025;
@@ -916,7 +917,7 @@ export function BoardView({ strategyId }: { strategyId: string }) {
                     <span style={{ fontSize: 12 }}>{labelOf(doc, track.entityId)}</span>
                     <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
                       <label style={{ fontSize: 12 }}>Starts with
-                        <select aria-label={`${labelOf(doc, track.entityId)} starts with`} disabled={!writable} value={track.sync?.entityId ?? ""}
+                        <Select aria-label={`${labelOf(doc, track.entityId)} starts with`} disabled={!writable} value={track.sync?.entityId ?? ""}
                           onChange={(e) => {
                             const target = e.target.value;
                             const result = target ? setSync(doc, track.entityId, { entityId: target, atMs: track.sync?.atMs ?? 0 }) : setSync(doc, track.entityId, null);
@@ -926,7 +927,7 @@ export function BoardView({ strategyId }: { strategyId: string }) {
                           {keyedTracks.filter((o) => o.entityId !== track.entityId).map((o) => (
                             <option key={o.entityId} value={o.entityId}>{labelOf(doc, o.entityId)}</option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
                       {track.sync && (
                         <label style={{ fontSize: 12 }}>when it reaches ms

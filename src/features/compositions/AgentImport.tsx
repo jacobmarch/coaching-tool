@@ -2,6 +2,7 @@ import { useState } from "react";
 import { compApi } from "../../services/compApi";
 import { isWireError } from "../../services/strategyApi";
 import { Button } from "../../ui/Button";
+import { Select } from "../../ui/controls";
 
 export const AGENT_IMPORT_EXAMPLE = "Name | role | patch | source | confidence";
 
@@ -77,10 +78,10 @@ export function AgentImport({
         {error && <p role="alert" style={{ color: "#ff8a80", margin: 0 }}>{error}</p>}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <label>Fix a name
-            <select aria-label="Agent to rename" value={renameId} onChange={(e) => setRenameId(e.target.value)}>
+            <Select aria-label="Agent to rename" value={renameId} onChange={(e) => setRenameId(e.target.value)}>
               <option value="">Choose an agent</option>
               {agents.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
+            </Select>
           </label>
           <input aria-label="New name" placeholder="Corrected name" value={newName} onChange={(e) => setNewName(e.target.value)} />
           <Button disabled={!renameId || !newName.trim()} onClick={() => void rename()}>Rename</Button>

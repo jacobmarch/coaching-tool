@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { strategyApi, isWireError, type AssetInfo } from "../../services/strategyApi";
 import type { BoardBackground } from "./board";
 import { Button } from "../../ui/Button";
+import { Select } from "../../ui/controls";
 
 /**
  * Chooses the map picture for the board from the pictures attached to this strategy, and loads it
@@ -69,14 +70,14 @@ export function MapPictureControls({
       </span>
       {writable && images.length > 0 && (
         <>
-          <select aria-label="Attached picture" value={choice} onChange={(e) => setChoice(e.target.value)}>
+          <Select aria-label="Attached picture" value={choice} onChange={(e) => setChoice(e.target.value)}>
             <option value="">Choose a picture</option>
             {images.map((img) => (
               <option key={img.id} value={img.sha256}>
                 {img.displayName} ({img.width}×{img.height})
               </option>
             ))}
-          </select>
+          </Select>
           <Button disabled={!choice} onClick={use}>Use as map picture</Button>
           <Button
             disabled={!choice}

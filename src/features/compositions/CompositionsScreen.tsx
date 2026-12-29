@@ -5,6 +5,7 @@ import { compApi, describeWarning, type AbilityChange, type CompKind, type Compo
 import { rosterApi, type Player } from "../../services/rosterApi";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/dialog";
+import { Select } from "../../ui/controls";
 
 const msg = (e: unknown, fallback: string) => (isWireError(e) ? e.message : fallback);
 
@@ -143,13 +144,13 @@ export function CompositionsScreen() {
           <Dialog open={creating} title="New composition" onClose={() => setCreating(false)}>
           <fieldset style={{ border: "none", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
             <input aria-label="Composition name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
+            <Select aria-label="Kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as CompKind })}>
               <option value="primary">Primary</option>
               <option value="alternate">Alternate</option>
-            </select>
-            <select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
+            </Select>
+            <Select aria-label="Patch" value={draft.patchId} onChange={(e) => setDraft({ ...draft, patchId: e.target.value })}>
               {patches.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
+            </Select>
             <Button variant="primary" onClick={() => void create()} disabled={!draft.name.trim() || !draft.patchId}>Create</Button>
           </fieldset>
           </Dialog>
@@ -179,13 +180,13 @@ export function CompositionsScreen() {
                   <tr key={s.slotNo} style={{ borderTop: "1px solid #303641" }}>
                     <td>{s.slotNo}</td>
                     <td>
-                      <select aria-label={`Player for slot ${s.slotNo}`} value={s.playerId ?? ""} onChange={(e) => setSlot(s.slotNo, e.target.value || null, s.agentId)}>
+                      <Select aria-label={`Player for slot ${s.slotNo}`} value={s.playerId ?? ""} onChange={(e) => setSlot(s.slotNo, e.target.value || null, s.agentId)}>
                         <option value="">Unassigned</option>
                         {players.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
-                      </select>
+                      </Select>
                     </td>
                     <td>
-                      <select aria-label={`Agent for slot ${s.slotNo}`} value={s.agentId ?? ""} onChange={(e) => {
+                      <Select aria-label={`Agent for slot ${s.slotNo}`} value={s.agentId ?? ""} onChange={(e) => {
                         const next = e.target.value;
                         if (!next) setSlot(s.slotNo, s.playerId, null);
                         else if (s.agentId) swap(s.slotNo, next);
@@ -193,7 +194,7 @@ export function CompositionsScreen() {
                       }}>
                         <option value="">Unassigned</option>
                         {agents.map(([id, name, role]) => <option key={id} value={id}>{name} ({role})</option>)}
-                      </select>
+                      </Select>
                       <span style={{ color: "#a0a7b4", marginLeft: 6 }}>{agentName(s.agentId)}</span>
                     </td>
                   </tr>
