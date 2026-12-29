@@ -520,6 +520,7 @@ export function ScoreboardPanel({
       {error && <p role="alert" style={{ margin: 0, color: "#f0a5a5", fontSize: 13 }}>{error}</p>}
 
       {stats.length > 0 && (
+        <div style={{ overflowX: "auto", maxWidth: "100%" }}>
         <table aria-label="Stored totals" style={{ fontSize: 13, borderCollapse: "collapse" }}>
           <thead>
             <tr>
@@ -563,6 +564,7 @@ export function ScoreboardPanel({
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {stats.length > 0 && (

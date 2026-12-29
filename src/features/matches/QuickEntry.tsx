@@ -4,7 +4,7 @@ import { matchApi, MISTAKE_TAGS, newOpId, type MapReply, type Outcome, type Roun
 import { Button } from "../../ui/Button";
 import { ScoreboardPanel } from "./ScoreboardPanel";
 import { BacklinksPanel } from "../notes/BacklinksPanel";
-import { PageHeader } from "../../ui/blocks";
+import { Field, PageHeader } from "../../ui/blocks";
 import { MapAttempts } from "./MapAttempts";
 import type { ClipTarget } from "../../shell/clipJump";
 import { Dialog } from "../../ui/dialog";
@@ -321,15 +321,23 @@ export function QuickEntry({
 
       <Dialog open={creatingSession} title="New session" onClose={() => setCreatingSession(false)}>
         <form onSubmit={(e) => { void createSession(e).then(() => setCreatingSession(false)); }} aria-label="New session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
-          <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
-          <Select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
-            <option value="scrim">Scrim</option>
-            <option value="official">Official</option>
-            <option value="ranked">Ranked</option>
-            <option value="other">Other</option>
-          </Select>
-          <DateField aria-label="Date played" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
+          <Field label="Session name">
+            <input aria-label="Session name" placeholder="Name" value={newSession.name} onChange={(e) => setNewSession({ ...newSession, name: e.target.value })} />
+          </Field>
+          <Field label="Opponent">
+            <input aria-label="Opponent" placeholder="Opponent" value={newSession.opponent} onChange={(e) => setNewSession({ ...newSession, opponent: e.target.value })} />
+          </Field>
+          <Field label="Kind">
+            <Select aria-label="Kind" value={newSession.kind} onChange={(e) => setNewSession({ ...newSession, kind: e.target.value as SessionKind })}>
+              <option value="scrim">Scrim</option>
+              <option value="official">Official</option>
+              <option value="ranked">Ranked</option>
+              <option value="other">Other</option>
+            </Select>
+          </Field>
+          <Field label="Date played">
+            <DateField aria-label="Date played" value={newSession.playedOn} onChange={(e) => setNewSession({ ...newSession, playedOn: e.target.value })} />
+          </Field>
           <Button type="submit" disabled={!newSession.name.trim()}>Create session</Button>
         </form>
       </Dialog>
