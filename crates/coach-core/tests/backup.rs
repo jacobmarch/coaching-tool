@@ -194,7 +194,7 @@ fn backup_writes_a_manifest_and_restore_refuses_an_altered_copy() {
 }
 
 #[test]
-fn restore_refuses_a_backup_without_a_manifest_or_with_a_missing_asset() {
+fn restore_accepts_a_backup_without_a_manifest_but_refuses_a_missing_asset() {
     use coach_core::backup::{AssetEntry, Manifest, manifest_path, verify_against_manifest};
 
     let dir = tempfile::tempdir().unwrap();
@@ -204,9 +204,21 @@ fn restore_refuses_a_backup_without_a_manifest_or_with_a_missing_asset() {
         let store = Store::open(&live).unwrap();
         write_backup(&store, &backup).unwrap();
     }
-    // No manifest: refused.
+    // No manifest (an earlier build): accepted after the integrity and schema checks, flagged as
+    // unverified by checksum.
     std::fs::remove_file(manifest_path(&backup)).unwrap();
+    let (_, verified) = stage_restore(&backup, &live).unwrap();
+    assert!(!verified);
+    std::fs::remove_file(dir.path().join("workspace.sqlite3.restore-pending")).unwrap();
+    // A file that fails the integrity check is still refused without a manifest.
+    std::fs::write(&backup, b"not a database").unwrap();
     assert!(stage_restore(&backup, &live).is_err());
+    std::fs::remove_file(&backup).unwrap();
+    {
+        let store = Store::open(&live).unwrap();
+        write_backup(&store, &backup).unwrap();
+    }
+    std::fs::remove_file(manifest_path(&backup)).unwrap();
 
     // A listed asset that is missing: refused, even though the database itself checks out.
     std::fs::remove_file(&backup).unwrap();

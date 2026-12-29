@@ -313,16 +313,22 @@ pub fn verify_file(path: &Path) -> CoreResult<BackupInfo> {
 }
 
 /// Checks `src` and stages it as the pending restore for `live`. The swap happens on next start.
-pub fn stage_restore(src: &Path, live: &Path) -> CoreResult<BackupInfo> {
-    // The manifest check comes first: a missing or altered file is refused before anything is staged.
-    verify_against_manifest(src)?;
+///
+/// A backup with a manifest must pass the manifest check first. A backup without one (made by an
+/// earlier build) is still accepted after the integrity and schema checks; the returned flag is
+/// false in that case, so the caller can warn that its checksums could not be verified.
+pub fn stage_restore(src: &Path, live: &Path) -> CoreResult<(BackupInfo, bool)> {
+    let checksum_verified = manifest_path(src).exists();
+    if checksum_verified {
+        verify_against_manifest(src)?;
+    }
     let info = verify_file(src)?;
     let pending = sidecar(live, PENDING_SUFFIX);
     std::fs::copy(src, &pending).map_err(|_| CoreError::Validation {
         field: "backup",
         reason: "the restore could not be staged".into(),
     })?;
-    Ok(info)
+    Ok((info, checksum_verified))
 }
 
 /// Runs before the database is opened. If a restore is staged, the current database (and its

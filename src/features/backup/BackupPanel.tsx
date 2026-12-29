@@ -45,8 +45,11 @@ export function BackupPanel({ restoreOnly = false }: { restoreOnly?: boolean } =
   const restore = (name: string) =>
     run(async () => {
       if (!window.confirm(`Restore ${name}? Changes made after this backup are lost when you restart.`)) return;
-      await backupApi.stageRestore(name);
-      setStatus(`Restore of ${name} is staged. Close and reopen the app to apply it. Your current data is kept as a .before-restore copy.`);
+      const staged = await backupApi.stageRestore(name);
+      const warning = staged.checksumVerified
+        ? ""
+        : " This backup was made before checksums were recorded, so its contents could not be checked against them. It passed the integrity and schema checks.";
+      setStatus(`Restore of ${name} is staged.${warning} Close and reopen the app to apply it. Your current data is kept as a .before-restore copy.`);
     });
 
   return (

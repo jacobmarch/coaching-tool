@@ -95,10 +95,18 @@ pub async fn backup_list(app: AppHandle) -> R<Vec<BackupEntry>> {
     Ok(out)
 }
 
+/// The staged restore, and whether its checksums were checked against a manifest.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedRestore {
+    pub info: BackupInfo,
+    pub checksum_verified: bool,
+}
+
 /// Stages a restore. The swap happens the next time the app starts, so the open database is
 /// never replaced underneath the running worker.
 #[tauri::command]
-pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<BackupInfo> {
+pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<StagedRestore> {
     if !is_backup_name(&name) {
         return Err(CoreError::Validation {
             field: "backup",
@@ -108,8 +116,9 @@ pub async fn backup_stage_restore(app: AppHandle, name: String) -> R<BackupInfo>
     }
     let src: PathBuf = backup_dir(&app)?.join(&name);
     let live: PathBuf = app_dir(&app)?.join(LIVE_DB);
-    tauri::async_runtime::spawn_blocking(move || stage_restore(&src, &live))
+    let (info, checksum_verified) = tauri::async_runtime::spawn_blocking(move || stage_restore(&src, &live))
         .await
         .map_err(|_| CoreError::Unavailable.to_wire())?
-        .map_err(|e| e.to_wire())
+        .map_err(|e| e.to_wire())?;
+    Ok(StagedRestore { info, checksum_verified })
 }
