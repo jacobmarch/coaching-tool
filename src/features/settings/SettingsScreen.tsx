@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { isWireError } from "../../services/strategyApi";
 import { settingsApi, type AppInfo } from "../../services/settingsApi";
 import { Button } from "../../ui/Button";
+import { UpdatePanel } from "../updates/UpdatePanel";
 
 export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -22,6 +23,7 @@ export function SettingsScreen({ onOpenBackup }: { onOpenBackup?: () => void }) 
           <Button onClick={onOpenBackup}>Open backups and restore</Button>
         </p>
       )}
+      <UpdatePanel />
       {error && <p role="alert" style={{ color: "#ff8a80" }}>{error}</p>}
       {!info && !error && <p style={{ color: "#a0a7b4" }}>Loading…</p>}
       {info && (
