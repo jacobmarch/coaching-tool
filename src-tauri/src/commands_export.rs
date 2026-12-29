@@ -95,12 +95,17 @@ pub async fn export_strategy_json(
 ) -> R<ExportedFile> {
     let id = parse_id(&strategy_id)?;
     let now = now_ms();
+    let assets = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| CoreError::Unavailable.to_wire())?
+        .join("assets");
     let opts = ExportOptions {
         include_private_notes,
     };
     let (stem, text) = db
         .run(move |s| {
-            let value = s.export_strategy(&id, opts, now)?;
+            let value = s.export_strategy_with_pictures(&assets, &id, opts, now)?;
             let stem = value["strategy"]["name"]
                 .as_str()
                 .unwrap_or("strategy")
@@ -151,7 +156,11 @@ pub async fn export_write_png(app: AppHandle, stem: String, bytes: Vec<u8>) -> R
 }
 
 #[tauri::command]
-pub async fn strategy_import_json(db: State<'_, DbWorker>, text: String) -> R<ImportSummary> {
+pub async fn strategy_import_json(
+    app: AppHandle,
+    db: State<'_, DbWorker>,
+    text: String,
+) -> R<ImportSummary> {
     if text.len() > MAX_IMPORT_BYTES {
         return Err(CoreError::Validation {
             field: "file",
@@ -160,7 +169,12 @@ pub async fn strategy_import_json(db: State<'_, DbWorker>, text: String) -> R<Im
         .to_wire());
     }
     let now = now_ms();
-    db.run(move |s| s.import_strategy(&text, now))
+    let assets = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| CoreError::Unavailable.to_wire())?
+        .join("assets");
+    db.run(move |s| s.import_strategy_with_pictures(&assets, &text, now))
         .await
         .map_err(|e| e.to_wire())
 }

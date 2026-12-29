@@ -232,3 +232,24 @@ Base revision for this slice: `cffcdc0` (initial commit). States: queued, ready,
 - Two-point scale: two clicks on the picture, then a distance in metres, stored in `calibration` (D006 fields; `facingDegrees` is 0 because the scale tool does not measure facing). Native check: 10 m over 148 px saved as 0.067568 m per pixel.
 - Not done: lineup images placed on the board; picture bytes in the JSON export and import into another profile; publish check of the background; journeys 1, 2, 4; fresh-profile restore for journey 5; T23; T27.
 
+## Handoff: lineup pictures, picture export and import, publish (2026-12-29)
+
+Commits: `a98e0c7` (map background), `2b6e75a` (two-point scale), `de4a3d3` (lineup pictures), and the commit that adds picture export and import (see `git log`).
+Next migration number: 28. Migration 27 added `strategy_asset`; migration 26 added the source columns for duplicates.
+
+Native checks, passed:
+- Map background (160x80 picture drew at 2:1).
+- Two-point scale (10 m over 148 px saved as 0.067568 m per pixel, and it survived a restart).
+- Lineup pictures placed by click, saved, and drawn above the map after a restart.
+- JSON export carries the pictures, background and calibration.
+- Import into a fresh profile: the strategy, both pictures and the board, with scale, drew correctly.
+- Publish: version 1 holds the background, pictures and calibration in its snapshot.
+
+Unverified or not built:
+- PNG and PDF exports do not draw the map picture or lineup pictures. The export preview shows the placeholder map only.
+- Pictures cannot be moved or resized after placing; they can only be removed and placed again.
+- The scale tool does not measure facing (stored as 0).
+- A picture on a published version is read from the strategy's attachments, not from the version; restore of a version that uses a picture removed later is untested.
+- Windows: the package job builds the app; nothing has been installed or run on Windows.
+- Journeys 1, 2 and 4, the fresh-profile restore for journey 5, T23 and T27 are not done.
+

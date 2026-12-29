@@ -3,6 +3,7 @@
 //! asks for it: private notes are off by default, and players and observations are never included.
 //! Import refuses unknown formats and newer versions instead of guessing.
 
+use base64::Engine;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -84,9 +85,56 @@ impl Store {
         }))
     }
 
+    /// Like `export_strategy`, and also carries the strategy's attached pictures as base64 with
+    /// their checksums, so an import on another profile can rebuild the board's pictures.
+    pub fn export_strategy_with_pictures(
+        &self,
+        assets_dir: &std::path::Path,
+        id: &StrategyId,
+        opts: ExportOptions,
+        now_ms: i64,
+    ) -> CoreResult<Value> {
+        let mut value = self.export_strategy(id, opts, now_ms)?;
+        let mut pictures = Vec::new();
+        for info in self.list_images(id)? {
+            let bytes = self.read_attached_image(assets_dir, id, &info.sha256)?;
+            pictures.push(json!({
+                "sha256": info.sha256,
+                "displayName": info.display_name,
+                "width": info.width,
+                "height": info.height,
+                "dataBase64": base64::engine::general_purpose::STANDARD.encode(bytes),
+            }));
+        }
+        value["pictures"] = Value::Array(pictures);
+        Ok(value)
+    }
+
     /// Reads an export and stores it as a new strategy named "... (imported)". The board is
     /// validated like any saved board. Nothing is linked to the catalog or to existing records.
+    /// An export with pictures needs `import_strategy_with_pictures`.
     pub fn import_strategy(&mut self, raw: &str, now_ms: i64) -> CoreResult<ImportSummary> {
+        self.import_inner(None, raw, now_ms)
+    }
+
+    /// Like `import_strategy`, and stores the export's pictures in `assets_dir`. Every picture is
+    /// checked (checksum, PNG header and size) and every picture the board uses must be present,
+    /// before anything is created.
+    pub fn import_strategy_with_pictures(
+        &mut self,
+        assets_dir: &std::path::Path,
+        raw: &str,
+        now_ms: i64,
+    ) -> CoreResult<ImportSummary> {
+        self.import_inner(Some(assets_dir), raw, now_ms)
+    }
+
+    fn import_inner(
+        &mut self,
+        assets_dir: Option<&std::path::Path>,
+        raw: &str,
+        now_ms: i64,
+    ) -> CoreResult<ImportSummary> {
         if raw.len() > MAX_IMPORT_BYTES {
             return Err(validation("file", "the file is too large to import"));
         }
@@ -125,7 +173,8 @@ impl Store {
                 .unwrap_or_default()
                 .to_owned(),
         };
-        // Check the board before anything is stored, so a refused file leaves no strategy behind.
+        // Check the board and the pictures before anything is stored, so a refused file leaves no
+        // strategy behind.
         let board_text = match value.get("board").filter(|b| !b.is_null()) {
             Some(board) => {
                 let raw_board = serde_json::to_string(board).map_err(|_| CoreError::Unavailable)?;
@@ -134,8 +183,27 @@ impl Store {
             }
             None => None,
         };
+        let pictures = decode_pictures(value.get("pictures"))?;
+        if !pictures.is_empty() && assets_dir.is_none() {
+            return Err(validation("pictures", "this import cannot store pictures"));
+        }
+        if let Some(board) = value.get("board").filter(|b| !b.is_null()) {
+            for sha in board_picture_hashes(board) {
+                if !pictures.iter().any(|(_, _, s)| *s == sha) {
+                    return Err(validation(
+                        "pictures",
+                        "a picture the board uses is missing from the file",
+                    ));
+                }
+            }
+        }
         let strategy = self.create_strategy(draft, now_ms)?;
         let id = strategy.summary.id.clone();
+        if let Some(dir) = assets_dir {
+            for (name, bytes, _) in &pictures {
+                self.attach_image(dir, &id, name, bytes, now_ms)?;
+            }
+        }
 
         let mut board_imported = false;
         let mut abilities = 0;
@@ -186,6 +254,64 @@ fn validation(field: &'static str, reason: &str) -> CoreError {
         field,
         reason: reason.into(),
     }
+}
+
+/// Decodes and checks the pictures in an export: base64, size, checksum, and PNG header.
+fn decode_pictures(raw: Option<&Value>) -> CoreResult<Vec<(String, Vec<u8>, String)>> {
+    use base64::Engine;
+    let Some(list) = raw.filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let list = list
+        .as_array()
+        .ok_or_else(|| validation("pictures", "the pictures list is malformed"))?;
+    let mut out = Vec::new();
+    for item in list {
+        let sha = item
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| validation("pictures", "a picture has no checksum"))?;
+        let name = item
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or("image.png")
+            .to_owned();
+        let encoded = item
+            .get("dataBase64")
+            .and_then(Value::as_str)
+            .ok_or_else(|| validation("pictures", "a picture has no data"))?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| validation("pictures", "a picture is not valid base64"))?;
+        if crate::assets::sha256_hex(&bytes) != sha {
+            return Err(validation(
+                "pictures",
+                "a picture does not match its checksum",
+            ));
+        }
+        crate::ocr::check_png(&bytes)?;
+        out.push((name, bytes, sha.to_owned()));
+    }
+    Ok(out)
+}
+
+/// The picture hashes a board uses: its background and its lineup pictures.
+fn board_picture_hashes(board: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(sha) = board
+        .pointer("/background/assetSha256")
+        .and_then(Value::as_str)
+    {
+        out.push(sha.to_owned());
+    }
+    if let Some(list) = board.get("pictures").and_then(Value::as_array) {
+        for p in list {
+            if let Some(sha) = p.get("assetSha256").and_then(Value::as_str) {
+                out.push(sha.to_owned());
+            }
+        }
+    }
+    out
 }
 
 /// Ability placements on a board, as the manifest lists them. Missing values stay null.
