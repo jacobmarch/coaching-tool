@@ -32,8 +32,8 @@ export function QuickEntry({
   onOpenClip?: ((target: ClipTarget) => void) | undefined;
   /** The map open when the coach last left this screen, so Back restores it. */
   initialMapId?: string | null;
-  /** Tells the shell which map is open. */
-  onSelectMap?: ((mapId: string) => void) | undefined;
+  /** Tells the shell which map is open. Null when the coach closes it or switches session. */
+  onSelectMap?: ((mapId: string | null) => void) | undefined;
 } = {}) {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [mapId, setMapId] = useState<string | null>(null);
@@ -63,28 +63,47 @@ export function QuickEntry({
     void loadSessions();
   }, []);
 
+  // The map id the screen is showing right now. Replies for any other map are dropped,
+  // so a save that finishes after the coach switched maps cannot overwrite the new map's score.
+  const mapIdRef = useRef<string | null>(null);
+
   // Resume: opening a map reads its stored state, so a restart shows the same score.
   const loadMap = async (id: string) => {
     try {
-      setReply(await matchApi.mapState(id));
+      const next = await matchApi.mapState(id);
+      if (mapIdRef.current === id) setReply(next);
     } catch (e: unknown) {
-      setError(msg(e, "Could not open the map."));
+      if (mapIdRef.current === id) setError(msg(e, "Could not open the map."));
     }
   };
   const openMap = async (id: string) => {
+    mapIdRef.current = id;
     setMapId(id);
+    setReply((r) => (r && r.state.mapId === id ? r : null));
     setError(null);
     onSelectMap?.(id);
     await loadMap(id);
   };
-  // Show the session that owns the open map, so Back shows the same session as before.
+  const closeMap = () => {
+    mapIdRef.current = null;
+    setMapId(null);
+    setReply(null);
+    setError(null);
+    onSelectMap?.(null);
+  };
+  // Picking a session shows its maps. If the open map belongs to another session, close it,
+  // so the highlighted map always matches the session the coach is looking at.
+  const chooseSession = (id: string) => {
+    setSessionId(id);
+    const ownsOpenMap = mapId !== null && (sessions.find((s) => s.id === id)?.maps.some(([m]) => m === mapId) ?? false);
+    if (mapId && !ownsOpenMap) closeMap();
+  };
+  // On first load (or after a restart) show the session that owns the open map.
   useEffect(() => {
-    if (!mapId) return;
+    if (!mapId || sessionId) return;
     const owner = sessions.find((s) => s.maps.some(([m]) => m === mapId));
-    if (owner && owner.id !== sessionId) setSessionId(owner.id);
-    // Runs when the session list loads or the map changes; the session choice itself is not a trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, mapId]);
+    if (owner) setSessionId(owner.id);
+  }, [sessions, mapId, sessionId]);
   // Restore the map the coach had open before following a link away and back.
   useEffect(() => {
     if (initialMapId) void openMap(initialMapId);
@@ -92,16 +111,17 @@ export function QuickEntry({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMapId]);
 
-  const run = async (fn: () => Promise<MapReply>) => {
+  const run = async (forMap: string, fn: () => Promise<MapReply>) => {
     if (pendingRef.current) return; // double press while a submission is in flight
     pendingRef.current = true;
     setPending(true);
     setError(null);
     try {
-      setReply(await fn());
+      const next = await fn();
+      if (mapIdRef.current === forMap) setReply(next);
     } catch (e: unknown) {
       setError(msg(e, "That did not save. Nothing changed."));
-      if (mapId) void loadMap(mapId); // reload so the screen shows what is stored; keeps the error
+      if (mapIdRef.current === forMap) void loadMap(forMap); // reload so the screen shows what is stored; keeps the error
     } finally {
       pendingRef.current = false;
       setPending(false);
@@ -124,7 +144,7 @@ export function QuickEntry({
     lastRecordAt.current = Date.now();
     const round = reply.state.nextRound;
     const opId = newOpId();
-    void run(() => matchApi.recordRound(mapId, opId, round, outcome));
+    void run(mapId, () => matchApi.recordRound(mapId, opId, round, outcome));
   };
 
   const correct = (roundNo: number, outcome: Outcome) => {
@@ -132,13 +152,13 @@ export function QuickEntry({
     const rev = reply.revisions.find(([r]) => r === roundNo)?.[1];
     if (rev === undefined) return;
     const opId = newOpId();
-    void run(() => matchApi.correctRound(mapId, opId, roundNo, outcome, rev));
+    void run(mapId, () => matchApi.correctRound(mapId, opId, roundNo, outcome, rev));
   };
 
   const undo = () => {
     if (!mapId || !reply || reply.newestSeq === null) return;
     const seq = reply.newestSeq;
-    void run(() => matchApi.undo(mapId, seq));
+    void run(mapId, () => matchApi.undo(mapId, seq));
   };
 
   // Keyboard: W win, L loss, Ctrl+Z undo. Ignored while typing in a field.
@@ -225,10 +245,7 @@ export function QuickEntry({
         confirmLabel: "Delete session",
         run: async () => {
           await matchApi.deleteSession(s.id);
-          if (mapId && s.maps.some(([m]) => m === mapId)) {
-            setMapId(null);
-            setReply(null);
-          }
+          if (mapId && s.maps.some(([m]) => m === mapId)) closeMap();
           setSessionId(null);
           await loadSessions();
         },
@@ -276,8 +293,7 @@ export function QuickEntry({
         confirmLabel: "Delete map",
         run: async () => {
           await matchApi.deleteMap(id);
-          setMapId(null);
-          setReply(null);
+          closeMap();
           await loadSessions();
         },
       });
@@ -287,7 +303,7 @@ export function QuickEntry({
   };
 
   return (
-    <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 960 }}>
+    <section aria-label="Quick round entry" style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1400 }}>
       <PageHeader
         title="Matches"
         subtitle="Record each round as it happens. Each map keeps its own score."
@@ -342,8 +358,8 @@ export function QuickEntry({
         </form>
       </Dialog>
 
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 260 }}>
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: "0 0 300px", maxWidth: "100%" }}>
           <strong>Sessions</strong>
           {sessions.length === 0 && <p style={{ color: "#a0a7b4", margin: 0 }}>No sessions yet. Use New session to add one.</p>}
           <ul aria-label="Sessions" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
@@ -354,7 +370,7 @@ export function QuickEntry({
                   <button
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setSessionId(s.id)}
+                    onClick={() => chooseSession(s.id)}
                     style={{
                       width: "100%",
                       textAlign: "left",
@@ -392,18 +408,34 @@ export function QuickEntry({
               <Button type="submit" disabled={!newMap.trim()}>Add map</Button>
             </form>
           )}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {sessions.find((s) => s.id === sessionId)?.maps.map(([id, no, name]) => (
-              <Button key={id} onClick={() => void openMap(id)} variant={mapId === id ? "primary" : "secondary"}>Map {no}: {name}</Button>
-            ))}
+          <div aria-label="Maps in this session" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {sessionId && sessions.find((s) => s.id === sessionId)?.maps.length === 0 && (
+              <span style={{ color: "#a0a7b4" }}>No maps yet. Add one above.</span>
+            )}
+            {sessions.find((s) => s.id === sessionId)?.maps.map(([id, no, name]) => {
+              const open = mapId === id;
+              return (
+                <Button
+                  key={id}
+                  aria-pressed={open}
+                  onClick={() => void openMap(id)}
+                  variant={open ? "primary" : "secondary"}
+                  style={{ justifyContent: "flex-start", textAlign: "left" }}
+                >
+                  {open ? "Open · " : ""}Map {no}: {name}
+                </Button>
+              );
+            })}
           </div>
         </div>
-      </div>
 
+        <div style={{ flex: "1 1 520px", minWidth: 0 }}>
+          {!st && <p style={{ color: "#a0a7b4", margin: 0 }}>Pick a map on the left to start tracking. Only one map is open at a time.</p>}
       {st && (
         <div aria-label="Map" style={{ border: "1px solid #303641", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
             <h2 style={{ fontSize: 16, margin: 0 }}>{session?.name ?? "Session"} · {st.mapName}</h2>
+            <Button onClick={closeMap}>Close map</Button>
             <Button onClick={openRenameMap}>Rename map</Button>
             <Button variant="danger" onClick={() => void askDeleteMap()}>Delete map</Button>
             <span aria-live="polite" style={{ fontSize: 28, fontWeight: 600 }}>{st.wins} – {st.losses}</span>
@@ -440,11 +472,13 @@ export function QuickEntry({
           <BacklinksPanel kind="match_map" id={st.mapId} />
           {/* Keyed by map so a paste, preview or grid from one map never carries over to the next. */}
           <ScoreboardPanel key={st.mapId} mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
-          {st.rounds.length > 0 && <RoundDetailPanel mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
+          {st.rounds.length > 0 && <RoundDetailPanel key={`detail-${st.mapId}`} mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
           <MapAttempts mapId={st.mapId} onOpenStrategy={onOpenStrategy} onOpenClip={onOpenClip} />
           <p style={{ margin: 0, fontSize: 12, color: "#a0a7b4" }}>Only the win or loss from our side is needed. Rounds you skip stay unknown and are not counted.</p>
         </div>
       )}
+        </div>
+      </div>
     </section>
   );
 }
