@@ -37,6 +37,8 @@ export function QuickEntry({
 } = {}) {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [mapId, setMapId] = useState<string | null>(null);
+  /** The round whose notes are open. Null means the latest round. */
+  const [noteRound, setNoteRound] = useState<number | null>(null);
   const [reply, setReply] = useState<MapReply | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -79,6 +81,7 @@ export function QuickEntry({
   const openMap = async (id: string) => {
     mapIdRef.current = id;
     setMapId(id);
+    setNoteRound(null);
     setReply((r) => (r && r.state.mapId === id ? r : null));
     setError(null);
     onSelectMap?.(id);
@@ -86,6 +89,7 @@ export function QuickEntry({
   };
   const closeMap = () => {
     mapIdRef.current = null;
+    setNoteRound(null);
     setMapId(null);
     setReply(null);
     setError(null);
@@ -206,6 +210,10 @@ export function QuickEntry({
   };
 
   const st = reply?.state;
+  const latestRound = st && st.rounds.length ? st.rounds[st.rounds.length - 1] : null;
+  const activeEntry = st && noteRound !== null ? st.rounds.find(([n]) => n === noteRound) ?? null : latestRound;
+  const activeRound = activeEntry ? activeEntry[0] : null;
+  const activeOutcome = activeEntry ? activeEntry[1] : null;
   const noted = new Set((reply?.details ?? []).filter((d) => d.note && d.note.trim() !== "").map((d) => d.roundNo));
   const bigRoundButton = { minHeight: 56, minWidth: 180, fontSize: 18, fontWeight: 600 } as const;
   const session = sessions.find((s) => s.maps.some(([id]) => id === mapId));
@@ -457,22 +465,47 @@ export function QuickEntry({
             <Button disabled={pending || !st.canUndo} onClick={undo} aria-keyshortcuts="Control+Z">Undo last (Ctrl+Z)</Button>
           </div>
           <div aria-label="Rounds" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {st.rounds.map(([no, outcome]) => (
-              <button
-                key={no}
-                type="button"
-                disabled={pending}
-                onClick={() => correct(no, outcome === "win" ? "loss" : "win")}
-                title="Click to correct this round"
-                style={{ minWidth: 56, padding: "6px 8px", borderRadius: 6, border: "1px solid #303641", background: outcome === "win" ? "#20324a" : "#3a2326", color: "#e8eaed", cursor: "pointer" }}
-              >
-                {no}: {outcome === "win" ? "W" : "L"}
-                {noted.has(no) && <span aria-label="has note" style={{ marginLeft: 4, color: "#f0c674" }}>●</span>}
-              </button>
-            ))}
+            {st.rounds.map(([no, outcome]) => {
+              const selected = no === activeRound;
+              const hasNote = noted.has(no);
+              return (
+                <button
+                  key={no}
+                  type="button"
+                  aria-pressed={selected}
+                  aria-label={`Round ${no}: ${outcome === "win" ? "won" : "lost"}${hasNote ? ", has notes" : ""}`}
+                  onClick={() => setNoteRound(no)}
+                  title="Click to open this round's notes"
+                  style={{
+                    minWidth: 56,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: selected ? "2px solid #67a8ff" : hasNote ? "2px solid #f0c674" : "1px solid #303641",
+                    background: outcome === "win" ? "#20324a" : "#3a2326",
+                    color: "#e8eaed",
+                    cursor: "pointer",
+                    fontWeight: selected ? 700 : 400,
+                  }}
+                >
+                  {no}: {outcome === "win" ? "W" : "L"}
+                  {hasNote && <span aria-hidden="true" style={{ marginLeft: 4, color: "#f0c674" }}>●</span>}
+                </button>
+              );
+            })}
             {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
           </div>
-          <RoundNotePanel key={`note-${st.mapId}`} mapId={st.mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />
+          {activeRound !== null && activeOutcome !== null && (
+            <RoundNotePanel
+              key={`note-${st.mapId}`}
+              mapId={st.mapId}
+              roundNo={activeRound}
+              outcome={activeOutcome}
+              details={reply.details}
+              disabled={pending}
+              onFlip={() => correct(activeRound, activeOutcome === "win" ? "loss" : "win")}
+              onSaved={() => mapId && void loadMap(mapId)}
+            />
+          )}
           <BacklinksPanel kind="match_map" id={st.mapId} />
           {st.rounds.length > 0 && <RoundDetailPanel key={`detail-${st.mapId}`} mapId={mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />}
           <MapAttempts mapId={st.mapId} onOpenStrategy={onOpenStrategy} onOpenClip={onOpenClip} />
@@ -488,45 +521,49 @@ export function QuickEntry({
 }
 
 /**
- * Notes for one round, always visible under the round strip so a note can be typed right after the round.
- * Saves when the box loses focus or on Ctrl+Enter. Saving sends the round's revision, so a stale note is refused.
+ * Notes for the selected round, shown under the round strip. The round is chosen by clicking it in the strip,
+ * so there is no dropdown. The result button flips W and L for this round.
+ * Saves on blur or Ctrl+Enter, using the round's revision, so a stale note is refused.
  */
 function RoundNotePanel({
   mapId,
+  roundNo,
+  outcome,
   details,
-  rounds,
+  disabled,
+  onFlip,
   onSaved,
 }: {
   mapId: string;
+  roundNo: number;
+  outcome: Outcome;
   details: RoundDetail[];
-  rounds: number[];
+  disabled: boolean;
+  onFlip: () => void;
   onSaved: () => void;
 }) {
-  const latest = rounds[rounds.length - 1] ?? null;
-  const [picked, setPicked] = useState<number | null>(null);
-  const current = picked !== null && rounds.includes(picked) ? picked : latest;
-  const stored = details.find((d) => d.roundNo === current);
+  const stored = details.find((d) => d.roundNo === roundNo);
   const [text, setText] = useState(stored?.note ?? "");
   const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
   const [error, setError] = useState<string | null>(null);
 
-  // Switching round shows that round's note. Saves do not reset the box, so typing is never lost.
+  // Opening another round shows its note. Saves do not reset the box, so typing is never lost.
   useEffect(() => {
     setText(stored?.note ?? "");
     setStatus("");
     setError(null);
     // Keyed on the round and map only; the stored note changes after each save and must not overwrite typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, mapId]);
+  }, [roundNo, mapId]);
 
   const save = async () => {
-    if (!stored || current === null) return;
+    if (!stored) return;
     const next = text.trim() === "" ? null : text;
     if ((stored.note ?? null) === next) return;
     setStatus("saving");
     setError(null);
     try {
-      await matchApi.setRoundDetail(mapId, current, stored.revision, { ...toInput(stored), note: next });
+      await matchApi.setRoundDetail(mapId, roundNo, stored.revision, { ...toInput(stored), note: next });
       setStatus("saved");
       onSaved();
     } catch (e: unknown) {
@@ -535,15 +572,13 @@ function RoundNotePanel({
     }
   };
 
+  const flipLabel = outcome === "win" ? "Change to loss" : "Change to win";
+
   return (
     <div aria-label="Round notes" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <strong>Note for round</strong>
-        <Select aria-label="Round for note" value={current ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
-          {rounds.map((n) => (
-            <option key={n} value={n}>{n}</option>
-          ))}
-        </Select>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <strong>Round {roundNo}: {outcome === "win" ? "won" : "lost"}</strong>
+        <Button disabled={disabled} onClick={onFlip} aria-label={`${flipLabel} for round ${roundNo}`}>{flipLabel}</Button>
         <span aria-live="polite" style={{ fontSize: 12, color: "#a0a7b4" }}>
           {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : status === "error" ? "Not saved" : ""}
         </span>
