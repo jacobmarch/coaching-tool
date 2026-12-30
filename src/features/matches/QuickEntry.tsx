@@ -206,6 +206,8 @@ export function QuickEntry({
   };
 
   const st = reply?.state;
+  const noted = new Set((reply?.details ?? []).filter((d) => d.note && d.note.trim() !== "").map((d) => d.roundNo));
+  const bigRoundButton = { minHeight: 56, minWidth: 180, fontSize: 18, fontWeight: 600 } as const;
   const session = sessions.find((s) => s.maps.some(([id]) => id === mapId));
   const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
 
@@ -450,8 +452,8 @@ export function QuickEntry({
             </label>
           </div>
           <div style={{ display: "flex", gap: 10 }}>
-            <Button variant="primary" disabled={pending} onClick={() => record("win")} aria-keyshortcuts="W">Win round (W)</Button>
-            <Button disabled={pending} onClick={() => record("loss")} aria-keyshortcuts="L">Lose round (L)</Button>
+            <Button variant="primary" disabled={pending} onClick={() => record("win")} aria-keyshortcuts="W" style={bigRoundButton}>Win round (W)</Button>
+            <Button disabled={pending} onClick={() => record("loss")} aria-keyshortcuts="L" style={bigRoundButton}>Lose round (L)</Button>
             <Button disabled={pending || !st.canUndo} onClick={undo} aria-keyshortcuts="Control+Z">Undo last (Ctrl+Z)</Button>
           </div>
           <div aria-label="Rounds" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -465,10 +467,12 @@ export function QuickEntry({
                 style={{ minWidth: 56, padding: "6px 8px", borderRadius: 6, border: "1px solid #303641", background: outcome === "win" ? "#20324a" : "#3a2326", color: "#e8eaed", cursor: "pointer" }}
               >
                 {no}: {outcome === "win" ? "W" : "L"}
+                {noted.has(no) && <span aria-label="has note" style={{ marginLeft: 4, color: "#f0c674" }}>●</span>}
               </button>
             ))}
             {st.rounds.length === 0 && <span style={{ color: "#a0a7b4" }}>No rounds yet. Press W or L after each round.</span>}
           </div>
+          <RoundNotePanel key={`note-${st.mapId}`} mapId={st.mapId} details={reply.details} rounds={st.rounds.map(([n]) => n)} onSaved={() => mapId && void loadMap(mapId)} />
           <BacklinksPanel kind="match_map" id={st.mapId} />
           {/* Keyed by map so a paste, preview or grid from one map never carries over to the next. */}
           <ScoreboardPanel key={st.mapId} mapId={st.mapId} recorded={[st.wins, st.losses]} completed={st.completed} onChanged={() => void openMap(st.mapId)} />
@@ -480,6 +484,88 @@ export function QuickEntry({
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Notes for one round, always visible under the round strip so a note can be typed right after the round.
+ * Saves when the box loses focus or on Ctrl+Enter. Saving sends the round's revision, so a stale note is refused.
+ */
+function RoundNotePanel({
+  mapId,
+  details,
+  rounds,
+  onSaved,
+}: {
+  mapId: string;
+  details: RoundDetail[];
+  rounds: number[];
+  onSaved: () => void;
+}) {
+  const latest = rounds[rounds.length - 1] ?? null;
+  const [picked, setPicked] = useState<number | null>(null);
+  const current = picked !== null && rounds.includes(picked) ? picked : latest;
+  const stored = details.find((d) => d.roundNo === current);
+  const [text, setText] = useState(stored?.note ?? "");
+  const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const [error, setError] = useState<string | null>(null);
+
+  // Switching round shows that round's note. Saves do not reset the box, so typing is never lost.
+  useEffect(() => {
+    setText(stored?.note ?? "");
+    setStatus("");
+    setError(null);
+    // Keyed on the round and map only; the stored note changes after each save and must not overwrite typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, mapId]);
+
+  const save = async () => {
+    if (!stored || current === null) return;
+    const next = text.trim() === "" ? null : text;
+    if ((stored.note ?? null) === next) return;
+    setStatus("saving");
+    setError(null);
+    try {
+      await matchApi.setRoundDetail(mapId, current, stored.revision, { ...toInput(stored), note: next });
+      setStatus("saved");
+      onSaved();
+    } catch (e: unknown) {
+      setStatus("error");
+      setError(msg(e, "The note did not save. Your text is still here."));
+    }
+  };
+
+  return (
+    <div aria-label="Round notes" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <strong>Note for round</strong>
+        <Select aria-label="Round for note" value={current ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
+          {rounds.map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </Select>
+        <span aria-live="polite" style={{ fontSize: 12, color: "#a0a7b4" }}>
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : status === "error" ? "Not saved" : ""}
+        </span>
+      </div>
+      <textarea
+        aria-label="Note for round"
+        rows={2}
+        maxLength={2000}
+        disabled={!stored}
+        placeholder="What happened in this round? Ctrl+Enter or click away to save."
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setStatus("");
+        }}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.blur();
+        }}
+      />
+      {error && <p role="alert" style={{ color: "#f0a5a5", margin: 0 }}>{error}</p>}
+    </div>
   );
 }
 
@@ -655,10 +741,6 @@ function RoundDetailPanel({
             ))}
           </div>
         </fieldset>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={{ color: "#a0a7b4" }}>Note (optional, up to 2000 characters)</span>
-          <textarea aria-label="Round note" rows={2} maxLength={2000} value={draft.note ?? ""} onChange={(e) => setDraft({ ...draft, note: e.target.value === "" ? null : e.target.value })} />
-        </label>
         <div>
           <button type="button" onClick={() => void save()} disabled={current === null}>Save detail</button>
         </div>
