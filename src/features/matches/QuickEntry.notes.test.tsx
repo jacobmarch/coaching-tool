@@ -60,3 +60,61 @@ describe("QuickEntry round notes", () => {
     expect(api.setRoundDetail).not.toHaveBeenCalled();
   });
 });
+
+describe("QuickEntry round selection on a long map", () => {
+  const rounds: [number, "win" | "loss"][] = Array.from({ length: 25 }, (_, i) => [i + 1, i % 2 === 0 ? "win" : "loss"]);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listSessions.mockResolvedValue([sessionOne]);
+    api.mapState.mockResolvedValue({
+      state: { mapId: "map_1", mapNo: 1, mapName: "Ascent", overtime: false, overtimeRevision: 1, completed: false, wins: 13, losses: 12, nextRound: 26, rounds, canUndo: true },
+      newestSeq: 25,
+      revisions: rounds.map(([n]) => [n, 1]),
+      details: rounds.map(([n]) => detail(n, 7, n === 3 ? "Early mid" : null)),
+    } satisfies MapReply);
+    api.setRoundDetail.mockResolvedValue(detail(20, 8, "Late B push"));
+    api.correctRound.mockResolvedValue({ state: { mapId: "map_1", mapNo: 1, mapName: "Ascent", overtime: false, overtimeRevision: 1, completed: false, wins: 13, losses: 12, nextRound: 26, rounds, canUndo: true }, newestSeq: 26, revisions: rounds.map(([n]) => [n, 2]), details: rounds.map(([n]) => detail(n, 7, n === 3 ? "Early mid" : null)) } satisfies MapReply);
+  });
+  afterEach(() => cleanup());
+
+  async function openLong() {
+    render(<QuickEntry />);
+    fireEvent.click(await screen.findByRole("button", { name: /Alpha/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map 1: Ascent/ }));
+    await screen.findByLabelText("Rounds");
+  }
+
+  it("opens the latest round's notes by default and highlights rounds that have notes", async () => {
+    await openLong();
+    expect(screen.getByLabelText("Round notes").textContent).toContain("Round 25: won");
+    expect(screen.getByRole("button", { name: /Round 3: won, has notes/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Round 25: won/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("clicking a round opens its notes without changing its result", async () => {
+    await openLong();
+    fireEvent.click(screen.getByRole("button", { name: /Round 3: won, has notes/ }));
+    expect(screen.getByLabelText("Round notes").textContent).toContain("Round 3: won");
+    expect((screen.getByLabelText("Note for round") as HTMLTextAreaElement).value).toBe("Early mid");
+    expect(api.correctRound).not.toHaveBeenCalled();
+  });
+
+  it("saves a note for a round far down the list", async () => {
+    await openLong();
+    fireEvent.click(screen.getByRole("button", { name: /Round 20: lost/ }));
+    const box = screen.getByLabelText("Note for round");
+    fireEvent.change(box, { target: { value: "Late B push" } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(api.setRoundDetail).toHaveBeenCalledTimes(1));
+    expect(api.setRoundDetail.mock.calls[0].slice(0, 3)).toEqual(["map_1", 20, 7]);
+  });
+
+  it("flips the selected round's result from the notes panel", async () => {
+    await openLong();
+    fireEvent.click(screen.getByRole("button", { name: /Round 4: lost/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change to win for round 4" }));
+    await waitFor(() => expect(api.correctRound).toHaveBeenCalledTimes(1));
+    const call = api.correctRound.mock.calls[0];
+    expect([call[0], call[2], call[3]]).toEqual(["map_1", 4, "win"]);
+  });
+});

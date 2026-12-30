@@ -175,7 +175,9 @@ describe("QuickEntry", () => {
     api.mapState.mockResolvedValue(reply({ wins: 1, nextRound: 2, rounds: [[1, "win"]] }, { newestSeq: 7, revisions: [[1, 3]] }));
     api.correctRound.mockResolvedValue(reply({ losses: 1, nextRound: 2, rounds: [[1, "loss"]] }));
     await openMap();
-    fireEvent.click(await screen.findByRole("button", { name: /1: W/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Round 1: won/ }));
+    expect(api.correctRound).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Change to loss for round 1" }));
     await waitFor(() => expect(api.correctRound).toHaveBeenCalledTimes(1));
     const [mapId, , roundNo, outcome, rev] = api.correctRound.mock.calls[0];
     expect([mapId, roundNo, outcome, rev]).toEqual(["map_1", 1, "loss", 3]);
