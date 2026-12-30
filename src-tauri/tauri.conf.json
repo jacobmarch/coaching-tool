@@ -41,7 +41,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM0MTJBOUMyNzhGMDI0NkMKUldSc0pQQjR3cWtTeERYd05mVEZBQ0ZHU2V4TEg2MEtSM20zNkVLTjNLU1d1SDhSUHNCTld1WTUK",
       "endpoints": [
         "https://github.com/jacobmarch/coaching-tool/releases/latest/download/latest.json"
       ],
