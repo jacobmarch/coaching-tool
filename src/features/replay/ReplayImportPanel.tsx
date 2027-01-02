@@ -5,6 +5,7 @@ import type { Outcome, SessionKind } from "../../services/matchApi";
 import { buildImportDraft, defaultPlayedOn, deathMarkersAt, plantsInOrder, positionsAt, roundWindows, type ImportProblem, type ReplayPreview } from "./model";
 import { commitReplayScoreboard, saveReplayImport, saveReplayPlayback, type SaveResult } from "./saveImport";
 import { scoreLinesFromReplay } from "./model";
+import { mapArtFor, toImageFraction } from "./minimap";
 import { scoreboardApi, type PlayerMatch } from "../../services/scoreboardApi";
 import { replayApi, type ReplayListRow, type ReplayTeam, type SavedReplay } from "../../services/replayApi";
 
@@ -106,6 +107,16 @@ export function ReplayImportPanel() {
   }, [playing, speed, preview]);
   const frame = preview ? positionsAt(preview, playMs) : {};
   const bounds = useMemo(() => trackBounds(preview), [preview]);
+  const art = mapArtFor(mapName);
+  // With map art, positions go through the API's conversion onto a 0..100 picture. Without it, they
+  // are scaled to the walked area.
+  const toView = (x: number, y: number): { x: number; y: number } => {
+    if (art) {
+      const f = toImageFraction(art, x, y);
+      return { x: f.u * 100, y: f.v * 100 };
+    }
+    return { x: scale(x, bounds.minX, bounds.maxX), y: scale(y, bounds.minY, bounds.maxY) };
+  };
   const trails = useMemo(() => {
     if (!preview) return [];
     // Cut a trail where time jumps (a gap of more than 1.5 s), where it crosses a round start, or where
@@ -127,13 +138,14 @@ export function ReplayImportPanel() {
             Math.hypot(s.x - prev.x, s.y - prev.y) > span * 0.15 ||
             roundStarts.some((r) => prev !== null && r > prev.timeMs && r <= s.timeMs));
         if (breaks) flush();
-        current.push(`${scale(s.x, bounds.minX, bounds.maxX).toFixed(2)},${scale(s.y, bounds.minY, bounds.maxY).toFixed(2)}`);
+        const p = toView(s.x, s.y);
+        current.push(`${p.x.toFixed(2)},${p.y.toFixed(2)}`);
         prev = { timeMs: s.timeMs, x: s.x, y: s.y };
       }
       flush();
     }
     return out;
-  }, [preview, bounds]);
+  }, [preview, bounds, art]);
 
   async function choose() {
     const picked = await replayApi.pickFile();
@@ -400,7 +412,7 @@ export function ReplayImportPanel() {
       {preview && (
         <>
           <h3>Map playback</h3>
-          <p>Positions are raw game coordinates, not calibrated to a map image.</p>
+          <p>{art ? `Map picture: ${mapName}. Positions use the published map conversion.` : "No map picture for this map yet. Positions are shown on the walked area."}</p>
           <input
             type="range"
             aria-label="Replay time"
@@ -433,7 +445,8 @@ export function ReplayImportPanel() {
           </div>
           <p>{(playMs / 1000).toFixed(1)} s, {Object.keys(frame).length} players visible</p>
           <svg viewBox="0 0 100 100" width={360} height={360} role="img" aria-label="Player positions" style={{ background: "#0c0e12", border: "1px solid #2a2f3a", borderRadius: 6 }}>
-            {/* Background layer: every recorded position as a faint trail. No map art or calibration. */}
+            {art && <image href={art.imageUrl} x={0} y={0} width={100} height={100} preserveAspectRatio="none" />}
+            {/* Background layer: every recorded position as a faint trail. */}
             <g opacity={0.18} fill="none" stroke="#8a93a6" strokeWidth={0.4}>
               {trails.map((t) => (
                 <polyline key={t.key} points={t.points} />
@@ -442,15 +455,14 @@ export function ReplayImportPanel() {
             {/* Deaths so far, at the victim's last known position. */}
             {deathMarkersAt(preview, playMs).map((d, i) => (
               <g key={`death-${i}`} stroke="#ff5b5b" strokeWidth={0.8}>
-                <line x1={scale(d.x, bounds.minX, bounds.maxX) - 1.5} y1={scale(d.y, bounds.minY, bounds.maxY) - 1.5} x2={scale(d.x, bounds.minX, bounds.maxX) + 1.5} y2={scale(d.y, bounds.minY, bounds.maxY) + 1.5} />
-                <line x1={scale(d.x, bounds.minX, bounds.maxX) + 1.5} y1={scale(d.y, bounds.minY, bounds.maxY) - 1.5} x2={scale(d.x, bounds.minX, bounds.maxX) - 1.5} y2={scale(d.y, bounds.minY, bounds.maxY) + 1.5} />
+                <line x1={toView(d.x, d.y).x - 1.5} y1={toView(d.x, d.y).y - 1.5} x2={toView(d.x, d.y).x + 1.5} y2={toView(d.x, d.y).y + 1.5} />
+                <line x1={toView(d.x, d.y).x + 1.5} y1={toView(d.x, d.y).y - 1.5} x2={toView(d.x, d.y).x - 1.5} y2={toView(d.x, d.y).y + 1.5} />
               </g>
             ))}
             {/* Players now. Colour and label come from the team and agent the person picks. */}
             {Object.entries(frame).map(([guid, s]) => {
               const g = Number(guid);
-              const cx = scale(s.x, bounds.minX, bounds.maxX);
-              const cy = scale(s.y, bounds.minY, bounds.maxY);
+              const { x: cx, y: cy } = toView(s.x, s.y);
               const team: ReplayTeam | "" = teams[g] ?? "";
               const fill = team === "A" ? "#5b9bff" : team === "B" ? "#ffb25b" : "#e8eaed";
               return (

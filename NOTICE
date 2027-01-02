@@ -2,3 +2,7 @@ This product includes vrfkit (https://github.com/LRAFam/vrfkit), pinned to commi
 fb63d5442f94f45d2afaf7c6373153384ca82b8c (tag v0.7.0), licensed under the Apache License, Version 2.0.
 Copyright 2026 vrfkit contributors. It is used to read VALORANT replay (.vrf) files on this PC.
 vrfkit is not affiliated with, endorsed by, or approved by Riot Games.
+
+Map pictures in public/maps are minimap images from the valorant-api.com maps endpoint (displayIcon),
+with the conversion values from the same endpoint. They are VALORANT art owned by Riot Games, used
+only as the map picture in the replay playback. Riot Games does not endorse this app.
