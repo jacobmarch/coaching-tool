@@ -47,3 +47,15 @@ Still unanswered (blocks any adapter):
 4. Whether bundling Apache-2.0 code needs a NOTICE entry in this repo (it would).
 
 Status stays **blocked on 1 and 2**. Nothing here is built. Next step: Jacob confirms the approach and supplies one `.vrf` file from his PC, with its Valorant patch version if he knows it.
+
+## Prototype result 2027-01-02: one sample replay, vrfkit v0.7.0
+
+Run outside the repo on one 12 MB file supplied by Jacob (not committed, not copied into the repo). Build from vrfkit tag v0.7.0, `cargo build --release -p vrfkit --locked`.
+
+- Header: replay version 5.3.2, branch `++Ares-Core+release-11.11`, which is inside vrfkit's tested 11.06 to 11.11 range. Map from the manifest: Ascent. Duration 383 s.
+- `validate`: PASS, no skipped ReplayData bits and no diagnostic events. Type overlay decoded 160,111 of 185,827 rows offered (86.2% typed).
+- Export tables: 10 players (subject UUID and character NetGUID). Movement: 442,255 rows across 20 character GUIDs, and all 10 manifest characters have rows. The other 10 are not yet explained.
+- Events: 5 round starts, 33 character deaths (killer and victim character GUIDs), 3 spike plants, 4 ultimate uses, 1 team switch. No round-end or winner event appeared in the export, so round results would need another source.
+- The `gameplay_events` example failed with `Consumer(PhaseIdentity)` on this file. The CLI export worked, so the phase helper is not usable as-is here.
+
+Still open: the match date, round winners, whether the 10 unmatched character GUIDs are something we can ignore, and Riot's terms question. Nothing is shipped.
