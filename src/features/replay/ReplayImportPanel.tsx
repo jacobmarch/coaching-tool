@@ -88,12 +88,31 @@ export function ReplayImportPanel() {
   const bounds = useMemo(() => trackBounds(preview), [preview]);
   const trails = useMemo(() => {
     if (!preview) return [];
-    return Object.entries(preview.tracks).map(([key, track]) => ({
-      key,
-      points: track
-        .map((s) => `${scale(s.x, bounds.minX, bounds.maxX).toFixed(2)},${scale(s.y, bounds.minY, bounds.maxY).toFixed(2)}`)
-        .join(" "),
-    }));
+    // Cut a trail where time jumps (a gap of more than 1.5 s), where it crosses a round start, or where
+    // the position jumps far in one step (a respawn or teleport). Otherwise straight lines cross the map.
+    const roundStarts = preview.roundStartsMs;
+    const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) || 1;
+    const out: { key: string; points: string }[] = [];
+    for (const [key, track] of Object.entries(preview.tracks)) {
+      let current: string[] = [];
+      let prev: { timeMs: number; x: number; y: number } | null = null;
+      const flush = () => {
+        if (current.length > 1) out.push({ key: `${key}-${out.length}`, points: current.join(" ") });
+        current = [];
+      };
+      for (const s of track) {
+        const breaks =
+          prev !== null &&
+          (s.timeMs - prev.timeMs > 1500 ||
+            Math.hypot(s.x - prev.x, s.y - prev.y) > span * 0.15 ||
+            roundStarts.some((r) => r > prev.timeMs && r <= s.timeMs));
+        if (breaks) flush();
+        current.push(`${scale(s.x, bounds.minX, bounds.maxX).toFixed(2)},${scale(s.y, bounds.minY, bounds.maxY).toFixed(2)}`);
+        prev = { timeMs: s.timeMs, x: s.x, y: s.y };
+      }
+      flush();
+    }
+    return out;
   }, [preview, bounds]);
 
   async function choose() {
