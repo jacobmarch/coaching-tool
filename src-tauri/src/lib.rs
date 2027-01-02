@@ -22,8 +22,8 @@ mod commands_scoreboard_ocr;
 mod commands_search;
 mod commands_settings;
 mod commands_startup;
-mod replay_import;
 mod ocr_engine;
+mod replay_import;
 mod worker;
 
 use std::path::PathBuf;
@@ -244,7 +244,9 @@ pub fn run() {
 /// Reads a replay file for the import preview. Read-only; the UI saves confirmed rounds separately.
 #[tauri::command]
 async fn replay_preview(path: String) -> Result<replay_import::ReplayPreviewWire, String> {
-    tauri::async_runtime::spawn_blocking(move || replay_import::read_preview(std::path::Path::new(&path)))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        replay_import::read_preview(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

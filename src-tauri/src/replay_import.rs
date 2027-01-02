@@ -7,8 +7,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use serde::Serialize;
-use vrfkit::gameplay::{GameplayKind, native_event};
 use vrfkit::ReplayEvent;
+use vrfkit::gameplay::{GameplayKind, native_event};
 
 /// One movement sample per character every 250 ms is enough for map playback.
 const SAMPLE_MS: u32 = 250;
@@ -78,7 +78,11 @@ pub fn read_preview(path: &Path) -> Result<ReplayPreviewWire, String> {
     let mut players: Vec<PreviewPlayer> = collected
         .tracks
         .keys()
-        .map(|guid| PreviewPlayer { subject: None, character_guid: *guid, name: None })
+        .map(|guid| PreviewPlayer {
+            subject: None,
+            character_guid: *guid,
+            name: None,
+        })
         .collect();
     players.sort_by_key(|p| p.character_guid);
     Ok(ReplayPreviewWire {
@@ -110,12 +114,15 @@ fn collect(path: &Path) -> Result<Collected, String> {
                         continue;
                     }
                     out.last_bucket.insert(m.character_net_guid, bucket);
-                    out.tracks.entry(m.character_net_guid).or_default().push(PreviewSample {
-                        time_ms: m.time_ms,
-                        x: m.pos_x,
-                        y: m.pos_y,
-                        yaw: m.yaw,
-                    });
+                    out.tracks
+                        .entry(m.character_net_guid)
+                        .or_default()
+                        .push(PreviewSample {
+                            time_ms: m.time_ms,
+                            x: m.pos_x,
+                            y: m.pos_y,
+                            yaw: m.yaw,
+                        });
                 }
                 Ok::<(), vrfkit::gameplay::GameplayError>(())
             }
@@ -124,11 +131,13 @@ fn collect(path: &Path) -> Result<Collected, String> {
                     let time_ms = ev.time_ms();
                     match ev.kind {
                         GameplayKind::RoundStarted { .. } => out.round_starts_ms.push(time_ms),
-                        GameplayKind::CharacterDeath { killer, victim } => out.deaths.push(PreviewDeath {
-                            time_ms,
-                            killer_guid: killer.net_guid,
-                            victim_guid: victim.net_guid,
-                        }),
+                        GameplayKind::CharacterDeath { killer, victim } => {
+                            out.deaths.push(PreviewDeath {
+                                time_ms,
+                                killer_guid: killer.net_guid,
+                                victim_guid: victim.net_guid,
+                            })
+                        }
                         GameplayKind::SpikePlanted => out.plants_ms.push(time_ms),
                         _ => {}
                     }
