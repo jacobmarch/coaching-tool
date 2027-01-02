@@ -16,6 +16,7 @@ mod commands_match;
 mod commands_notes;
 mod commands_observations;
 mod commands_practice;
+mod commands_replay;
 mod commands_roster;
 mod commands_scoreboard;
 mod commands_scoreboard_ocr;
@@ -114,6 +115,9 @@ pub fn run() {
             commands_development::objective_link_clip,
             replay_preview,
             replay_pick_file,
+            commands_replay::replay_save,
+            commands_replay::replay_load,
+            commands_replay::replay_list,
             commands_film::film_videos_list,
             commands_film::film_video_add,
             commands_film::film_video_rename,

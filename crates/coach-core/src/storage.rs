@@ -686,6 +686,31 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE strategy ADD COLUMN archived_at_ms INTEGER;
         "#,
     },
+    Migration {
+        version: 29,
+        sql: r#"
+        -- Playback kept with a match map, so a saved match plays back after its .vrf file is moved or
+        -- deleted. payload_json holds the downsampled samples, deaths and plants as the reader gave them.
+        -- Additive only: no existing table changes. Deleting the map or its session removes this row.
+        CREATE TABLE replay_import (
+            map_id       TEXT PRIMARY KEY NOT NULL REFERENCES match_map (id) ON DELETE CASCADE,
+            source_name  TEXT NOT NULL,
+            replay_build TEXT,
+            duration_ms  INTEGER NOT NULL CHECK (duration_ms >= 0),
+            payload_json TEXT NOT NULL,
+            saved_at_ms  INTEGER NOT NULL
+        ) STRICT;
+        -- The person picked for each replay character, with the agent and team they played.
+        CREATE TABLE replay_player (
+            map_id         TEXT NOT NULL REFERENCES match_map (id) ON DELETE CASCADE,
+            character_guid INTEGER NOT NULL CHECK (character_guid >= 0),
+            name           TEXT,
+            agent          TEXT,
+            team           TEXT CHECK (team IN ('A', 'B')),
+            PRIMARY KEY (map_id, character_guid)
+        ) STRICT;
+        "#,
+    },
 ];
 
 impl Store {

@@ -26,6 +26,7 @@ pub mod ocr;
 pub mod picture;
 pub mod practice;
 mod record_delete;
+pub mod replay;
 pub mod roster;
 mod roster_storage;
 pub mod round_detail;

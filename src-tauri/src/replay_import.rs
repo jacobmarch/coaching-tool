@@ -205,6 +205,48 @@ mod sample_tests {
         );
         let guids: Vec<u32> = preview.players.iter().map(|p| p.character_guid).collect();
         eprintln!("SAMPLE real_guids={guids:?}");
+        // Size of what gets saved with the match, for the storage estimate.
+        let saved = coach_core::replay::ReplayData {
+            source_name: preview.source_name.clone(),
+            replay_build: preview.replay_build.clone(),
+            duration_ms: preview.duration_ms,
+            round_starts_ms: preview.round_starts_ms.clone(),
+            deaths: preview
+                .deaths
+                .iter()
+                .map(|d| coach_core::replay::ReplayDeath {
+                    time_ms: d.time_ms,
+                    killer_guid: d.killer_guid,
+                    victim_guid: d.victim_guid,
+                })
+                .collect(),
+            plants_ms: preview.plants_ms.clone(),
+            tracks: preview
+                .tracks
+                .iter()
+                .map(|(guid, samples)| {
+                    (
+                        guid.parse::<u32>().unwrap(),
+                        samples
+                            .iter()
+                            .map(|s| coach_core::replay::ReplaySample {
+                                time_ms: s.time_ms,
+                                x: s.x,
+                                y: s.y,
+                                yaw: s.yaw,
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
+        };
+        let bytes = serde_json::to_string(&saved).unwrap().len();
+        let samples: usize = saved.tracks.values().map(Vec::len).sum();
+        eprintln!(
+            "SAMPLE saved_bytes={bytes} samples={samples} duration_ms={} bytes_per_replay_second={:.1}",
+            saved.duration_ms,
+            bytes as f64 / (saved.duration_ms as f64 / 1000.0)
+        );
         let kills: u32 = preview.deaths.len() as u32;
         eprintln!(
             "SAMPLE death_events={kills} map={:?} build={:?}",
