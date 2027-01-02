@@ -195,6 +195,7 @@ export function ReplayImportPanel() {
         players: saved.players.map((p) => ({ subject: null, characterGuid: p.characterGuid, name: p.name })),
       });
       setOpenedRow(row);
+      setMapName(row.mapName);
       setPath(saved.data.sourceName);
       setPlayMs(0);
       setPlaying(false);
