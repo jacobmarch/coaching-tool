@@ -113,6 +113,7 @@ pub fn run() {
             commands_development::objective_status,
             commands_development::objective_link_clip,
             replay_preview,
+            replay_pick_file,
             commands_film::film_videos_list,
             commands_film::film_video_add,
             commands_film::film_video_rename,
@@ -246,6 +247,24 @@ pub fn run() {
 async fn replay_preview(path: String) -> Result<replay_import::ReplayPreviewWire, String> {
     tauri::async_runtime::spawn_blocking(move || {
         replay_import::read_preview(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens the system file picker for a replay. Returns the chosen path, or null if cancelled.
+#[tauri::command]
+async fn replay_pick_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .add_filter("VALORANT replay", &["vrf"])
+            .blocking_pick_file();
+        Ok(picked
+            .and_then(|f| f.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned()))
     })
     .await
     .map_err(|e| e.to_string())?

@@ -1,6 +1,6 @@
 // Replay import: read a .vrf, check the rounds, then save the confirmed match. Nothing is saved
 // until every round has an outcome and the person presses Save.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Outcome, SessionKind } from "../../services/matchApi";
 import { buildImportDraft, defaultPlayedOn, positionsAt, roundWindows, type ImportProblem, type ReplayPreview } from "./model";
@@ -41,6 +41,9 @@ function scale(v: number, min: number, max: number): number {
   return max === min ? 50 : 5 + ((v - min) / (max - min)) * 90;
 }
 
+const field = { display: "flex", flexDirection: "column" as const, gap: 4, marginBottom: 10, maxWidth: 360 };
+const row = { display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" as const };
+
 export function ReplayImportPanel() {
   const [path, setPath] = useState("");
   const [preview, setPreview] = useState<ReplayPreview | null>(null);
@@ -53,6 +56,8 @@ export function ReplayImportPanel() {
   const [mapName, setMapName] = useState("");
   const [outcomes, setOutcomes] = useState<Record<number, Outcome | null>>({});
   const [playMs, setPlayMs] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [problems, setProblems] = useState<ImportProblem[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
   const [names, setNames] = useState<Record<number, string>>({});
@@ -60,8 +65,29 @@ export function ReplayImportPanel() {
   const [playerIds, setPlayerIds] = useState<Record<number, string | undefined>>({});
 
   const windows = useMemo(() => (preview ? roundWindows(preview) : []), [preview]);
+
+  // Plays the replay at the chosen speed. Stops at the end.
+  useEffect(() => {
+    if (!playing || !preview) return;
+    const id = window.setInterval(() => {
+      setPlayMs((t) => {
+        const next = t + 100 * speed;
+        if (next >= preview.durationMs) {
+          setPlaying(false);
+          return preview.durationMs;
+        }
+        return next;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [playing, speed, preview]);
   const frame = preview ? positionsAt(preview, playMs) : {};
   const bounds = useMemo(() => trackBounds(preview), [preview]);
+
+  async function choose() {
+    const picked = await invoke<string | null>("replay_pick_file");
+    if (picked) setPath(picked);
+  }
 
   async function read() {
     setReading(true);
@@ -121,27 +147,27 @@ export function ReplayImportPanel() {
     <section aria-label="Replay import">
       <h2>Import a replay</h2>
       <p>Replays stay on this PC. Read one, check the rounds, then save.</p>
-      <label>
-        Replay file path
-        <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\path\to\replay.vrf" />
-      </label>
-      <button type="button" onClick={read} disabled={reading || !path.trim()}>
-        {reading ? "Reading..." : "Read replay"}
-      </button>
+      <div style={row}>
+        <span>{path || "No replay chosen"}</span>
+        <button type="button" onClick={choose} disabled={reading}>Choose replay</button>
+        <button type="button" onClick={read} disabled={reading || !path.trim()}>
+          {reading ? "Reading..." : "Read replay"}
+        </button>
+      </div>
       {readError && <p role="alert">{readError}</p>}
 
       {preview && (
         <>
           <h3>Match details</h3>
-          <label>
+          <label style={field}>
             Session name
             <input value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
           </label>
-          <label>
+          <label style={field}>
             Opponent
             <input value={opponent} onChange={(e) => setOpponent(e.target.value)} />
           </label>
-          <label>
+          <label style={field}>
             Kind
             <select value={kind} onChange={(e) => setKind(e.target.value as SessionKind)}>
               <option value="scrim">Scrim</option>
@@ -150,11 +176,11 @@ export function ReplayImportPanel() {
               <option value="other">Other</option>
             </select>
           </label>
-          <label>
+          <label style={field}>
             Date played (defaults to today)
             <input type="date" value={playedOn} onChange={(e) => setPlayedOn(e.target.value)} />
           </label>
-          <label>
+          <label style={field}>
             Map
             <input value={mapName} onChange={(e) => setMapName(e.target.value)} placeholder="Not in the replay yet" />
           </label>
@@ -209,6 +235,23 @@ export function ReplayImportPanel() {
             value={playMs}
             onChange={(e) => setPlayMs(Number(e.target.value))}
           />
+          <div style={row}>
+            <button type="button" onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button>
+            <label style={{ ...field, marginBottom: 0 }}>
+              Speed
+              <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+                <option value={0.5}>0.5x</option>
+                <option value={1}>1x</option>
+                <option value={2}>2x</option>
+                <option value={4}>4x</option>
+              </select>
+            </label>
+            {windows.map((w) => (
+              <button key={w.roundNo} type="button" onClick={() => { setPlayMs(w.startMs); setPlaying(false); }}>
+                Round {w.roundNo}
+              </button>
+            ))}
+          </div>
           <p>{(playMs / 1000).toFixed(1)} s, {Object.keys(frame).length} players visible</p>
           <svg viewBox="0 0 100 100" width={300} height={300} role="img" aria-label="Player positions">
             {Object.entries(frame).map(([guid, s]) => (

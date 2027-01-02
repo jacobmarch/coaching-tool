@@ -18,6 +18,7 @@ export async function saveReplayImport(draft: ImportDraft): Promise<SaveResult> 
     await matchApi.recordRound(mapId, newOpId(), round.roundNo, round.outcome);
     roundsRecorded += 1;
   }
+  window.dispatchEvent(new Event("match-sessions-changed"));
   return { sessionId, mapId, roundsRecorded };
 }
 
