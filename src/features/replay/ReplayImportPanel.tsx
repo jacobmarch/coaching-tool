@@ -1,12 +1,12 @@
 // Replay import: read a .vrf, check the rounds, then save the confirmed match. Nothing is saved
 // until every round has an outcome and the person presses Save.
 import { useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import type { Outcome, SessionKind } from "../../services/matchApi";
 import { buildImportDraft, defaultPlayedOn, deathMarkersAt, plantsInOrder, positionsAt, roundWindows, type ImportProblem, type ReplayPreview } from "./model";
-import { commitReplayScoreboard, saveReplayImport } from "./saveImport";
+import { commitReplayScoreboard, saveReplayImport, saveReplayPlayback, type SaveResult } from "./saveImport";
 import { scoreLinesFromReplay } from "./model";
 import { scoreboardApi, type PlayerMatch } from "../../services/scoreboardApi";
+import { replayApi, type ReplayListRow, type ReplayTeam, type SavedReplay } from "../../services/replayApi";
 
 const PROBLEM_TEXT: Record<ImportProblem, string> = {
   name_required: "Give the session a name.",
@@ -66,6 +66,26 @@ export function ReplayImportPanel() {
   const [teams, setTeams] = useState<Record<number, "A" | "B" | "">>({});
   const [matches, setMatches] = useState<Record<number, PlayerMatch | undefined>>({});
   const [playerIds, setPlayerIds] = useState<Record<number, string | undefined>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedRows, setSavedRows] = useState<ReplayListRow[]>([]);
+  // Set when a saved match is open. The form is then read-only and only playback is shown.
+  const [openedRow, setOpenedRow] = useState<ReplayListRow | null>(null);
+
+  async function loadSavedList() {
+    try {
+      setSavedRows(await replayApi.list());
+    } catch (error) {
+      setSaveError(`Could not list saved replays: ${String(error)}`);
+    }
+  }
+
+  // Saved replays are listed on open, and again when a match is saved from anywhere in the app.
+  useEffect(() => {
+    void loadSavedList();
+    const onChanged = () => void loadSavedList();
+    window.addEventListener("match-sessions-changed", onChanged);
+    return () => window.removeEventListener("match-sessions-changed", onChanged);
+  }, []);
 
   const windows = useMemo(() => (preview ? roundWindows(preview) : []), [preview]);
 
@@ -116,7 +136,7 @@ export function ReplayImportPanel() {
   }, [preview, bounds]);
 
   async function choose() {
-    const picked = await invoke<string | null>("replay_pick_file");
+    const picked = await replayApi.pickFile();
     if (picked) setPath(picked);
   }
 
@@ -124,18 +144,65 @@ export function ReplayImportPanel() {
     setReading(true);
     setReadError(null);
     setSaved(null);
+    setSaveError(null);
+    setOpenedRow(null);
     try {
-      const result = await invoke<ReplayPreview>("replay_preview", { path: path.trim() });
+      const result = await replayApi.preview(path.trim());
       setPreview(result);
       setMapName(result.mapName ?? "");
       setPlayMs(0);
       setOutcomes({});
+      setPlaying(false);
+      setNames({});
+      setAgents({});
+      setTeams({});
+      setMatches({});
+      setPlayerIds({});
     } catch (error) {
       setPreview(null);
       setReadError(String(error));
     } finally {
       setReading(false);
     }
+  }
+
+  /** Shows a saved match: its playback, players, agents and teams. Nothing is changed here. */
+  async function openSaved(row: ReplayListRow) {
+    setSaveError(null);
+    setSaved(null);
+    setReadError(null);
+    try {
+      const saved: SavedReplay | null = await replayApi.load(row.mapId);
+      if (!saved) {
+        setSaveError("This match has no saved replay.");
+        return;
+      }
+      setPreview({
+        ...saved.data,
+        mapName: row.mapName,
+        players: saved.players.map((p) => ({ subject: null, characterGuid: p.characterGuid, name: p.name })),
+      });
+      setOpenedRow(row);
+      setPath(saved.data.sourceName);
+      setPlayMs(0);
+      setPlaying(false);
+      setOutcomes({});
+      setNames(Object.fromEntries(saved.players.map((p) => [p.characterGuid, p.name ?? ""])));
+      setAgents(Object.fromEntries(saved.players.map((p) => [p.characterGuid, p.agent ?? ""])));
+      setTeams(Object.fromEntries(saved.players.map((p) => [p.characterGuid, p.team ?? ""])) as Record<number, ReplayTeam | "">);
+      setMatches({});
+      setPlayerIds({});
+    } catch (error) {
+      setSaveError(`Could not open the saved replay: ${String(error)}`);
+    }
+  }
+
+  function closeSaved() {
+    setOpenedRow(null);
+    setPreview(null);
+    setPath("");
+    setPlaying(false);
+    setPlayMs(0);
   }
 
   async function matchPlayers() {
@@ -163,31 +230,74 @@ export function ReplayImportPanel() {
       return;
     }
     setProblems([]);
-    const done = await saveReplayImport(result.draft);
+    setSaveError(null);
+    let done: SaveResult;
+    try {
+      done = await saveReplayImport(result.draft);
+    } catch (error) {
+      setSaveError(`Could not save the match: ${String(error)}`);
+      return;
+    }
+    try {
+      await saveReplayPlayback(done.mapId, preview, { names, agents, teams });
+    } catch (error) {
+      setSaveError(`The rounds were saved, but the playback and players were not: ${String(error)}`);
+      void loadSavedList();
+      return;
+    }
     const rows = scoreLinesFromReplay(preview, names);
     const allMatched = rows.length > 0 && rows.every((r) => playerIds[r.guid]);
     if (allMatched) {
       const report = await commitReplayScoreboard(done.mapId, rows, playerIds);
-      setSaved(`Saved ${done.roundsRecorded} rounds and ${report.added + report.updated} player lines to matches.`);
+      setSaved(`Saved ${done.roundsRecorded} rounds, the playback and the players to matches, and ${report.added + report.updated} player lines.`);
     } else {
-      setSaved(`Saved ${done.roundsRecorded} rounds to matches. Player stats were not saved: match every named player to the roster first.`);
+      setSaved(`Saved ${done.roundsRecorded} rounds, the playback and the players to matches. Player stats were not saved: match every named player to the roster first.`);
     }
+    void loadSavedList();
   }
 
   return (
     <section aria-label="Replay import">
       <h2>Import a replay</h2>
-      <p>Replays stay on this PC. Read one, check the rounds, then save.</p>
-      <div style={row}>
-        <span>{path || "No replay chosen"}</span>
-        <button type="button" onClick={choose} disabled={reading}>Choose replay</button>
-        <button type="button" onClick={read} disabled={reading || !path.trim()}>
-          {reading ? "Reading..." : "Read replay"}
-        </button>
-      </div>
+      <p>Replays stay on this PC. Read one, check the rounds, then save. The playback is saved with the match, so it still opens after the replay file is moved or deleted.</p>
+      {savedRows.length > 0 && (
+        <>
+          <h3>Saved replays</h3>
+          <ul>
+            {savedRows.map((r) => (
+              <li key={r.mapId}>
+                <button
+                  type="button"
+                  aria-label={`Open saved replay ${r.sessionName}, ${r.mapName}`}
+                  onClick={() => void openSaved(r)}
+                >
+                  Open
+                </button>{" "}
+                {r.playedOn} · {r.sessionName} vs {r.opponent} · {r.mapName} ({r.sourceName})
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {openedRow && (
+        <div style={row}>
+          <strong>Saved match: {openedRow.sessionName}, {openedRow.mapName}</strong>
+          <button type="button" onClick={closeSaved}>Close saved match</button>
+        </div>
+      )}
+      {!openedRow && (
+        <div style={row}>
+          <span>{path || "No replay chosen"}</span>
+          <button type="button" onClick={choose} disabled={reading}>Choose replay</button>
+          <button type="button" onClick={read} disabled={reading || !path.trim()}>
+            {reading ? "Reading..." : "Read replay"}
+          </button>
+        </div>
+      )}
       {readError && <p role="alert">{readError}</p>}
+      {saveError && <p role="alert">{saveError}</p>}
 
-      {preview && (
+      {preview && !openedRow && (
         <>
           <h3>Match details</h3>
           <label style={field}>
@@ -270,7 +380,25 @@ export function ReplayImportPanel() {
             ))}
           </ul>
           <button type="button" onClick={matchPlayers}>Match to roster</button>
+        </>
+      )}
 
+      {preview && openedRow && (
+        <>
+          <h3>Players</h3>
+          <ul>
+            {preview.players.map((p) => (
+              <li key={p.characterGuid}>
+                Character {p.characterGuid}: {names[p.characterGuid] || "no name"}, {agents[p.characterGuid] || "no agent"},{" "}
+                {teams[p.characterGuid] ? `Team ${teams[p.characterGuid]}` : "team not set"}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {preview && (
+        <>
           <h3>Map playback</h3>
           <p>Positions are raw game coordinates, not calibrated to a map image.</p>
           <input
@@ -323,7 +451,8 @@ export function ReplayImportPanel() {
               const g = Number(guid);
               const cx = scale(s.x, bounds.minX, bounds.maxX);
               const cy = scale(s.y, bounds.minY, bounds.maxY);
-              const fill = teams[g] === "A" ? "#5b9bff" : teams[g] === "B" ? "#ffb25b" : "#e8eaed";
+              const team: ReplayTeam | "" = teams[g] ?? "";
+              const fill = team === "A" ? "#5b9bff" : team === "B" ? "#ffb25b" : "#e8eaed";
               return (
                 <g key={guid}>
                   <circle cx={cx} cy={cy} r={1.6} fill={fill} />
@@ -333,7 +462,7 @@ export function ReplayImportPanel() {
             })}
           </svg>
 
-          <button type="button" onClick={save}>Save match</button>
+          {!openedRow && <button type="button" onClick={save}>Save match</button>}
           {problems.map((p) => (
             <p role="alert" key={p}>{PROBLEM_TEXT[p]}</p>
           ))}

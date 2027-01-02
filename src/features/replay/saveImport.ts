@@ -1,7 +1,9 @@
-// Saves a confirmed replay draft through the existing match commands, one round at a time.
+// Saves a confirmed replay draft through the existing match commands, one round at a time, then
+// keeps the playback and the picked players with the match.
 import { matchApi, newOpId } from "../../services/matchApi";
 import { scoreboardApi } from "../../services/scoreboardApi";
-import type { ImportDraft } from "./model";
+import { replayApi, type ReplayPayload, type ReplayTeam } from "../../services/replayApi";
+import type { ImportDraft, ReplayPreview } from "./model";
 
 export interface SaveResult {
   sessionId: string;
@@ -20,6 +22,44 @@ export async function saveReplayImport(draft: ImportDraft): Promise<SaveResult> 
   }
   window.dispatchEvent(new Event("match-sessions-changed"));
   return { sessionId, mapId, roundsRecorded };
+}
+
+/** What the person typed for each replay character. Blank text and "not set" are saved as nothing. */
+export interface ReplayPicks {
+  names: Record<number, string | undefined>;
+  agents: Record<number, string | undefined>;
+  teams: Record<number, ReplayTeam | "" | undefined>;
+}
+
+function text(value: string | undefined): string | null {
+  const trimmed = (value ?? "").trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+/** The replay data without the player list and map name, which are saved separately. */
+export function payloadOf(preview: ReplayPreview): ReplayPayload {
+  return {
+    sourceName: preview.sourceName,
+    replayBuild: preview.replayBuild,
+    durationMs: preview.durationMs,
+    roundStartsMs: preview.roundStartsMs,
+    deaths: preview.deaths,
+    plantsMs: preview.plantsMs,
+    tracks: preview.tracks,
+  };
+}
+
+/** Keeps the playback and each picked player's name, agent and team with the match map. */
+export async function saveReplayPlayback(mapId: string, preview: ReplayPreview, picks: ReplayPicks) {
+  await replayApi.save(mapId, {
+    data: payloadOf(preview),
+    players: preview.players.map((p) => ({
+      characterGuid: p.characterGuid,
+      name: text(picks.names[p.characterGuid]),
+      agent: text(picks.agents[p.characterGuid]),
+      team: picks.teams[p.characterGuid] || null,
+    })),
+  });
 }
 
 export interface ReplayScoreRow {
