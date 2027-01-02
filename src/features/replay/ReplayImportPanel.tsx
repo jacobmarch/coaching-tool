@@ -105,7 +105,7 @@ export function ReplayImportPanel() {
           prev !== null &&
           (s.timeMs - prev.timeMs > 1500 ||
             Math.hypot(s.x - prev.x, s.y - prev.y) > span * 0.15 ||
-            roundStarts.some((r) => r > prev.timeMs && r <= s.timeMs));
+            roundStarts.some((r) => prev !== null && r > prev.timeMs && r <= s.timeMs));
         if (breaks) flush();
         current.push(`${scale(s.x, bounds.minX, bounds.maxX).toFixed(2)},${scale(s.y, bounds.minY, bounds.maxY).toFixed(2)}`);
         prev = { timeMs: s.timeMs, x: s.x, y: s.y };
