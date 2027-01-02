@@ -29,3 +29,21 @@ No page was read, so no claim is made about replay availability, permissions, in
 Blocked. No release depends on T24. No adapter ticket is proposed until the questions above are answered from primary sources.
 
 Next step: Jacob either allows these hosts for this container, or pastes the relevant Riot pages into the thread. Either way the record above gets dated and completed.
+
+## Update 2027-01-02: sources read, decision still open
+
+Read from public pages (not from Riot's developer API, which this container still cannot reach):
+
+- Riot support, replays FAQ (support.riotgames.com, retrieved 2027-01-01): replays are stored locally on the PC and stay there until deleted manually from the `/demo/` folder. They cannot be shared to other clients or platforms. The page gives no full Windows path, so the exact folder needs confirming on Jacob's PC.
+- Riot support, third-party applications (retrieved 2027-01-01): the stated concern is software that compromises game integrity, gives measurable in-match advantage, or uses Riot assets. Stat tracking and apps built on the official Riot API are described as acceptable. The page does not mention replay files. It is not a legal answer for reading `.vrf` files.
+- Open-source `.vrf` parsers exist. `vrfkit` (Rust, Apache-2.0, https://github.com/LRAFam/vrfkit) is the candidate that fits this Rust/Tauri stack. Its README says it is not affiliated with Riot and builds on reverse-engineered formats. It lists builds 11.06 to 13.11 as tested. `vrfparse` (C++23, https://github.com/Ka1serM/vrfparse) and `ValorantReplayParser` (C#, MIT, https://github.com/michel-giehl/ValorantReplayParser) are alternatives.
+- Coverage from `vrfkit`'s gameplay API: native round starts, character deaths as declarations, spike plants, defuses and explosions, and observed round-phase fields. It says these are not kill credit, account identity, round-winner results or damage attribution. Those need its Python tools or our own logic, and they are not verified here.
+
+Still unanswered (blocks any adapter):
+
+1. Whether Riot permits reading local replay files for personal coaching, and under what terms. Needs Jacob's review of Riot's current developer and game policies, or a written answer from Riot.
+2. Whether a real `.vrf` from a recent patch decodes with the chosen parser. No sample file has been tested. The build numbers in the files must match a tested range.
+3. Whether per-player positions, which map playback (ValoPlant-style) depends on, are present and resolvable with a known identity.
+4. Whether bundling Apache-2.0 code needs a NOTICE entry in this repo (it would).
+
+Status stays **blocked on 1 and 2**. Nothing here is built. Next step: Jacob confirms the approach and supplies one `.vrf` file from his PC, with its Valorant patch version if he knows it.
