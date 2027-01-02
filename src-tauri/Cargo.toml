@@ -24,6 +24,8 @@ tauri-plugin-dialog = "2"
 base64 = "0.22"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# VALORANT replay (.vrf) reader. Apache-2.0, see NOTICE. Pinned to the reviewed commit of tag v0.7.0.
+vrfkit = { git = "https://github.com/LRAFam/vrfkit", rev = "fb63d5442f94f45d2afaf7c6373153384ca82b8c", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }

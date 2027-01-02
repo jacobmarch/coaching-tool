@@ -22,6 +22,7 @@ mod commands_scoreboard_ocr;
 mod commands_search;
 mod commands_settings;
 mod commands_startup;
+mod replay_import;
 mod ocr_engine;
 mod worker;
 
@@ -111,6 +112,7 @@ pub fn run() {
             commands_development::objective_update,
             commands_development::objective_status,
             commands_development::objective_link_clip,
+            replay_preview,
             commands_film::film_videos_list,
             commands_film::film_video_add,
             commands_film::film_video_rename,
@@ -237,4 +239,12 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running the coaching workspace");
+}
+
+/// Reads a replay file for the import preview. Read-only; the UI saves confirmed rounds separately.
+#[tauri::command]
+async fn replay_preview(path: String) -> Result<replay_import::ReplayPreviewWire, String> {
+    tauri::async_runtime::spawn_blocking(move || replay_import::read_preview(std::path::Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
 }

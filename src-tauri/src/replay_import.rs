@@ -1,0 +1,142 @@
+//! Reads a VALORANT replay (.vrf) into a preview for import. Read-only: nothing is written to disk.
+//! The reader can panic on a malformed file, so each read runs under `catch_unwind` and a panic
+//! becomes an ordinary error.
+
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+
+use serde::Serialize;
+use vrfkit::gameplay::{GameplayKind, native_event};
+use vrfkit::ReplayEvent;
+
+/// One movement sample per character every 250 ms is enough for map playback.
+const SAMPLE_MS: u32 = 250;
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewPlayer {
+    /// Account subject. Not in the reader's output yet, so always null here.
+    pub subject: Option<String>,
+    pub character_guid: u32,
+    pub name: Option<String>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewDeath {
+    pub time_ms: u32,
+    pub killer_guid: u32,
+    pub victim_guid: u32,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewSample {
+    pub time_ms: u32,
+    pub x: f32,
+    pub y: f32,
+    pub yaw: f32,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplayPreviewWire {
+    pub source_name: String,
+    /// Not read yet, so always null. The map name is not read yet either.
+    pub replay_build: Option<String>,
+    pub map_name: Option<String>,
+    pub duration_ms: u32,
+    pub players: Vec<PreviewPlayer>,
+    pub round_starts_ms: Vec<u32>,
+    pub deaths: Vec<PreviewDeath>,
+    pub plants_ms: Vec<u32>,
+    pub tracks: BTreeMap<String, Vec<PreviewSample>>,
+}
+
+#[derive(Default)]
+struct Collected {
+    round_starts_ms: Vec<u32>,
+    deaths: Vec<PreviewDeath>,
+    plants_ms: Vec<u32>,
+    tracks: BTreeMap<u32, Vec<PreviewSample>>,
+    last_bucket: BTreeMap<u32, u32>,
+    last_ms: u32,
+}
+
+pub fn read_preview(path: &Path) -> Result<ReplayPreviewWire, String> {
+    let source_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let collected = match catch_unwind(AssertUnwindSafe(|| collect(path))) {
+        Ok(result) => result?,
+        Err(_) => {
+            return Err("The replay reader could not read this file. It may be corrupt or from an unsupported build.".into());
+        }
+    };
+    let mut players: Vec<PreviewPlayer> = collected
+        .tracks
+        .keys()
+        .map(|guid| PreviewPlayer { subject: None, character_guid: *guid, name: None })
+        .collect();
+    players.sort_by_key(|p| p.character_guid);
+    Ok(ReplayPreviewWire {
+        source_name,
+        replay_build: None,
+        map_name: None,
+        duration_ms: collected.last_ms,
+        players,
+        round_starts_ms: collected.round_starts_ms,
+        deaths: collected.deaths,
+        plants_ms: collected.plants_ms,
+        tracks: collected
+            .tracks
+            .into_iter()
+            .map(|(guid, samples)| (guid.to_string(), samples))
+            .collect(),
+    })
+}
+
+fn collect(path: &Path) -> Result<Collected, String> {
+    let mut out = Collected::default();
+    vrfkit::ReplayReader::new()
+        .read_path(path, |event| match event {
+            ReplayEvent::Records(batch) => {
+                for m in batch.movement {
+                    out.last_ms = out.last_ms.max(m.time_ms);
+                    let bucket = m.time_ms / SAMPLE_MS;
+                    if out.last_bucket.get(&m.character_net_guid) == Some(&bucket) {
+                        continue;
+                    }
+                    out.last_bucket.insert(m.character_net_guid, bucket);
+                    out.tracks.entry(m.character_net_guid).or_default().push(PreviewSample {
+                        time_ms: m.time_ms,
+                        x: m.pos_x,
+                        y: m.pos_y,
+                        yaw: m.yaw,
+                    });
+                }
+                Ok::<(), vrfkit::gameplay::GameplayError>(())
+            }
+            ReplayEvent::ContainerEvent(raw) => {
+                if let Some(ev) = native_event(&raw)? {
+                    let time_ms = ev.time_ms();
+                    match ev.kind {
+                        GameplayKind::RoundStarted { .. } => out.round_starts_ms.push(time_ms),
+                        GameplayKind::CharacterDeath { killer, victim } => out.deaths.push(PreviewDeath {
+                            time_ms,
+                            killer_guid: killer.net_guid,
+                            victim_guid: victim.net_guid,
+                        }),
+                        GameplayKind::SpikePlanted => out.plants_ms.push(time_ms),
+                        _ => {}
+                    }
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        })
+        .map_err(|e| format!("Could not read the replay: {e}"))?;
+    Ok(out)
+}
