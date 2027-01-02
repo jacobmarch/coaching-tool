@@ -62,6 +62,8 @@ struct Collected {
     plants_ms: Vec<u32>,
     tracks: BTreeMap<u32, Vec<PreviewSample>>,
     last_bucket: BTreeMap<u32, u32>,
+    first_ms: BTreeMap<u32, u32>,
+    first_movement_ms: Option<u32>,
     last_ms: u32,
 }
 
@@ -76,9 +78,18 @@ pub fn read_preview(path: &Path) -> Result<ReplayPreviewWire, String> {
             return Err("The replay reader could not read this file. It may be corrupt or from an unsupported build.".into());
         }
     };
-    let mut players: Vec<PreviewPlayer> = collected
-        .tracks
-        .keys()
+    // The real players are the characters with movement from the start of the replay. Characters that
+    // first move later are other pawns. On the one sample checked, all 10 real players (matched to the
+    // CLI manifest) start at the first movement sample, and the other 10 start 55 s to 372 s later.
+    let start = collected.first_movement_ms.unwrap_or(0);
+    let real: std::collections::BTreeSet<u32> = collected
+        .first_ms
+        .iter()
+        .filter(|(_, first)| **first <= start.saturating_add(1000))
+        .map(|(guid, _)| *guid)
+        .collect();
+    let mut players: Vec<PreviewPlayer> = real
+        .iter()
         .map(|guid| PreviewPlayer {
             subject: None,
             character_guid: *guid,
@@ -98,6 +109,7 @@ pub fn read_preview(path: &Path) -> Result<ReplayPreviewWire, String> {
         tracks: collected
             .tracks
             .into_iter()
+            .filter(|(guid, _)| real.contains(guid))
             .map(|(guid, samples)| (guid.to_string(), samples))
             .collect(),
     })
@@ -122,6 +134,13 @@ fn collect(path: &Path) -> Result<Collected, String> {
             ReplayEvent::Records(batch) => {
                 for m in batch.movement {
                     out.last_ms = out.last_ms.max(m.time_ms);
+                    out.first_movement_ms = Some(
+                        out.first_movement_ms
+                            .map_or(m.time_ms, |t| t.min(m.time_ms)),
+                    );
+                    out.first_ms
+                        .entry(m.character_net_guid)
+                        .or_insert(m.time_ms);
                     let bucket = m.time_ms / SAMPLE_MS;
                     if out.last_bucket.get(&m.character_net_guid) == Some(&bucket) {
                         continue;
@@ -184,6 +203,8 @@ mod sample_tests {
             preview.duration_ms,
             preview.tracks.len()
         );
+        let guids: Vec<u32> = preview.players.iter().map(|p| p.character_guid).collect();
+        eprintln!("SAMPLE real_guids={guids:?}");
         let kills: u32 = preview.deaths.len() as u32;
         eprintln!(
             "SAMPLE death_events={kills} map={:?} build={:?}",

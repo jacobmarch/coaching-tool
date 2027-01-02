@@ -61,6 +61,9 @@ export function ReplayImportPanel() {
   const [problems, setProblems] = useState<ImportProblem[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
   const [names, setNames] = useState<Record<number, string>>({});
+  // Agent and team are picked by the person. Nothing is worked out from the replay yet.
+  const [agents, setAgents] = useState<Record<number, string>>({});
+  const [teams, setTeams] = useState<Record<number, "A" | "B" | "">>({});
   const [matches, setMatches] = useState<Record<number, PlayerMatch | undefined>>({});
   const [playerIds, setPlayerIds] = useState<Record<number, string | undefined>>({});
 
@@ -226,6 +229,21 @@ export function ReplayImportPanel() {
                   value={names[p.characterGuid] ?? ""}
                   onChange={(e) => setNames({ ...names, [p.characterGuid]: e.target.value })}
                 />{" "}
+                <input
+                  aria-label={`Agent for character ${p.characterGuid}`}
+                  placeholder="Agent"
+                  value={agents[p.characterGuid] ?? ""}
+                  onChange={(e) => setAgents({ ...agents, [p.characterGuid]: e.target.value })}
+                />{" "}
+                <select
+                  aria-label={`Team for character ${p.characterGuid}`}
+                  value={teams[p.characterGuid] ?? ""}
+                  onChange={(e) => setTeams({ ...teams, [p.characterGuid]: e.target.value as "A" | "B" | "" })}
+                >
+                  <option value="">Team not set</option>
+                  <option value="A">Team A</option>
+                  <option value="B">Team B</option>
+                </select>{" "}
                 {matches[p.characterGuid]?.status === "matched" && "matched"}
                 {matches[p.characterGuid]?.status === "ambiguous" && "ambiguous, choose in the roster"}
                 {matches[p.characterGuid]?.status === "unmatched" && "not on the roster"}
@@ -281,10 +299,19 @@ export function ReplayImportPanel() {
                 <line x1={scale(d.x, bounds.minX, bounds.maxX) + 1.5} y1={scale(d.y, bounds.minY, bounds.maxY) - 1.5} x2={scale(d.x, bounds.minX, bounds.maxX) - 1.5} y2={scale(d.y, bounds.minY, bounds.maxY) + 1.5} />
               </g>
             ))}
-            {/* Players now. Colour by team and labels by agent need the player manifest, so they are not shown yet. */}
-            {Object.entries(frame).map(([guid, s]) => (
-              <circle key={guid} cx={scale(s.x, bounds.minX, bounds.maxX)} cy={scale(s.y, bounds.minY, bounds.maxY)} r={1.6} fill="#e8eaed" />
-            ))}
+            {/* Players now. Colour and label come from the team and agent the person picks. */}
+            {Object.entries(frame).map(([guid, s]) => {
+              const g = Number(guid);
+              const cx = scale(s.x, bounds.minX, bounds.maxX);
+              const cy = scale(s.y, bounds.minY, bounds.maxY);
+              const fill = teams[g] === "A" ? "#5b9bff" : teams[g] === "B" ? "#ffb25b" : "#e8eaed";
+              return (
+                <g key={guid}>
+                  <circle cx={cx} cy={cy} r={1.6} fill={fill} />
+                  {agents[g] && <text x={cx + 2} y={cy - 2} fontSize={3} fill="#e8eaed">{agents[g]}</text>}
+                </g>
+              );
+            })}
           </svg>
 
           <button type="button" onClick={save}>Save match</button>
