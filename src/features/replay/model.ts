@@ -176,3 +176,23 @@ export function scoreLinesFromReplay(
   }
   return rows;
 }
+
+/** Deaths that have happened by timeMs, each with the victim's last known position before the death. */
+export function deathMarkersAt(
+  preview: ReplayPreview,
+  timeMs: number,
+): { guid: number; x: number; y: number; timeMs: number }[] {
+  const out: { guid: number; x: number; y: number; timeMs: number }[] = [];
+  for (const d of preview.deaths) {
+    if (d.timeMs > timeMs) continue;
+    const track = preview.tracks[String(d.victimGuid)] ?? [];
+    const last = positionAt(track, d.timeMs, Number.POSITIVE_INFINITY);
+    if (last) out.push({ guid: d.victimGuid, x: last.x, y: last.y, timeMs: d.timeMs });
+  }
+  return out;
+}
+
+/** Plant times in order, for the timeline. Planter and site are not in the reader output. */
+export function plantsInOrder(preview: ReplayPreview): number[] {
+  return [...preview.plantsMs].sort((a, b) => a - b);
+}

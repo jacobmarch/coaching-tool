@@ -4,6 +4,8 @@ import {
   defaultPlayedOn,
   positionAt,
   scoreLinesFromReplay,
+  deathMarkersAt,
+  plantsInOrder,
   positionsAt,
   roundWindows,
   deathsInRound,
@@ -114,5 +116,19 @@ describe("scoreboard rows from replay deaths", () => {
     };
     const rows = scoreLinesFromReplay(withTwo, { 7: "Alpha" });
     expect(rows).toEqual([{ line: 1, player: "Alpha", kills: 1, deaths: 1, guid: 7 }]);
+  });
+});
+
+describe("death markers and plants", () => {
+  it("places a death at the victim's last position before it, and hides it until it happens", () => {
+    // Guid 8 has no track, so its death has no marker. Guid 7's death at 5000 ms uses its last sample.
+    const markers = deathMarkersAt(preview, 4_999);
+    expect(markers).toEqual([]);
+    const later = deathMarkersAt({ ...preview, deaths: [{ timeMs: 1_000, killerGuid: 8, victimGuid: 7 }] }, 1_000);
+    expect(later).toEqual([{ guid: 7, x: 0.1, y: 0.1, timeMs: 1_000 }]);
+  });
+
+  it("orders plants by time", () => {
+    expect(plantsInOrder({ ...preview, plantsMs: [9, 2, 5] })).toEqual([2, 5, 9]);
   });
 });

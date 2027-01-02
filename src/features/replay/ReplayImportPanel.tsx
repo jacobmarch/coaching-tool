@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Outcome, SessionKind } from "../../services/matchApi";
-import { buildImportDraft, defaultPlayedOn, positionsAt, roundWindows, type ImportProblem, type ReplayPreview } from "./model";
+import { buildImportDraft, defaultPlayedOn, deathMarkersAt, plantsInOrder, positionsAt, roundWindows, type ImportProblem, type ReplayPreview } from "./model";
 import { commitReplayScoreboard, saveReplayImport } from "./saveImport";
 import { scoreLinesFromReplay } from "./model";
 import { scoreboardApi, type PlayerMatch } from "../../services/scoreboardApi";
@@ -83,6 +83,15 @@ export function ReplayImportPanel() {
   }, [playing, speed, preview]);
   const frame = preview ? positionsAt(preview, playMs) : {};
   const bounds = useMemo(() => trackBounds(preview), [preview]);
+  const trails = useMemo(() => {
+    if (!preview) return [];
+    return Object.entries(preview.tracks).map(([key, track]) => ({
+      key,
+      points: track
+        .map((s) => `${scale(s.x, bounds.minX, bounds.maxX).toFixed(2)},${scale(s.y, bounds.minY, bounds.maxY).toFixed(2)}`)
+        .join(" "),
+    }));
+  }, [preview, bounds]);
 
   async function choose() {
     const picked = await invoke<string | null>("replay_pick_file");
@@ -251,11 +260,30 @@ export function ReplayImportPanel() {
                 Round {w.roundNo}
               </button>
             ))}
+            {preview && plantsInOrder(preview).map((t, i) => (
+              <button key={`plant-${t}`} type="button" onClick={() => { setPlayMs(t); setPlaying(false); }}>
+                Spike plant {i + 1} at {(t / 1000).toFixed(1)} s
+              </button>
+            ))}
           </div>
           <p>{(playMs / 1000).toFixed(1)} s, {Object.keys(frame).length} players visible</p>
-          <svg viewBox="0 0 100 100" width={300} height={300} role="img" aria-label="Player positions">
+          <svg viewBox="0 0 100 100" width={360} height={360} role="img" aria-label="Player positions" style={{ background: "#0c0e12", border: "1px solid #2a2f3a", borderRadius: 6 }}>
+            {/* Background layer: every recorded position as a faint trail. No map art or calibration. */}
+            <g opacity={0.18} fill="none" stroke="#8a93a6" strokeWidth={0.4}>
+              {trails.map((t) => (
+                <polyline key={t.key} points={t.points} />
+              ))}
+            </g>
+            {/* Deaths so far, at the victim's last known position. */}
+            {deathMarkersAt(preview, playMs).map((d, i) => (
+              <g key={`death-${i}`} stroke="#ff5b5b" strokeWidth={0.8}>
+                <line x1={scale(d.x, bounds.minX, bounds.maxX) - 1.5} y1={scale(d.y, bounds.minY, bounds.maxY) - 1.5} x2={scale(d.x, bounds.minX, bounds.maxX) + 1.5} y2={scale(d.y, bounds.minY, bounds.maxY) + 1.5} />
+                <line x1={scale(d.x, bounds.minX, bounds.maxX) + 1.5} y1={scale(d.y, bounds.minY, bounds.maxY) - 1.5} x2={scale(d.x, bounds.minX, bounds.maxX) - 1.5} y2={scale(d.y, bounds.minY, bounds.maxY) + 1.5} />
+              </g>
+            ))}
+            {/* Players now. Colour by team and labels by agent need the player manifest, so they are not shown yet. */}
             {Object.entries(frame).map(([guid, s]) => (
-              <circle key={guid} cx={scale(s.x, bounds.minX, bounds.maxX)} cy={scale(s.y, bounds.minY, bounds.maxY)} r={1.5} />
+              <circle key={guid} cx={scale(s.x, bounds.minX, bounds.maxX)} cy={scale(s.y, bounds.minY, bounds.maxY)} r={1.6} fill="#e8eaed" />
             ))}
           </svg>
 
