@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Outcome, SessionKind } from "../../services/matchApi";
 import { buildImportDraft, defaultPlayedOn, positionsAt, roundWindows, type ImportProblem, type ReplayPreview } from "./model";
-import { saveReplayImport } from "./saveImport";
+import { commitReplayScoreboard, saveReplayImport } from "./saveImport";
+import { scoreLinesFromReplay } from "./model";
+import { scoreboardApi, type PlayerMatch } from "../../services/scoreboardApi";
 
 const PROBLEM_TEXT: Record<ImportProblem, string> = {
   name_required: "Give the session a name.",
@@ -53,6 +55,9 @@ export function ReplayImportPanel() {
   const [playMs, setPlayMs] = useState(0);
   const [problems, setProblems] = useState<ImportProblem[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
+  const [names, setNames] = useState<Record<number, string>>({});
+  const [matches, setMatches] = useState<Record<number, PlayerMatch | undefined>>({});
+  const [playerIds, setPlayerIds] = useState<Record<number, string | undefined>>({});
 
   const windows = useMemo(() => (preview ? roundWindows(preview) : []), [preview]);
   const frame = preview ? positionsAt(preview, playMs) : {};
@@ -76,6 +81,23 @@ export function ReplayImportPanel() {
     }
   }
 
+  async function matchPlayers() {
+    if (!preview) return;
+    const entries = preview.players.map((p) => ({ guid: p.characterGuid, name: (names[p.characterGuid] ?? "").trim() }));
+    const named = entries.filter((e) => e.name);
+    const results = await scoreboardApi.match(named.map((e) => e.name));
+    const nextMatches: Record<number, PlayerMatch | undefined> = {};
+    const nextIds: Record<number, string | undefined> = {};
+    named.forEach((e, i) => {
+      const r = results[i];
+      nextMatches[e.guid] = r;
+      // Only a single, exact roster match is used. Ambiguous or unmatched players are chosen by hand.
+      if (r && r.status === "matched") nextIds[e.guid] = r.playerId;
+    });
+    setMatches(nextMatches);
+    setPlayerIds(nextIds);
+  }
+
   async function save() {
     if (!preview) return;
     const result = buildImportDraft(preview, { sessionName, opponent, kind, playedOn, mapName, outcomes });
@@ -85,7 +107,14 @@ export function ReplayImportPanel() {
     }
     setProblems([]);
     const done = await saveReplayImport(result.draft);
-    setSaved(`Saved ${done.roundsRecorded} rounds to matches.`);
+    const rows = scoreLinesFromReplay(preview, names);
+    const allMatched = rows.length > 0 && rows.every((r) => playerIds[r.guid]);
+    if (allMatched) {
+      const report = await commitReplayScoreboard(done.mapId, rows, playerIds);
+      setSaved(`Saved ${done.roundsRecorded} rounds and ${report.added + report.updated} player lines to matches.`);
+    } else {
+      setSaved(`Saved ${done.roundsRecorded} rounds to matches. Player stats were not saved: match every named player to the roster first.`);
+    }
   }
 
   return (
@@ -150,6 +179,25 @@ export function ReplayImportPanel() {
               </li>
             ))}
           </ol>
+
+          <h3>Players</h3>
+          <p>Name each player, then match them to the roster. Kills and deaths are saved only for matched players.</p>
+          <ul>
+            {preview.players.map((p) => (
+              <li key={p.characterGuid}>
+                Character {p.characterGuid}{" "}
+                <input
+                  aria-label={`Name for character ${p.characterGuid}`}
+                  value={names[p.characterGuid] ?? ""}
+                  onChange={(e) => setNames({ ...names, [p.characterGuid]: e.target.value })}
+                />{" "}
+                {matches[p.characterGuid]?.status === "matched" && "matched"}
+                {matches[p.characterGuid]?.status === "ambiguous" && "ambiguous, choose in the roster"}
+                {matches[p.characterGuid]?.status === "unmatched" && "not on the roster"}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={matchPlayers}>Match to roster</button>
 
           <h3>Map playback</h3>
           <p>Positions are raw game coordinates, not calibrated to a map image.</p>

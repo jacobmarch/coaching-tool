@@ -153,3 +153,26 @@ export function buildImportDraft(
     },
   };
 }
+
+/** Kills and deaths per character from the replay's death events. Assists and everything else stay
+ * null, since the replay does not give them here. `names` maps a character GUID to the name typed
+ * for that player. A player with no name is left out, never guessed. */
+export function scoreLinesFromReplay(
+  preview: ReplayPreview,
+  names: Record<number, string>,
+): { line: number; player: string; kills: number; deaths: number; guid: number }[] {
+  const rows: { line: number; player: string; kills: number; deaths: number; guid: number }[] = [];
+  let line = 1;
+  for (const p of preview.players) {
+    const name = (names[p.characterGuid] ?? "").trim();
+    if (!name) continue;
+    rows.push({
+      line: line++,
+      player: name,
+      kills: preview.deaths.filter((d) => d.killerGuid === p.characterGuid && d.victimGuid !== p.characterGuid).length,
+      deaths: preview.deaths.filter((d) => d.victimGuid === p.characterGuid).length,
+      guid: p.characterGuid,
+    });
+  }
+  return rows;
+}

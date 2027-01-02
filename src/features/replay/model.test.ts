@@ -3,6 +3,7 @@ import {
   buildImportDraft,
   defaultPlayedOn,
   positionAt,
+  scoreLinesFromReplay,
   positionsAt,
   roundWindows,
   deathsInRound,
@@ -99,5 +100,19 @@ describe("import draft", () => {
 
   it("defaults the date to today in local time", () => {
     expect(defaultPlayedOn(new Date(2027, 0, 2, 23, 30))).toBe("2027-01-02");
+  });
+});
+
+describe("scoreboard rows from replay deaths", () => {
+  it("counts kills and deaths for named players only", () => {
+    const withTwo: ReplayPreview = {
+      ...preview,
+      players: [
+        { subject: null, characterGuid: 7, name: null },
+        { subject: null, characterGuid: 8, name: null },
+      ],
+    };
+    const rows = scoreLinesFromReplay(withTwo, { 7: "Alpha" });
+    expect(rows).toEqual([{ line: 1, player: "Alpha", kills: 1, deaths: 1, guid: 7 }]);
   });
 });
