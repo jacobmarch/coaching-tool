@@ -43,7 +43,6 @@ pub struct PreviewSample {
 #[serde(rename_all = "camelCase")]
 pub struct ReplayPreviewWire {
     pub source_name: String,
-    /// Not read yet, so always null. The map name is not read yet either.
     pub replay_build: Option<String>,
     pub map_name: Option<String>,
     pub duration_ms: u32,
@@ -56,6 +55,8 @@ pub struct ReplayPreviewWire {
 
 #[derive(Default)]
 struct Collected {
+    replay_build: Option<String>,
+    map_name: Option<String>,
     round_starts_ms: Vec<u32>,
     deaths: Vec<PreviewDeath>,
     plants_ms: Vec<u32>,
@@ -87,8 +88,8 @@ pub fn read_preview(path: &Path) -> Result<ReplayPreviewWire, String> {
     players.sort_by_key(|p| p.character_guid);
     Ok(ReplayPreviewWire {
         source_name,
-        replay_build: None,
-        map_name: None,
+        replay_build: collected.replay_build,
+        map_name: collected.map_name,
         duration_ms: collected.last_ms,
         players,
         round_starts_ms: collected.round_starts_ms,
@@ -106,6 +107,18 @@ fn collect(path: &Path) -> Result<Collected, String> {
     let mut out = Collected::default();
     vrfkit::ReplayReader::new()
         .read_path(path, |event| match event {
+            ReplayEvent::Metadata(preamble) => {
+                let header = &preamble.header;
+                out.replay_build = Some(header.replay_version.branch.clone());
+                // The first level is the playable map, e.g. "/Game/Maps/Ascent/Ascent".
+                out.map_name = header
+                    .level_names_and_times
+                    .first()
+                    .and_then(|(name, _)| name.rsplit('/').next())
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string);
+                Ok(())
+            }
             ReplayEvent::Records(batch) => {
                 for m in batch.movement {
                     out.last_ms = out.last_ms.max(m.time_ms);
@@ -148,4 +161,33 @@ fn collect(path: &Path) -> Result<Collected, String> {
         })
         .map_err(|e| format!("Could not read the replay: {e}"))?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::*;
+
+    /// Runs the app's own reader on a replay named by REPLAY_SAMPLE. Skipped when it is unset, so
+    /// no replay file is needed in the repository.
+    #[test]
+    fn sample_replay_counts() {
+        let Some(path) = std::env::var_os("REPLAY_SAMPLE") else {
+            return;
+        };
+        let preview = read_preview(std::path::Path::new(&path)).expect("read sample");
+        eprintln!(
+            "SAMPLE players={} rounds={:?} deaths={} plants={:?} duration_ms={} tracks={}",
+            preview.players.len(),
+            preview.round_starts_ms,
+            preview.deaths.len(),
+            preview.plants_ms,
+            preview.duration_ms,
+            preview.tracks.len()
+        );
+        let kills: u32 = preview.deaths.len() as u32;
+        eprintln!(
+            "SAMPLE death_events={kills} map={:?} build={:?}",
+            preview.map_name, preview.replay_build
+        );
+    }
 }
