@@ -63,6 +63,10 @@ export function QuickEntry({
   };
   useEffect(() => {
     void loadSessions();
+    // A replay import saves a session outside this screen, so it asks for a reload.
+    const onChanged = () => void loadSessions();
+    window.addEventListener("match-sessions-changed", onChanged);
+    return () => window.removeEventListener("match-sessions-changed", onChanged);
   }, []);
 
   // The map id the screen is showing right now. Replies for any other map are dropped,

@@ -21,6 +21,7 @@ import { RosterScreen } from "../features/roster/RosterScreen";
 import { BoardView } from "../features/tactical/BoardView";
 import { CompositionsScreen } from "../features/compositions/CompositionsScreen";
 import { QuickEntry } from "../features/matches/QuickEntry";
+import { ReplayImportPanel } from "../features/replay/ReplayImportPanel";
 import { NotesScreen } from "../features/notes/NotesScreen";
 import { BackupPanel } from "../features/backup/BackupPanel";
 import { RecoveryScreen } from "../features/backup/RecoveryScreen";
@@ -528,6 +529,7 @@ function Workspace() {
               initialMapId={matchMapId}
               onSelectMap={setMatchMapId}
             />
+            <ReplayImportPanel />
           </div>
           {tabs.activeId === FILM_ROOM_TAB ? (
             <FilmRoom
